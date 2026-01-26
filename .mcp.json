@@ -1,0 +1,36 @@
+{
+  "mcpServers": {
+    "supabase-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@supabase/mcp-server-supabase@latest",
+        "--project-ref",
+        "vxjavwfqbtmaqayukaan",
+        "--access-token",
+        "sbp_de0fb273d4fbb58717ab8d0b37af0227b6992194"
+      ]
+    },
+    "gcloud-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@google-cloud/gcloud-mcp"
+      ],
+      "env": {}
+    },
+    "github-mcp": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-github"
+      ],
+      "env": {
+        "GITHUB_PERSONAL_ACCESS_TOKEN": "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"
+      }
+    }
+  }
+}
