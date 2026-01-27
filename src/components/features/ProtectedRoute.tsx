@@ -1,18 +1,17 @@
-import { Navigate, useNavigate } from 'react-router-dom'
-import { useAuth } from '@/contexts/AuthContext'
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../../contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
+  requireAdmin?: boolean
 }
 
-export default function ProtectedRoute({ children }: ProtectedRouteProps) {
-  const navigate = useNavigate()
-  const { user, appUser, loading, error, signOut } = useAuth()
+export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
+  const { isLoading, isAuthenticated, isActive, isAdmin } = useAuth()
+  const location = useLocation()
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -20,41 +19,16 @@ export default function ProtectedRoute({ children }: ProtectedRouteProps) {
     )
   }
 
-  if (user && error) {
-    const handleSignOut = async () => {
-      try {
-        await signOut()
-      } finally {
-        navigate('/login', { replace: true })
-      }
-    }
-
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>Connexion incomplète</CardTitle>
-            <CardDescription>{error}</CardDescription>
-          </CardHeader>
-          <CardContent className="flex gap-2">
-            <Button onClick={() => window.location.reload()} className="flex-1">
-              Réessayer
-            </Button>
-            <Button onClick={handleSignOut} variant="outline" className="flex-1">
-              Se déconnecter
-            </Button>
-          </CardContent>
-        </Card>
-      </div>
-    )
+  if (!isAuthenticated) {
+    return <Navigate to="/login" state={{ from: location }} replace />
   }
 
-  if (!user) {
-    return <Navigate to="/login" replace />
-  }
-
-  if (!appUser || !appUser.is_active) {
+  if (!isActive) {
     return <Navigate to="/access-denied" replace />
+  }
+
+  if (requireAdmin && !isAdmin) {
+    return <Navigate to="/" replace />
   }
 
   return <>{children}</>

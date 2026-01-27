@@ -1,54 +1,63 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
-import { ThemeProvider } from './contexts/ThemeContext'
-import { Toaster } from './components/ui/toaster'
-import MainLayout from './components/features/MainLayout'
-import LoginPage from './app/login/page'
-import AccessDeniedPage from './app/login/access-denied'
-import ConcertsPage from './app/concerts/page'
-import ConcertDetailPage from './app/concerts/[id]/page'
-import VenuesPage from './app/venues/page'
-import ContactsPage from './app/contacts/page'
-import EquipmentPage from './app/equipment/page'
-import PublicationsPage from './app/publications/page'
-import CalendarPage from './app/calendar/page'
-import MapPage from './app/map/page'
-import StatsPage from './app/stats/page'
-import SettingsPage from './app/settings/page'
-import ProtectedRoute from './components/features/ProtectedRoute'
+import { ProtectedRoute } from './components/features/ProtectedRoute'
+import { Layout } from './components/features/Layout'
+import { LoginPage } from './app/login/LoginPage'
+import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
+import { ConcertsPage } from './app/concerts/ConcertsPage'
+import { SettingsPage } from './app/settings/SettingsPage'
+import { UsersPage } from './app/settings/users/UsersPage'
 
-function App() {
+export function App() {
   return (
-    <ThemeProvider defaultTheme="dark" storageKey="bandmanager-theme">
+    <BrowserRouter>
       <AuthProvider>
         <Routes>
+          {/* Public routes */}
           <Route path="/login" element={<LoginPage />} />
           <Route path="/access-denied" element={<AccessDeniedPage />} />
+
+          {/* Protected routes */}
           <Route
             path="/"
             element={
               <ProtectedRoute>
-                <MainLayout />
+                <Layout />
               </ProtectedRoute>
             }
           >
             <Route index element={<Navigate to="/concerts" replace />} />
             <Route path="concerts" element={<ConcertsPage />} />
-            <Route path="concerts/:id" element={<ConcertDetailPage />} />
-            <Route path="venues" element={<VenuesPage />} />
-            <Route path="contacts" element={<ContactsPage />} />
-            <Route path="equipment" element={<EquipmentPage />} />
-            <Route path="publications" element={<PublicationsPage />} />
-            <Route path="calendar" element={<CalendarPage />} />
-            <Route path="map" element={<MapPage />} />
-            <Route path="stats" element={<StatsPage />} />
+            <Route path="calendar" element={<PlaceholderPage title="Calendrier" />} />
+            <Route path="map" element={<PlaceholderPage title="Carte" />} />
+            <Route path="contacts" element={<PlaceholderPage title="Contacts" />} />
+            <Route path="venues" element={<PlaceholderPage title="Lieux" />} />
             <Route path="settings" element={<SettingsPage />} />
+            <Route
+              path="settings/users"
+              element={
+                <ProtectedRoute requireAdmin>
+                  <UsersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route path="settings/notifications" element={<PlaceholderPage title="Notifications" />} />
+            <Route path="settings/appearance" element={<PlaceholderPage title="Apparence" />} />
           </Route>
+
+          {/* Catch all */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        <Toaster />
       </AuthProvider>
-    </ThemeProvider>
+    </BrowserRouter>
   )
 }
 
-export default App
+function PlaceholderPage({ title }: { title: string }) {
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-bold">{title}</h1>
+      <p className="text-muted-foreground">Cette page sera implémentée dans une phase ultérieure.</p>
+    </div>
+  )
+}
