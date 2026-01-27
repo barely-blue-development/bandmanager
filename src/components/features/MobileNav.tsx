@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom'
-import { Calendar, MapPin, Music, Settings, Users } from 'lucide-react'
+import { Calendar, MapPin, Music, Settings, Users, Building2 } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 const navItems = [
@@ -7,6 +7,7 @@ const navItems = [
   { to: '/calendar', icon: Calendar, label: 'Calendrier' },
   { to: '/map', icon: MapPin, label: 'Carte' },
   { to: '/contacts', icon: Users, label: 'Contacts' },
+  { to: '/venues', icon: Building2, label: 'Lieux' },
   { to: '/settings', icon: Settings, label: 'Paramètres' },
 ]
 

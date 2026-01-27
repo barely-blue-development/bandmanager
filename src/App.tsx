@@ -7,6 +7,9 @@ import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
 import { ConcertsPage } from './app/concerts/ConcertsPage'
 import { SettingsPage } from './app/settings/SettingsPage'
 import { UsersPage } from './app/settings/users/UsersPage'
+import ContactsPage from './app/contacts/page'
+import VenuesPage from './app/venues/page'
+import { Toaster } from './components/ui/toaster'
 
 export function App() {
   return (
@@ -30,8 +33,8 @@ export function App() {
             <Route path="concerts" element={<ConcertsPage />} />
             <Route path="calendar" element={<PlaceholderPage title="Calendrier" />} />
             <Route path="map" element={<PlaceholderPage title="Carte" />} />
-            <Route path="contacts" element={<PlaceholderPage title="Contacts" />} />
-            <Route path="venues" element={<PlaceholderPage title="Lieux" />} />
+            <Route path="contacts/*" element={<ContactsPage />} />
+            <Route path="venues/*" element={<VenuesPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route
               path="settings/users"
@@ -48,6 +51,7 @@ export function App() {
           {/* Catch all */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <Toaster />
       </AuthProvider>
     </BrowserRouter>
   )

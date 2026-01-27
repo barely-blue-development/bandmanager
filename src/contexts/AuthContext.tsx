@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, useCallback, type React
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
 import type { AppUser } from '../types/supabase'
+import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
 
 interface AuthState {
   session: Session | null
@@ -55,22 +56,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.email, fetchAppUser])
 
   useEffect(() => {
+    if (typeof window !== 'undefined' && isE2EMode()) {
+      const e2eUser = getE2EUser()
+      setSession({ user: e2eUser } as unknown as Session)
+      setUser(e2eUser)
+      setAppUser(getE2EAppUser())
+      setIsLoading(false)
+      return
+    }
+
     // Get initial session
     supabase.auth.getSession().then(async ({ data: { session } }) => {
       setSession(session)
       setUser(session?.user ?? null)
       
       if (session?.user?.email) {
-        const userData = await fetchAppUser(session.user.email)
-        setAppUser(userData)
-        
-        // Update or create identity
+        // Update or create identity (needed for app_users RLS)
         await supabase.from('app_user_identities').upsert({
           auth_uid: session.user.id,
           email: session.user.email,
           last_login_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }, { onConflict: 'auth_uid' })
+
+        const userData = await fetchAppUser(session.user.email)
+        setAppUser(userData)
       }
       
       setIsLoading(false)
@@ -82,9 +92,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(session?.user ?? null)
       
       if (session?.user?.email) {
-        const userData = await fetchAppUser(session.user.email)
-        setAppUser(userData)
-        
         if (event === 'SIGNED_IN') {
           await supabase.from('app_user_identities').upsert({
             auth_uid: session.user.id,
@@ -93,6 +100,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             updated_at: new Date().toISOString(),
           }, { onConflict: 'auth_uid' })
         }
+
+        const userData = await fetchAppUser(session.user.email)
+        setAppUser(userData)
       } else {
         setAppUser(null)
       }
@@ -104,6 +114,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchAppUser])
 
   const signInWithGoogle = async () => {
+    if (typeof window !== 'undefined' && isE2EMode()) {
+      // In E2E mode, we don't run real OAuth.
+      return
+    }
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
@@ -115,12 +129,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const signOut = async () => {
+    if (typeof window !== 'undefined' && isE2EMode()) {
+      // Clear the e2e mode flag by wiping sessionStorage.
+      window.sessionStorage.clear()
+      setSession(null)
+      setUser(null)
+      setAppUser(null)
+      return
+    }
     const { error } = await supabase.auth.signOut()
     if (error) throw error
     setAppUser(null)
   }
 
-  const isAuthenticated = !!session && !!user
+  const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
   const isActive = !!appUser?.is_active
   const isAdmin = appUser?.role === 'admin'
 
