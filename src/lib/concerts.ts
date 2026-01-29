@@ -413,7 +413,7 @@ export async function upsertParkingWithExpense(concertId: string, patch: Omit<Co
       category: 'parking',
       description,
       amount: price,
-      paid_by: getE2EAppUser().email,
+      paid_by: isE2EMode() ? getE2EAppUser().email : null,
       source_table: 'concert_parking',
       source_id: saved.id,
     })

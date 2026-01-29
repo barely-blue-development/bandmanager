@@ -32,6 +32,7 @@ const createSupabaseClient = (): SupabaseClientType =>
       persistSession: true,
       detectSessionInUrl: true,
       lock: lockNoOp,
+      lockAcquireTimeout: 0,
     },
   })
 

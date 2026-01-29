@@ -240,7 +240,14 @@ export default function ConcertDetailPage() {
   }
 
   const onDeleteExpense = async (expense: ConcertExpense) => {
-    if (expense.source_table) return
+    if (expense.source_table) {
+      toast({
+        title: 'Suppression impossible',
+        description: 'Cette dépense est synchronisée et ne peut pas être supprimée directement.',
+        variant: 'destructive',
+      })
+      return
+    }
     if (!window.confirm('Supprimer cette dépense ?')) return
     try {
       await deleteExpense(expense.id)

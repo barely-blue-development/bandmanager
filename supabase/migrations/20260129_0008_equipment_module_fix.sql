@@ -29,6 +29,21 @@ set owner_type = case
 end
 where owner_type is null;
 
+DO $$
+declare
+  v_ambiguous_personal_without_owner_id_count bigint;
+begin
+  select count(*) into v_ambiguous_personal_without_owner_id_count
+  from public.equipment
+  where owner_type = 'personal'::public.equipment_owner_type
+    and owner_id is null;
+
+  if v_ambiguous_personal_without_owner_id_count > 0 then
+    RAISE NOTICE
+      '[migration 20260129_0008_equipment_module_fix] Found % equipment row(s) with owner_type = personal and owner_id IS NULL before normalization to shared.',
+      v_ambiguous_personal_without_owner_id_count;
+  end if;
+end $$;
 update public.equipment
 set owner_type = 'shared'::public.equipment_owner_type
 where owner_type = 'personal'::public.equipment_owner_type and owner_id is null;
@@ -203,4 +218,4 @@ create policy "Active users can manage concert_equipment"
   using (public.is_active_user())
   with check (public.is_active_user());
 
-commit;
+

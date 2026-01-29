@@ -10,7 +10,7 @@ function isAbortError(error: unknown): boolean {
   )
 }
 
-function sleep(ms: number) {
+function delay(ms: number) {
   return new Promise(resolve => setTimeout(resolve, ms))
 }
 

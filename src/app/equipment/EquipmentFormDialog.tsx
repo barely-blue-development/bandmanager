@@ -104,10 +104,24 @@ export function EquipmentFormDialog({
 
   const submit = async () => {
     const ownerType = canManageShared ? values.owner_type : 'personal'
+
+    // Determine the correct owner_id based on permissions and owner type.
+    let ownerId = values.owner_id
+    if (!canManageShared) {
+      // Users without shared-management rights can only assign equipment to themselves.
+      ownerId = currentEmail
+    } else if (ownerType === 'shared') {
+      // Shared equipment does not have a personal owner.
+      ownerId = ''
+    } else if (!isEditing && !ownerId) {
+      // For new personal equipment with no explicit owner selected, default to current user.
+      ownerId = currentEmail
+    }
+
     const prepared: EquipmentDraft = {
       ...values,
       owner_type: ownerType,
-      owner_id: ownerType === 'shared' ? '' : currentEmail,
+      owner_id: ownerId,
     }
 
     setValues(prepared)

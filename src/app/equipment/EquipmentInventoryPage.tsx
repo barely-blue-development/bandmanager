@@ -94,7 +94,11 @@ export function EquipmentInventoryPage() {
         await createEquipment({
           ...normalized,
           owner_type: isAdmin ? normalized.owner_type : 'personal',
-          owner_id: (isAdmin && normalized.owner_type === 'shared') ? null : currentEmail,
+          owner_id: isAdmin
+            ? (normalized.owner_type === 'shared'
+                ? null
+                : (normalized.owner_id ?? currentEmail))
+            : currentEmail,
           stored_at_user_id: normalized.stored_at_user_id ?? currentEmail,
         })
         toast({ title: 'Matériel ajouté' })

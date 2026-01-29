@@ -45,7 +45,7 @@ export function UsersPage() {
     if (error) {
       console.error('Error updating user:', error)
     } else {
-      setUsers(users.map(u => u.email === email ? { ...u, is_active: isActive } : u))
+      await fetchUsers()
     }
     setUpdatingUser(null)
   }
