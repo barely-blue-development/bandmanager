@@ -1,0 +1,723 @@
+import { supabase } from '@/lib/supabase'
+import { e2eStorageGet, e2eStorageSet, e2eUuid, getE2EAppUser, isE2EMode } from '@/lib/e2e'
+import type { Database } from '@/types/supabase'
+
+export type Concert = Database['public']['Tables']['concerts']['Row']
+export type ConcertInsert = Database['public']['Tables']['concerts']['Insert']
+export type ConcertUpdate = Database['public']['Tables']['concerts']['Update']
+export type ConcertStatus = Database['public']['Enums']['concert_status']
+
+export type ConcertExpense = Database['public']['Tables']['concert_expenses']['Row']
+export type ConcertExpenseInsert = Database['public']['Tables']['concert_expenses']['Insert']
+export type ConcertExpenseUpdate = Database['public']['Tables']['concert_expenses']['Update']
+export type ConcertExpenseCategory = Database['public']['Enums']['concert_expense_category']
+
+export type ConcertParking = Database['public']['Tables']['concert_parking']['Row']
+export type ConcertParkingInsert = Database['public']['Tables']['concert_parking']['Insert']
+export type ConcertParkingUpdate = Database['public']['Tables']['concert_parking']['Update']
+export type ConcertParkingStatus = Database['public']['Enums']['concert_parking_status']
+
+export type ConcertCaptation = Database['public']['Tables']['concert_captation']['Row']
+export type ConcertCaptationInsert = Database['public']['Tables']['concert_captation']['Insert']
+export type ConcertCaptationUpdate = Database['public']['Tables']['concert_captation']['Update']
+export type CaptationType = Database['public']['Enums']['captation_type']
+
+export type ConcertLineup = Database['public']['Tables']['concert_lineup']['Row']
+export type ConcertLineupInsert = Database['public']['Tables']['concert_lineup']['Insert']
+export type ConcertLineupUpdate = Database['public']['Tables']['concert_lineup']['Update']
+
+const E2E_CONCERTS_KEY = 'bm_e2e_concerts'
+const E2E_EXPENSES_KEY = 'bm_e2e_concert_expenses'
+const E2E_PARKING_KEY = 'bm_e2e_concert_parking'
+const E2E_CAPTATION_KEY = 'bm_e2e_concert_captation'
+const E2E_LINEUP_KEY = 'bm_e2e_concert_lineup'
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+function asTimeValue(v: string | null | undefined) {
+  if (!v) return null
+  const s = v.trim()
+  return s ? s : null
+}
+
+export function parseTimeToMinutes(time: string | null | undefined): number | null {
+  if (!time) return null
+  const t = time.trim()
+  if (!t) return null
+
+  // Accept HH:mm or HH:mm:ss
+  const parts = t.split(':')
+  if (parts.length < 2) return null
+  const hours = Number(parts[0])
+  const minutes = Number(parts[1])
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return null
+  return hours * 60 + minutes
+}
+
+export function formatMoney(amount: number | null | undefined) {
+  const n = amount ?? 0
+  return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(n)
+}
+
+export function getConcertTotalExpenses(expenses: ConcertExpense[]) {
+  return expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0)
+}
+
+export function getConcertBalance(cachet: number | null | undefined, expensesTotal: number) {
+  return Number(cachet ?? 0) - expensesTotal
+}
+
+export type ConcertTimelineItem = {
+  key: string
+  minutes: number
+  timeLabel: string
+  title: string
+  subtitle?: string
+}
+
+function minutesToLabel(minutes: number) {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+export function buildConcertTimeline(params: {
+  concert: Pick<Concert, 'doors_time' | 'soundcheck_time' | 'concert_start_time'>
+  lineup: Array<Pick<ConcertLineup, 'id' | 'order_index' | 'artist_name' | 'slot_start' | 'slot_end' | 'is_our_band'>>
+}) {
+  const items: ConcertTimelineItem[] = []
+
+  const doors = parseTimeToMinutes(params.concert.doors_time)
+  if (doors != null) {
+    items.push({ key: 'doors', minutes: doors, timeLabel: minutesToLabel(doors), title: 'Ouverture des portes' })
+  }
+
+  const soundcheck = parseTimeToMinutes(params.concert.soundcheck_time)
+  if (soundcheck != null) {
+    items.push({
+      key: 'soundcheck',
+      minutes: soundcheck,
+      timeLabel: minutesToLabel(soundcheck),
+      title: 'Balance (soundcheck)',
+    })
+  }
+
+  const start = parseTimeToMinutes(params.concert.concert_start_time)
+  if (start != null) {
+    items.push({ key: 'concert-start', minutes: start, timeLabel: minutesToLabel(start), title: 'Début concert' })
+  }
+
+  const lineupSorted = [...params.lineup].sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+  for (const slot of lineupSorted) {
+    const slotStart = parseTimeToMinutes(slot.slot_start)
+    if (slotStart != null) {
+      items.push({
+        key: `lineup-${slot.id}-start`,
+        minutes: slotStart,
+        timeLabel: minutesToLabel(slotStart),
+        title: slot.artist_name,
+        subtitle: slot.is_our_band ? 'Notre groupe' : undefined,
+      })
+    }
+
+    const slotEnd = parseTimeToMinutes(slot.slot_end)
+    if (slotEnd != null) {
+      items.push({
+        key: `lineup-${slot.id}-end`,
+        minutes: slotEnd,
+        timeLabel: minutesToLabel(slotEnd),
+        title: `Fin: ${slot.artist_name}`,
+        subtitle: slot.is_our_band ? 'Notre groupe' : undefined,
+      })
+    }
+  }
+
+  return items.sort((a, b) => a.minutes - b.minutes)
+}
+
+export async function listConcerts() {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
+    return rows.sort((a, b) => (a.date_start < b.date_start ? 1 : -1))
+  }
+
+  const { data, error } = await supabase.from('concerts').select('*').order('date_start', { ascending: false })
+  if (error) throw error
+  return (data ?? []) as Concert[]
+}
+
+export async function getConcert(id: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
+    const found = rows.find((c) => c.id === id)
+    if (!found) throw new Error('Concert not found')
+    return found
+  }
+
+  const { data, error } = await supabase.from('concerts').select('*').eq('id', id).single()
+  if (error) throw error
+  return data as Concert
+}
+
+export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'>) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
+    const now = nowIso()
+    const concert: Concert = {
+      id: e2eUuid(),
+      created_at: now,
+      updated_at: now,
+      created_by: null,
+      date_start: input.date_start,
+      date_end: input.date_end ?? null,
+      doors_time: asTimeValue(input.doors_time),
+      soundcheck_time: asTimeValue(input.soundcheck_time),
+      concert_start_time: asTimeValue(input.concert_start_time),
+      status: (input.status ?? 'contacted') as ConcertStatus,
+      venue_id: input.venue_id ?? null,
+      contact_id: input.contact_id ?? null,
+      cachet: (input.cachet as number | null | undefined) ?? null,
+      notes: input.notes ?? null,
+      gmail_thread_id: (input as any).gmail_thread_id ?? null,
+    } as Concert
+
+    e2eStorageSet(E2E_CONCERTS_KEY, [concert, ...rows])
+
+    // Auto-create lineup entry for our band
+    await addLineupItem({
+      concert_id: concert.id,
+      order_index: 0,
+      artist_name: 'Notre groupe',
+      is_our_band: true,
+      slot_start: null,
+      slot_end: null,
+      notes: null,
+    })
+
+    return concert
+  }
+
+  const { data, error } = await supabase.from('concerts').insert(input).select('*').single()
+  if (error) throw error
+
+  // Auto-create lineup entry for our band
+  await addLineupItem({
+    concert_id: (data as Concert).id,
+    order_index: 0,
+    artist_name: 'Notre groupe',
+    is_our_band: true,
+    slot_start: null,
+    slot_end: null,
+    notes: null,
+  })
+
+  return data as Concert
+}
+
+export async function updateConcert(id: string, patch: ConcertUpdate) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
+    const now = nowIso()
+    const next = rows.map((c) => (c.id === id ? ({ ...c, ...patch, updated_at: now } as Concert) : c))
+    e2eStorageSet(E2E_CONCERTS_KEY, next)
+    const updated = next.find((c) => c.id === id)
+    if (!updated) throw new Error('Concert not found')
+    return updated
+  }
+
+  const { data, error } = await supabase.from('concerts').update(patch).eq('id', id).select('*').single()
+  if (error) throw error
+  return data as Concert
+}
+
+export async function deleteConcert(id: string) {
+  if (isE2EMode()) {
+    const concerts = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
+    e2eStorageSet(
+      E2E_CONCERTS_KEY,
+      concerts.filter((c) => c.id !== id)
+    )
+
+    // Cascade delete related entities
+    const expenses = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    e2eStorageSet(
+      E2E_EXPENSES_KEY,
+      expenses.filter((e) => e.concert_id !== id)
+    )
+
+    const parking = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
+    e2eStorageSet(
+      E2E_PARKING_KEY,
+      parking.filter((p) => p.concert_id !== id)
+    )
+
+    const captations = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    e2eStorageSet(
+      E2E_CAPTATION_KEY,
+      captations.filter((c) => c.concert_id !== id)
+    )
+
+    const lineup = e2eStorageGet<ConcertLineup[]>(E2E_LINEUP_KEY, [])
+    e2eStorageSet(
+      E2E_LINEUP_KEY,
+      lineup.filter((l) => l.concert_id !== id)
+    )
+
+    return
+  }
+
+  const { error } = await supabase.from('concerts').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function listExpenses(concertId: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    return rows.filter((e) => e.concert_id === concertId)
+  }
+
+  const { data, error } = await supabase
+    .from('concert_expenses')
+    .select('*')
+    .eq('concert_id', concertId)
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return (data ?? []) as ConcertExpense[]
+}
+
+export async function createExpense(input: Omit<ConcertExpenseInsert, 'id' | 'created_at' | 'updated_at'>) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    const now = nowIso()
+    const expense: ConcertExpense = {
+      id: e2eUuid(),
+      created_at: now,
+      updated_at: now,
+      created_by: null,
+      description: null,
+      paid_by: null,
+      source_table: null,
+      source_id: null,
+      ...input,
+      amount: Number((input as any).amount ?? 0),
+    } as ConcertExpense
+    e2eStorageSet(E2E_EXPENSES_KEY, [...rows, expense])
+    return expense
+  }
+
+  const { data, error } = await supabase.from('concert_expenses').insert(input).select('*').single()
+  if (error) throw error
+  return data as ConcertExpense
+}
+
+export async function updateExpense(id: string, patch: ConcertExpenseUpdate) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    const now = nowIso()
+    const next = rows.map((e) => (e.id === id ? ({ ...e, ...patch, updated_at: now } as ConcertExpense) : e))
+    e2eStorageSet(E2E_EXPENSES_KEY, next)
+    const updated = next.find((e) => e.id === id)
+    if (!updated) throw new Error('Expense not found')
+    return updated
+  }
+
+  const { data, error } = await supabase.from('concert_expenses').update(patch).eq('id', id).select('*').single()
+  if (error) throw error
+  return data as ConcertExpense
+}
+
+export async function deleteExpense(id: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    e2eStorageSet(
+      E2E_EXPENSES_KEY,
+      rows.filter((e) => e.id !== id)
+    )
+    return
+  }
+
+  const { error } = await supabase.from('concert_expenses').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function getParking(concertId: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
+    return rows.find((p) => p.concert_id === concertId) ?? null
+  }
+
+  const { data, error } = await supabase.from('concert_parking').select('*').eq('concert_id', concertId).maybeSingle()
+  if (error) throw error
+  return (data ?? null) as ConcertParking | null
+}
+
+export async function upsertParkingWithExpense(concertId: string, patch: Omit<ConcertParkingUpdate, 'concert_id'>) {
+  // 1) upsert parking
+  const current = await getParking(concertId)
+
+  const upsertPayload: ConcertParkingInsert = {
+    ...(current ? { id: current.id } : {}),
+    concert_id: concertId,
+    status: (patch.status as ConcertParkingStatus | undefined) ?? (current?.status ?? 'to_book'),
+    address: patch.address ?? current?.address ?? null,
+    access_code: patch.access_code ?? current?.access_code ?? null,
+    price: (patch.price as number | null | undefined) ?? current?.price ?? null,
+    notes: patch.notes ?? current?.notes ?? null,
+    lat: (patch.lat as number | null | undefined) ?? current?.lat ?? null,
+    lng: (patch.lng as number | null | undefined) ?? current?.lng ?? null,
+    google_maps_url: patch.google_maps_url ?? current?.google_maps_url ?? null,
+    expense_id: current?.expense_id ?? null,
+  }
+
+  let saved: ConcertParking
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
+    const now = nowIso()
+    if (current) {
+      saved = { ...current, ...upsertPayload, updated_at: now } as ConcertParking
+      e2eStorageSet(
+        E2E_PARKING_KEY,
+        rows.map((p) => (p.concert_id === concertId ? saved : p))
+      )
+    } else {
+      saved = {
+        id: e2eUuid(),
+        created_at: now,
+        updated_at: now,
+        created_by: null,
+        expense_id: null,
+        ...upsertPayload,
+      } as ConcertParking
+      e2eStorageSet(E2E_PARKING_KEY, [...rows, saved])
+    }
+  } else {
+    const { data, error } = await supabase.from('concert_parking').upsert(upsertPayload).select('*').single()
+    if (error) throw error
+    saved = data as ConcertParking
+  }
+
+  // 2) sync expense
+  const price = Number(saved.price ?? 0)
+  if (price > 0) {
+    const description = 'Parking'
+    if (saved.expense_id) {
+      await updateExpense(saved.expense_id, { amount: price, category: 'parking', description })
+      return saved
+    }
+
+    const expense = await createExpense({
+      concert_id: concertId,
+      category: 'parking',
+      description,
+      amount: price,
+      paid_by: getE2EAppUser().email,
+      source_table: 'concert_parking',
+      source_id: saved.id,
+    })
+
+    const updatedParking: ConcertParkingUpdate = { expense_id: expense.id }
+    if (isE2EMode()) {
+      const rows = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
+      const now = nowIso()
+      const next = rows.map((p) => (p.id === saved.id ? ({ ...p, ...updatedParking, updated_at: now } as ConcertParking) : p))
+      e2eStorageSet(E2E_PARKING_KEY, next)
+    } else {
+      const { error } = await supabase.from('concert_parking').update(updatedParking).eq('id', saved.id)
+      if (error) throw error
+    }
+
+    return { ...saved, expense_id: expense.id } as ConcertParking
+  }
+
+  // if price removed/zero => delete linked expense
+  if (saved.expense_id) {
+    await deleteExpense(saved.expense_id)
+    const updatedParking: ConcertParkingUpdate = { expense_id: null }
+    if (isE2EMode()) {
+      const rows = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
+      const now = nowIso()
+      const next = rows.map((p) => (p.id === saved.id ? ({ ...p, ...updatedParking, updated_at: now } as ConcertParking) : p))
+      e2eStorageSet(E2E_PARKING_KEY, next)
+    } else {
+      const { error } = await supabase.from('concert_parking').update(updatedParking).eq('id', saved.id)
+      if (error) throw error
+    }
+    return { ...saved, expense_id: null } as ConcertParking
+  }
+
+  return saved
+}
+
+export async function listCaptations(concertId: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    return rows.filter((c) => c.concert_id === concertId)
+  }
+
+  const { data, error } = await supabase
+    .from('concert_captation')
+    .select('*')
+    .eq('concert_id', concertId)
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return (data ?? []) as ConcertCaptation[]
+}
+
+export async function createCaptationWithExpense(input: Omit<ConcertCaptationInsert, 'id' | 'created_at' | 'updated_at' | 'expense_id'>) {
+  let captation: ConcertCaptation
+
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    const now = nowIso()
+    captation = {
+      id: e2eUuid(),
+      created_at: now,
+      updated_at: now,
+      created_by: null,
+      expense_id: null,
+      contact_id: null,
+      contact_name: null,
+      contact_email: null,
+      contact_phone: null,
+      notes: null,
+      ...input,
+      amount: (input as any).amount == null ? null : Number((input as any).amount),
+      is_paid: Boolean((input as any).is_paid ?? false),
+    } as ConcertCaptation
+    e2eStorageSet(E2E_CAPTATION_KEY, [...rows, captation])
+  } else {
+    const { data, error } = await supabase.from('concert_captation').insert(input).select('*').single()
+    if (error) throw error
+    captation = data as ConcertCaptation
+  }
+
+  const shouldExpense = captation.is_paid && Number(captation.amount ?? 0) > 0
+  if (!shouldExpense) return captation
+
+  const expense = await createExpense({
+    concert_id: captation.concert_id,
+    category: 'captation',
+    description: `Captation (${captation.type})`,
+    amount: Number(captation.amount ?? 0),
+    paid_by: getE2EAppUser().email,
+    source_table: 'concert_captation',
+    source_id: captation.id,
+  })
+
+  const patch: ConcertCaptationUpdate = { expense_id: expense.id }
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    const now = nowIso()
+    const next = rows.map((c) => (c.id === captation.id ? ({ ...c, ...patch, updated_at: now } as ConcertCaptation) : c))
+    e2eStorageSet(E2E_CAPTATION_KEY, next)
+  } else {
+    const { error } = await supabase.from('concert_captation').update(patch).eq('id', captation.id)
+    if (error) throw error
+  }
+
+  return { ...captation, expense_id: expense.id } as ConcertCaptation
+}
+
+export async function updateCaptationWithExpense(id: string, patch: ConcertCaptationUpdate) {
+  const current = await getCaptation(id)
+  if (!current) throw new Error('Captation not found')
+
+  let next: ConcertCaptation
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    const now = nowIso()
+    next = { ...current, ...patch, updated_at: now } as ConcertCaptation
+    e2eStorageSet(
+      E2E_CAPTATION_KEY,
+      rows.map((c) => (c.id === id ? next : c))
+    )
+  } else {
+    const { data, error } = await supabase.from('concert_captation').update(patch).eq('id', id).select('*').single()
+    if (error) throw error
+    next = data as ConcertCaptation
+  }
+
+  const amount = Number(next.amount ?? 0)
+  const shouldExpense = next.is_paid && amount > 0
+
+  if (shouldExpense) {
+    if (next.expense_id) {
+      await updateExpense(next.expense_id, { category: 'captation', amount, description: `Captation (${next.type})` })
+      return next
+    }
+
+    const expense = await createExpense({
+      concert_id: next.concert_id,
+      category: 'captation',
+      description: `Captation (${next.type})`,
+      amount,
+      paid_by: getE2EAppUser().email,
+      source_table: 'concert_captation',
+      source_id: next.id,
+    })
+
+    const linkPatch: ConcertCaptationUpdate = { expense_id: expense.id }
+    if (isE2EMode()) {
+      const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+      const now = nowIso()
+      const updated = rows.map((c) => (c.id === id ? ({ ...c, ...linkPatch, updated_at: now } as ConcertCaptation) : c))
+      e2eStorageSet(E2E_CAPTATION_KEY, updated)
+    } else {
+      const { error } = await supabase.from('concert_captation').update(linkPatch).eq('id', next.id)
+      if (error) throw error
+    }
+
+    return { ...next, expense_id: expense.id } as ConcertCaptation
+  }
+
+  if (next.expense_id) {
+    await deleteExpense(next.expense_id)
+    const unlinkPatch: ConcertCaptationUpdate = { expense_id: null }
+    if (isE2EMode()) {
+      const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+      const now = nowIso()
+      const updated = rows.map((c) => (c.id === id ? ({ ...c, ...unlinkPatch, updated_at: now } as ConcertCaptation) : c))
+      e2eStorageSet(E2E_CAPTATION_KEY, updated)
+    } else {
+      const { error } = await supabase.from('concert_captation').update(unlinkPatch).eq('id', next.id)
+      if (error) throw error
+    }
+
+    return { ...next, expense_id: null } as ConcertCaptation
+  }
+
+  return next
+}
+
+export async function deleteCaptation(id: string) {
+  const current = await getCaptation(id)
+  if (!current) return
+
+  if (current.expense_id) {
+    await deleteExpense(current.expense_id)
+  }
+
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    e2eStorageSet(
+      E2E_CAPTATION_KEY,
+      rows.filter((c) => c.id !== id)
+    )
+    return
+  }
+
+  const { error } = await supabase.from('concert_captation').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function getCaptation(id: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertCaptation[]>(E2E_CAPTATION_KEY, [])
+    return rows.find((c) => c.id === id) ?? null
+  }
+
+  const { data, error } = await supabase.from('concert_captation').select('*').eq('id', id).maybeSingle()
+  if (error) throw error
+  return (data ?? null) as ConcertCaptation | null
+}
+
+export async function listLineup(concertId: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertLineup[]>(E2E_LINEUP_KEY, [])
+    return rows
+      .filter((l) => l.concert_id === concertId)
+      .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0))
+  }
+
+  const { data, error } = await supabase
+    .from('concert_lineup')
+    .select('*')
+    .eq('concert_id', concertId)
+    .order('order_index', { ascending: true })
+
+  if (error) throw error
+  return (data ?? []) as ConcertLineup[]
+}
+
+export async function addLineupItem(input: Omit<ConcertLineupInsert, 'id' | 'created_at' | 'updated_at'>) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertLineup[]>(E2E_LINEUP_KEY, [])
+    const now = nowIso()
+    const item: ConcertLineup = {
+      id: e2eUuid(),
+      created_at: now,
+      updated_at: now,
+      created_by: null,
+      slot_start: null,
+      slot_end: null,
+      notes: null,
+      order_index: 0,
+      is_our_band: false,
+      ...input,
+    } as ConcertLineup
+
+    // normalize order: append if not provided
+    const current = rows.filter((l) => l.concert_id === input.concert_id)
+    const maxOrder = current.reduce((m, l) => Math.max(m, l.order_index ?? 0), -1)
+    if (input.order_index == null) {
+      item.order_index = maxOrder + 1
+    }
+
+    e2eStorageSet(E2E_LINEUP_KEY, [...rows, item])
+    return item
+  }
+
+  const { data, error } = await supabase.from('concert_lineup').insert(input).select('*').single()
+  if (error) throw error
+  return data as ConcertLineup
+}
+
+export async function updateLineupItem(id: string, patch: ConcertLineupUpdate) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertLineup[]>(E2E_LINEUP_KEY, [])
+    const now = nowIso()
+    const next = rows.map((l) => (l.id === id ? ({ ...l, ...patch, updated_at: now } as ConcertLineup) : l))
+    e2eStorageSet(E2E_LINEUP_KEY, next)
+    const updated = next.find((l) => l.id === id)
+    if (!updated) throw new Error('Lineup item not found')
+    return updated
+  }
+
+  const { data, error } = await supabase.from('concert_lineup').update(patch).eq('id', id).select('*').single()
+  if (error) throw error
+  return data as ConcertLineup
+}
+
+export async function deleteLineupItem(id: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertLineup[]>(E2E_LINEUP_KEY, [])
+    e2eStorageSet(
+      E2E_LINEUP_KEY,
+      rows.filter((l) => l.id !== id)
+    )
+    return
+  }
+
+  const { error } = await supabase.from('concert_lineup').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function moveLineupItem(concertId: string, id: string, direction: 'up' | 'down') {
+  const lineup = await listLineup(concertId)
+  const index = lineup.findIndex((l) => l.id === id)
+  if (index === -1) return
+  const swapIndex = direction === 'up' ? index - 1 : index + 1
+  if (swapIndex < 0 || swapIndex >= lineup.length) return
+
+  const a = lineup[index]
+  const b = lineup[swapIndex]
+
+  await Promise.all([
+    updateLineupItem(a.id, { order_index: b.order_index }),
+    updateLineupItem(b.id, { order_index: a.order_index }),
+  ])
+}

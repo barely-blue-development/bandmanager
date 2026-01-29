@@ -80,6 +80,8 @@ export type Database = {
           lat: number | null
           lng: number | null
           capacity: number | null
+          opening_time: string | null
+          closing_time: string | null
           website: string | null
           phone: string | null
           email: string | null
@@ -100,6 +102,8 @@ export type Database = {
           lat?: number | null
           lng?: number | null
           capacity?: number | null
+          opening_time?: string | null
+          closing_time?: string | null
           website?: string | null
           phone?: string | null
           email?: string | null
@@ -120,6 +124,8 @@ export type Database = {
           lat?: number | null
           lng?: number | null
           capacity?: number | null
+          opening_time?: string | null
+          closing_time?: string | null
           website?: string | null
           phone?: string | null
           email?: string | null
@@ -212,12 +218,343 @@ export type Database = {
           }
         ]
       }
+
+      concerts: {
+        Row: {
+          id: string
+          date_start: string
+          date_end: string | null
+          doors_time: string | null
+          soundcheck_time: string | null
+          concert_start_time: string | null
+          status: 'contacted' | 'negotiating' | 'accepted' | 'refused' | 'completed' | 'cancelled'
+          venue_id: string | null
+          contact_id: string | null
+          cachet: number | null
+          notes: string | null
+          gmail_thread_id: string | null
+          created_at: string
+          updated_at: string
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          date_start: string
+          date_end?: string | null
+          doors_time?: string | null
+          soundcheck_time?: string | null
+          concert_start_time?: string | null
+          status?: 'contacted' | 'negotiating' | 'accepted' | 'refused' | 'completed' | 'cancelled'
+          venue_id?: string | null
+          contact_id?: string | null
+          cachet?: number | null
+          notes?: string | null
+          gmail_thread_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          date_start?: string
+          date_end?: string | null
+          doors_time?: string | null
+          soundcheck_time?: string | null
+          concert_start_time?: string | null
+          status?: 'contacted' | 'negotiating' | 'accepted' | 'refused' | 'completed' | 'cancelled'
+          venue_id?: string | null
+          contact_id?: string | null
+          cachet?: number | null
+          notes?: string | null
+          gmail_thread_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concerts_venue_id_fkey"
+            columns: ["venue_id"]
+            isOneToOne: false
+            referencedRelation: "venues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concerts_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+
+      concert_expenses: {
+        Row: {
+          id: string
+          concert_id: string
+          category: 'transport' | 'hebergement' | 'repas' | 'materiel' | 'captation' | 'parking' | 'autre'
+          description: string | null
+          amount: number
+          paid_by: string | null
+          source_table: string | null
+          source_id: string | null
+          created_at: string
+          updated_at: string
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          category: 'transport' | 'hebergement' | 'repas' | 'materiel' | 'captation' | 'parking' | 'autre'
+          description?: string | null
+          amount?: number
+          paid_by?: string | null
+          source_table?: string | null
+          source_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          category?: 'transport' | 'hebergement' | 'repas' | 'materiel' | 'captation' | 'parking' | 'autre'
+          description?: string | null
+          amount?: number
+          paid_by?: string | null
+          source_table?: string | null
+          source_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_expenses_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_expenses_paid_by_fkey"
+            columns: ["paid_by"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          }
+        ]
+      }
+
+      concert_parking: {
+        Row: {
+          id: string
+          concert_id: string
+          status: 'reserved' | 'to_book' | 'not_needed' | 'free_parking'
+          address: string | null
+          lat: number | null
+          lng: number | null
+          google_maps_url: string | null
+          access_code: string | null
+          price: number | null
+          notes: string | null
+          expense_id: string | null
+          created_at: string
+          updated_at: string
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          status?: 'reserved' | 'to_book' | 'not_needed' | 'free_parking'
+          address?: string | null
+          lat?: number | null
+          lng?: number | null
+          google_maps_url?: string | null
+          access_code?: string | null
+          price?: number | null
+          notes?: string | null
+          expense_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          status?: 'reserved' | 'to_book' | 'not_needed' | 'free_parking'
+          address?: string | null
+          lat?: number | null
+          lng?: number | null
+          google_maps_url?: string | null
+          access_code?: string | null
+          price?: number | null
+          notes?: string | null
+          expense_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_parking_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: true
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_parking_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "concert_expenses"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+
+      concert_captation: {
+        Row: {
+          id: string
+          concert_id: string
+          type: 'photo' | 'video' | 'audio'
+          contact_id: string | null
+          contact_name: string | null
+          contact_email: string | null
+          contact_phone: string | null
+          is_paid: boolean
+          amount: number | null
+          notes: string | null
+          expense_id: string | null
+          created_at: string
+          updated_at: string
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          type: 'photo' | 'video' | 'audio'
+          contact_id?: string | null
+          contact_name?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          is_paid?: boolean
+          amount?: number | null
+          notes?: string | null
+          expense_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          type?: 'photo' | 'video' | 'audio'
+          contact_id?: string | null
+          contact_name?: string | null
+          contact_email?: string | null
+          contact_phone?: string | null
+          is_paid?: boolean
+          amount?: number | null
+          notes?: string | null
+          expense_id?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_captation_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_captation_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_captation_expense_id_fkey"
+            columns: ["expense_id"]
+            isOneToOne: false
+            referencedRelation: "concert_expenses"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+
+      concert_lineup: {
+        Row: {
+          id: string
+          concert_id: string
+          order_index: number
+          artist_name: string
+          is_our_band: boolean
+          slot_start: string | null
+          slot_end: string | null
+          notes: string | null
+          created_at: string
+          updated_at: string
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          order_index?: number
+          artist_name: string
+          is_our_band?: boolean
+          slot_start?: string | null
+          slot_end?: string | null
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          order_index?: number
+          artist_name?: string
+          is_our_band?: boolean
+          slot_start?: string | null
+          slot_end?: string | null
+          notes?: string | null
+          created_at?: string
+          updated_at?: string
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_lineup_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
     }
     Views: Record<string, never>
     Functions: Record<string, never>
     Enums: {
       user_role: 'admin' | 'member' | 'viewer'
       venue_type: 'salle' | 'festival' | 'bar' | 'autre'
+      concert_status: 'contacted' | 'negotiating' | 'accepted' | 'refused' | 'completed' | 'cancelled'
+      concert_expense_category:
+        | 'transport'
+        | 'hebergement'
+        | 'repas'
+        | 'materiel'
+        | 'captation'
+        | 'parking'
+        | 'autre'
+      concert_parking_status: 'reserved' | 'to_book' | 'not_needed' | 'free_parking'
+      captation_type: 'photo' | 'video' | 'audio'
     }
     CompositeTypes: Record<string, never>
   }

@@ -1,0 +1,138 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import {
+  buildConcertTimeline,
+  createCaptationWithExpense,
+  createConcert,
+  getCaptation,
+  getConcertBalance,
+  getConcertTotalExpenses,
+  getParking,
+  listExpenses,
+  upsertParkingWithExpense,
+  updateCaptationWithExpense,
+} from '../concerts'
+
+describe('concerts helpers', () => {
+  it('computes total expenses and balance', () => {
+    const total = getConcertTotalExpenses([
+      { amount: 10 } as any,
+      { amount: 2.5 } as any,
+      { amount: null } as any,
+    ])
+    expect(total).toBe(12.5)
+    expect(getConcertBalance(100, total)).toBe(87.5)
+    expect(getConcertBalance(null, total)).toBe(-12.5)
+  })
+
+  it('builds a sorted timeline (doors/soundcheck/start + lineup)', () => {
+    const timeline = buildConcertTimeline({
+      concert: { doors_time: '19:00', soundcheck_time: '18:00', concert_start_time: '20:30' } as any,
+      lineup: [
+        {
+          id: 'a',
+          order_index: 1,
+          artist_name: 'Support',
+          is_our_band: false,
+          slot_start: '20:30',
+          slot_end: '21:00',
+        },
+        {
+          id: 'b',
+          order_index: 2,
+          artist_name: 'Notre groupe',
+          is_our_band: true,
+          slot_start: '21:15',
+          slot_end: '22:00',
+        },
+      ] as any,
+    })
+
+    expect(timeline.map((t) => t.timeLabel)).toEqual(['18:00', '19:00', '20:30', '20:30', '21:00', '21:15', '22:00'])
+    expect(timeline[0].title).toBe('Balance (soundcheck)')
+    expect(timeline.some((t) => t.subtitle === 'Notre groupe')).toBe(true)
+  })
+})
+
+describe('concerts sync (E2E mode)', () => {
+  beforeEach(() => {
+    window.localStorage.clear()
+    window.sessionStorage.clear()
+    window.history.pushState({}, '', '/?__e2e')
+  })
+
+  it('syncs parking price with an expense', async () => {
+    const concert = await createConcert({
+      date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
+      date_end: null,
+      doors_time: '19:00',
+      soundcheck_time: '18:00',
+      concert_start_time: '20:30',
+      status: 'accepted',
+      venue_id: null,
+      contact_id: null,
+      cachet: 100,
+      notes: null,
+    })
+
+    await upsertParkingWithExpense(concert.id, { status: 'reserved', price: 10, address: 'Parking test' })
+
+    const parking = await getParking(concert.id)
+    expect(parking?.expense_id).toBeTruthy()
+
+    const expenses = await listExpenses(concert.id)
+    const parkingExpense = expenses.find((e) => e.category === 'parking')
+    expect(parkingExpense?.amount).toBe(10)
+    expect(parkingExpense?.source_table).toBe('concert_parking')
+
+    await upsertParkingWithExpense(concert.id, { price: 0 })
+
+    const parkingAfter = await getParking(concert.id)
+    expect(parkingAfter?.expense_id).toBeNull()
+
+    const expensesAfter = await listExpenses(concert.id)
+    expect(expensesAfter.find((e) => e.category === 'parking')).toBeUndefined()
+  })
+
+  it('syncs paid captation with an expense and removes it when unpaid', async () => {
+    const concert = await createConcert({
+      date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
+      date_end: null,
+      doors_time: null,
+      soundcheck_time: null,
+      concert_start_time: null,
+      status: 'accepted',
+      venue_id: null,
+      contact_id: null,
+      cachet: 0,
+      notes: null,
+    })
+
+    const captation = await createCaptationWithExpense({
+      concert_id: concert.id,
+      type: 'photo',
+      contact_id: null,
+      contact_name: 'Photographe',
+      contact_email: null,
+      contact_phone: null,
+      is_paid: true,
+      amount: 50,
+      notes: null,
+    })
+
+    expect(captation.expense_id).toBeTruthy()
+    let expenses = await listExpenses(concert.id)
+    expect(expenses.find((e) => e.category === 'captation')?.amount).toBe(50)
+
+    await updateCaptationWithExpense(captation.id, { amount: 70 })
+    expenses = await listExpenses(concert.id)
+    expect(expenses.find((e) => e.category === 'captation')?.amount).toBe(70)
+
+    await updateCaptationWithExpense(captation.id, { is_paid: false })
+    expenses = await listExpenses(concert.id)
+    expect(expenses.find((e) => e.category === 'captation')).toBeUndefined()
+
+    const capAfter = await getCaptation(captation.id)
+    expect(capAfter?.expense_id).toBeNull()
+  })
+})

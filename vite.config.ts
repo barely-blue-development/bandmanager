@@ -10,9 +10,9 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['vite.svg', 'icons/*.png'],
       manifest: {
-        name: 'BandManager',
-        short_name: 'BandManager',
-        description: 'Application PWA mobile-first pour la gestion de groupes musicaux',
+        name: 'Band Manager',
+        short_name: 'Band Manager',
+        description: 'Gestion de groupes musicaux',
         theme_color: '#0f172a',
         background_color: '#0f172a',
         display: 'standalone',

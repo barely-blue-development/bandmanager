@@ -1,7 +1,7 @@
 {
-  "name": "BandManager",
-  "short_name": "BandManager",
-  "description": "Application PWA pour la gestion de groupes musicaux",
+  "name": "Band Manager",
+  "short_name": "Band Manager",
+  "description": "Gestion de groupes musicaux",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0f172a",

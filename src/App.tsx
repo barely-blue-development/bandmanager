@@ -4,7 +4,7 @@ import { ProtectedRoute } from './components/features/ProtectedRoute'
 import { Layout } from './components/features/Layout'
 import { LoginPage } from './app/login/LoginPage'
 import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
-import { ConcertsPage } from './app/concerts/ConcertsPage'
+import ConcertsPage from './app/concerts/page'
 import { SettingsPage } from './app/settings/SettingsPage'
 import { UsersPage } from './app/settings/users/UsersPage'
 import ContactsPage from './app/contacts/page'
@@ -30,7 +30,7 @@ export function App() {
             }
           >
             <Route index element={<Navigate to="/concerts" replace />} />
-            <Route path="concerts" element={<ConcertsPage />} />
+            <Route path="concerts/*" element={<ConcertsPage />} />
             <Route path="calendar" element={<PlaceholderPage title="Calendrier" />} />
             <Route path="map" element={<PlaceholderPage title="Carte" />} />
             <Route path="contacts/*" element={<ContactsPage />} />
