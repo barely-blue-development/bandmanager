@@ -74,7 +74,7 @@ export function ParkingFormDialog({
       status: values.status as ConcertParkingStatus,
       address: values.address?.trim() ? values.address : null,
       access_code: values.access_code?.trim() ? values.access_code : null,
-      price: values.price == null || values.price === ('' as any) ? null : Number(values.price),
+      price: values.price == null ? null : Number(values.price),
       notes: values.notes?.trim() ? values.notes : null,
     })
   }
@@ -89,7 +89,10 @@ export function ParkingFormDialog({
         <div className="grid gap-4">
           <div className="grid gap-2">
             <Label>Statut</Label>
-            <Select value={values.status} onValueChange={(v) => setValues((x) => ({ ...x, status: v as any }))}>
+            <Select
+              value={values.status}
+              onValueChange={(v) => setValues((x) => ({ ...x, status: v as ConcertParkingStatus }))}
+            >
               <SelectTrigger data-testid="parking-status">
                 <SelectValue placeholder="Statut" />
               </SelectTrigger>

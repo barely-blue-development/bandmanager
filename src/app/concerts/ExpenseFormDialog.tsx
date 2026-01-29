@@ -79,7 +79,10 @@ export function ExpenseFormDialog({
         <div className="grid gap-4">
           <div className="grid gap-2">
             <Label>Catégorie</Label>
-            <Select value={values.category} onValueChange={(v) => setValues((x) => ({ ...x, category: v as any }))}>
+            <Select
+              value={values.category}
+              onValueChange={(v) => setValues((x) => ({ ...x, category: v as ConcertExpenseCategory }))}
+            >
               <SelectTrigger data-testid="expense-category">
                 <SelectValue placeholder="Catégorie" />
               </SelectTrigger>

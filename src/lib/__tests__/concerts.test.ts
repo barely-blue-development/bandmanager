@@ -11,15 +11,13 @@ import {
   listExpenses,
   upsertParkingWithExpense,
   updateCaptationWithExpense,
+  type Concert,
+  type ConcertLineup,
 } from '../concerts'
 
 describe('concerts helpers', () => {
   it('computes total expenses and balance', () => {
-    const total = getConcertTotalExpenses([
-      { amount: 10 } as any,
-      { amount: 2.5 } as any,
-      { amount: null } as any,
-    ])
+    const total = getConcertTotalExpenses([{ amount: 10 }, { amount: 2.5 }, { amount: null }])
     expect(total).toBe(12.5)
     expect(getConcertBalance(100, total)).toBe(87.5)
     expect(getConcertBalance(null, total)).toBe(-12.5)
@@ -27,7 +25,10 @@ describe('concerts helpers', () => {
 
   it('builds a sorted timeline (doors/soundcheck/start + lineup)', () => {
     const timeline = buildConcertTimeline({
-      concert: { doors_time: '19:00', soundcheck_time: '18:00', concert_start_time: '20:30' } as any,
+      concert: { doors_time: '19:00', soundcheck_time: '18:00', concert_start_time: '20:30' } satisfies Pick<
+        Concert,
+        'doors_time' | 'soundcheck_time' | 'concert_start_time'
+      >,
       lineup: [
         {
           id: 'a',
@@ -45,7 +46,9 @@ describe('concerts helpers', () => {
           slot_start: '21:15',
           slot_end: '22:00',
         },
-      ] as any,
+      ] satisfies Array<
+        Pick<ConcertLineup, 'id' | 'order_index' | 'artist_name' | 'slot_start' | 'slot_end' | 'is_our_band'>
+      >,
     })
 
     expect(timeline.map((t) => t.timeLabel)).toEqual(['18:00', '19:00', '20:30', '20:30', '21:00', '21:15', '22:00'])

@@ -43,6 +43,7 @@ import {
   type ConcertLineup,
   type ConcertStatus,
 } from '@/lib/concerts'
+import type { ConcertExpenseFormValues } from '@/lib/validators'
 import { listVenues, type Venue } from '@/lib/venues'
 import { ConcertFormDialog, type ConcertDraft } from '../ConcertFormDialog'
 import { ExpenseFormDialog } from '../ExpenseFormDialog'
@@ -204,7 +205,7 @@ export default function ConcertDetailPage() {
     }
   }
 
-  const submitExpense = async (values: { category: any; description: string | null; amount: number; paid_by: string | null }) => {
+  const submitExpense = async (values: ConcertExpenseFormValues) => {
     if (!id) return
     setIsSavingExpense(true)
     try {
@@ -239,7 +240,14 @@ export default function ConcertDetailPage() {
   }
 
   const onDeleteExpense = async (expense: ConcertExpense) => {
-    if (expense.source_table) return
+    if (expense.source_table) {
+      toast({
+        title: 'Suppression impossible',
+        description: 'Cette dépense est synchronisée et ne peut pas être supprimée directement.',
+        variant: 'destructive',
+      })
+      return
+    }
     if (!window.confirm('Supprimer cette dépense ?')) return
     try {
       await deleteExpense(expense.id)
@@ -465,7 +473,7 @@ export default function ConcertDetailPage() {
           <CardTitle className="text-base">Statut</CardTitle>
         </CardHeader>
         <CardContent>
-          <Select value={concert.status as any} onValueChange={(v) => void onUpdateStatus(v as ConcertStatus)}>
+          <Select value={concert.status} onValueChange={(v) => void onUpdateStatus(v as ConcertStatus)}>
             <SelectTrigger data-testid="concert-detail-status">
               <SelectValue placeholder="Statut" />
             </SelectTrigger>
@@ -763,7 +771,7 @@ export default function ConcertDetailPage() {
         }}
         initial={editingExpense ?? undefined}
         users={users}
-        onSubmit={submitExpense as any}
+        onSubmit={submitExpense}
         isSubmitting={isSavingExpense}
       />
 

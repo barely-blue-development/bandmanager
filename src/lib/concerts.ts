@@ -61,7 +61,7 @@ export function formatMoney(amount: number | null | undefined) {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(n)
 }
 
-export function getConcertTotalExpenses(expenses: ConcertExpense[]) {
+export function getConcertTotalExpenses(expenses: Array<{ amount?: number | null }>) {
   return expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0)
 }
 
@@ -180,7 +180,7 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
       contact_id: input.contact_id ?? null,
       cachet: (input.cachet as number | null | undefined) ?? null,
       notes: input.notes ?? null,
-      gmail_thread_id: (input as any).gmail_thread_id ?? null,
+      gmail_thread_id: input.gmail_thread_id ?? null,
     } as Concert
 
     e2eStorageSet(E2E_CONCERTS_KEY, [concert, ...rows])
@@ -302,7 +302,7 @@ export async function createExpense(input: Omit<ConcertExpenseInsert, 'id' | 'cr
       source_table: null,
       source_id: null,
       ...input,
-      amount: Number((input as any).amount ?? 0),
+      amount: Number(input.amount ?? 0),
     } as ConcertExpense
     e2eStorageSet(E2E_EXPENSES_KEY, [...rows, expense])
     return expense
@@ -413,7 +413,7 @@ export async function upsertParkingWithExpense(concertId: string, patch: Omit<Co
       category: 'parking',
       description,
       amount: price,
-      paid_by: getE2EAppUser().email,
+      paid_by: isE2EMode() ? getE2EAppUser().email : null,
       source_table: 'concert_parking',
       source_id: saved.id,
     })
@@ -485,8 +485,8 @@ export async function createCaptationWithExpense(input: Omit<ConcertCaptationIns
       contact_phone: null,
       notes: null,
       ...input,
-      amount: (input as any).amount == null ? null : Number((input as any).amount),
-      is_paid: Boolean((input as any).is_paid ?? false),
+      amount: input.amount == null ? null : Number(input.amount),
+      is_paid: Boolean(input.is_paid ?? false),
     } as ConcertCaptation
     e2eStorageSet(E2E_CAPTATION_KEY, [...rows, captation])
   } else {

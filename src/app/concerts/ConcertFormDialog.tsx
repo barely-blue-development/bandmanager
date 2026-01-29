@@ -140,7 +140,7 @@ export function ConcertFormDialog({
       status: values.status as ConcertStatus,
       venue_id: values.venue_id ? values.venue_id : null,
       contact_id: values.contact_id ? values.contact_id : null,
-      cachet: values.cachet == null || values.cachet === ('' as any) ? null : Number(values.cachet),
+      cachet: values.cachet == null ? null : Number(values.cachet),
       notes: values.notes ? values.notes : null,
     }
 
@@ -232,7 +232,7 @@ export function ConcertFormDialog({
 
           <div className="grid gap-2">
             <Label>Statut</Label>
-            <Select value={values.status} onValueChange={(value) => setValues((v) => ({ ...v, status: value as any }))}>
+            <Select value={values.status} onValueChange={(value) => setValues((v) => ({ ...v, status: value as ConcertStatus }))}>
               <SelectTrigger data-testid="concert-status">
                 <SelectValue placeholder="Statut" />
               </SelectTrigger>

@@ -90,7 +90,7 @@ export function CaptationFormDialog({
       contact_email: values.contact_email?.trim() ? values.contact_email : null,
       contact_phone: values.contact_phone?.trim() ? values.contact_phone : null,
       is_paid: Boolean(values.is_paid),
-      amount: values.amount == null || values.amount === ('' as any) ? null : Number(values.amount),
+      amount: values.amount == null ? null : Number(values.amount),
       notes: values.notes?.trim() ? values.notes : null,
     })
   }
@@ -107,7 +107,7 @@ export function CaptationFormDialog({
         <div className="grid gap-4">
           <div className="grid gap-2">
             <Label>Type</Label>
-            <Select value={values.type} onValueChange={(v) => setValues((x) => ({ ...x, type: v as any }))}>
+            <Select value={values.type} onValueChange={(v) => setValues((x) => ({ ...x, type: v as CaptationType }))}>
               <SelectTrigger data-testid="captation-type">
                 <SelectValue placeholder="Type" />
               </SelectTrigger>
