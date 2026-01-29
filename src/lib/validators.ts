@@ -25,5 +25,64 @@ export const contactSchema = z.object({
   notes: z.string().optional().nullable(),
 })
 
+export const concertSchema = z.object({
+  date_start: z.string().min(1, 'Date requise'),
+  date_end: z.string().optional().nullable(),
+  doors_time: z.string().optional().nullable(),
+  soundcheck_time: z.string().optional().nullable(),
+  concert_start_time: z.string().optional().nullable(),
+  status: z.enum(['contacted', 'negotiating', 'accepted', 'refused', 'completed', 'cancelled']),
+  venue_id: z.string().min(1, 'Lieu requis'),
+  contact_id: z.string().optional().nullable(),
+  cachet: z.coerce.number().nonnegative().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+export const concertExpenseSchema = z.object({
+  category: z.enum(['transport', 'hebergement', 'repas', 'materiel', 'captation', 'parking', 'autre']),
+  description: z.string().optional().nullable(),
+  amount: z.coerce.number().nonnegative('Montant invalide'),
+  paid_by: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+})
+
+export const concertParkingSchema = z.object({
+  status: z.enum(['reserved', 'to_book', 'not_needed', 'free_parking']),
+  address: z.string().optional().nullable(),
+  access_code: z.string().optional().nullable(),
+  price: z.coerce.number().nonnegative().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
+export const concertCaptationSchema = z
+  .object({
+    type: z.enum(['photo', 'video', 'audio']),
+    contact_id: z.string().optional().nullable(),
+    contact_name: z.string().optional().nullable(),
+    contact_email: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+    contact_phone: z.string().optional().nullable(),
+    is_paid: z.coerce.boolean().optional().default(false),
+    amount: z.coerce.number().nonnegative().optional().nullable(),
+    notes: z.string().optional().nullable(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.is_paid && (!v.amount || v.amount <= 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['amount'], message: 'Montant requis si rémunéré' })
+    }
+  })
+
+export const concertLineupSchema = z.object({
+  artist_name: z.string().min(1, 'Nom requis'),
+  is_our_band: z.coerce.boolean().optional().default(false),
+  slot_start: z.string().optional().nullable(),
+  slot_end: z.string().optional().nullable(),
+  notes: z.string().optional().nullable(),
+})
+
 export type VenueFormValues = z.infer<typeof venueSchema>
 export type ContactFormValues = z.infer<typeof contactSchema>
+
+export type ConcertFormValues = z.infer<typeof concertSchema>
+export type ConcertExpenseFormValues = z.infer<typeof concertExpenseSchema>
+export type ConcertParkingFormValues = z.infer<typeof concertParkingSchema>
+export type ConcertCaptationFormValues = z.infer<typeof concertCaptationSchema>
+export type ConcertLineupFormValues = z.infer<typeof concertLineupSchema>

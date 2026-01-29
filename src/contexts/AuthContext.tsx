@@ -1,8 +1,18 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
-import { supabase } from '../lib/supabase'
+import { supabase } from '@/lib/supabase'
 import type { AppUser } from '../types/supabase'
 import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
+
+function isAbortError(error: unknown): boolean {
+  return (
+    error instanceof DOMException ? error.name === 'AbortError' : (error as { name?: string } | null)?.name === 'AbortError'
+  )
+}
+
+function sleep(ms: number) {
+  return new Promise(resolve => setTimeout(resolve, ms))
+}
 
 interface AuthState {
   session: Session | null
@@ -27,6 +37,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [appUser, setAppUser] = useState<AppUser | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+
+  const safeSetIsLoading = useCallback((value: boolean) => {
+    setIsLoading(value)
+  }, [])
 
   const fetchAppUser = useCallback(async (email: string): Promise<AppUser | null> => {
     try {
@@ -56,62 +70,134 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.email, fetchAppUser])
 
   useEffect(() => {
+    let cancelled = false
+
     if (typeof window !== 'undefined' && isE2EMode()) {
       const e2eUser = getE2EUser()
       setSession({ user: e2eUser } as unknown as Session)
       setUser(e2eUser)
       setAppUser(getE2EAppUser())
-      setIsLoading(false)
+      safeSetIsLoading(false)
       return
     }
 
     // Get initial session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      
-      if (session?.user?.email) {
-        // Update or create identity (needed for app_users RLS)
-        await supabase.from('app_user_identities').upsert({
-          auth_uid: session.user.id,
-          email: session.user.email,
-          last_login_at: new Date().toISOString(),
-          updated_at: new Date().toISOString(),
-        }, { onConflict: 'auth_uid' })
+    ;(async () => {
+      try {
+        const getSessionWithRetry = async (attempt: number): Promise<Session | null> => {
+          try {
+            const {
+              data: { session },
+              error,
+            } = await supabase.auth.getSession()
 
-        const userData = await fetchAppUser(session.user.email)
-        setAppUser(userData)
-      }
-      
-      setIsLoading(false)
-    })
+            if (error) {
+              console.error('Error getting initial session:', error)
+            }
 
-    // Listen for auth changes
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      
-      if (session?.user?.email) {
-        if (event === 'SIGNED_IN') {
-          await supabase.from('app_user_identities').upsert({
-            auth_uid: session.user.id,
-            email: session.user.email,
-            last_login_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          }, { onConflict: 'auth_uid' })
+            return session
+          } catch (error) {
+            if (isAbortError(error) && attempt < 2) {
+              await sleep(100 * (attempt + 1))
+              return getSessionWithRetry(attempt + 1)
+            }
+            throw error
+          }
         }
 
-        const userData = await fetchAppUser(session.user.email)
-        setAppUser(userData)
-      } else {
-        setAppUser(null)
+        const session = await getSessionWithRetry(0)
+
+        if (cancelled) return
+
+        setSession(session)
+        setUser(session?.user ?? null)
+
+        if (session?.user?.email) {
+          // Update or create identity (needed for app_users RLS)
+          const { error: identityError } = await supabase.from('app_user_identities').upsert(
+            {
+              auth_uid: session.user.id,
+              email: session.user.email,
+              last_login_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'auth_uid' }
+          )
+
+          if (identityError) {
+            console.error('Error upserting app_user_identity:', identityError)
+          }
+
+          const userData = await fetchAppUser(session.user.email)
+          if (!cancelled) setAppUser(userData)
+        }
+      } catch (error) {
+        if (isAbortError(error)) {
+          console.warn('Auth initialization aborted; continuing without resetting state.')
+        } else {
+          console.error('Auth initialization failed:', error)
+        }
+        if (!cancelled) {
+          // Only reset state on non-abort failures; AbortError can happen transiently
+          // when multiple auth clients compete for a navigator lock.
+          if (!isAbortError(error)) {
+            setSession(null)
+            setUser(null)
+            setAppUser(null)
+          }
+        }
+      } finally {
+        if (!cancelled) safeSetIsLoading(false)
       }
-      
-      setIsLoading(false)
+    })()
+
+    // Listen for auth changes
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
+      try {
+        if (cancelled) return
+
+        setSession(session)
+        setUser(session?.user ?? null)
+
+        if (session?.user?.email) {
+          if (event === 'SIGNED_IN') {
+            const { error: identityError } = await supabase.from('app_user_identities').upsert(
+              {
+                auth_uid: session.user.id,
+                email: session.user.email,
+                last_login_at: new Date().toISOString(),
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'auth_uid' }
+            )
+
+            if (identityError) {
+              console.error('Error upserting app_user_identity on SIGNED_IN:', identityError)
+            }
+          }
+
+          const userData = await fetchAppUser(session.user.email)
+          if (!cancelled) setAppUser(userData)
+        } else {
+          setAppUser(null)
+        }
+      } catch (error) {
+        console.error('Auth state change handler failed:', error)
+        if (!cancelled) {
+          setAppUser(null)
+        }
+      } finally {
+        if (!cancelled) safeSetIsLoading(false)
+      }
     })
 
-    return () => subscription.unsubscribe()
-  }, [fetchAppUser])
+    return () => {
+      cancelled = true
+      subscription.unsubscribe()
+    }
+  }, [fetchAppUser, safeSetIsLoading])
 
   const signInWithGoogle = async () => {
     if (typeof window !== 'undefined' && isE2EMode()) {
