@@ -1,9 +1,10 @@
 import { NavLink } from 'react-router-dom'
-import { Calendar, MapPin, Music, Settings, Users, Building2 } from 'lucide-react'
+import { Calendar, MapPin, Music, Settings, Users, Building2, Package } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
 const navItems = [
   { to: '/concerts', icon: Music, label: 'Concerts' },
+  { to: '/equipment', icon: Package, label: 'Matériel' },
   { to: '/calendar', icon: Calendar, label: 'Calendrier' },
   { to: '/map', icon: MapPin, label: 'Carte' },
   { to: '/contacts', icon: Users, label: 'Contacts' },

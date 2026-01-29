@@ -538,6 +538,142 @@ export type Database = {
           }
         ]
       }
+
+      equipment: {
+        Row: {
+          id: string
+          name: string
+          description: string | null
+          serial_number: string | null
+          category: 'instrument' | 'amplification' | 'cable' | 'accessoire' | 'in-ears' | 'technique' | 'autre' | null
+          owner_type: 'personal' | 'shared' | null
+          owner_id: string | null
+          stored_at_user_id: string | null
+          photo_url: string | null
+          notes: string | null
+          is_active: boolean | null
+          created_at: string | null
+          updated_at: string | null
+          created_by: string | null
+        }
+        Insert: {
+          id?: string
+          name: string
+          description?: string | null
+          serial_number?: string | null
+          category?: 'instrument' | 'amplification' | 'cable' | 'accessoire' | 'in-ears' | 'technique' | 'autre' | null
+          owner_type?: 'personal' | 'shared' | null
+          owner_id?: string | null
+          stored_at_user_id?: string | null
+          photo_url?: string | null
+          notes?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          updated_at?: string | null
+          created_by?: string | null
+        }
+        Update: {
+          id?: string
+          name?: string
+          description?: string | null
+          serial_number?: string | null
+          category?: 'instrument' | 'amplification' | 'cable' | 'accessoire' | 'in-ears' | 'technique' | 'autre' | null
+          owner_type?: 'personal' | 'shared' | null
+          owner_id?: string | null
+          stored_at_user_id?: string | null
+          photo_url?: string | null
+          notes?: string | null
+          is_active?: boolean | null
+          created_at?: string | null
+          updated_at?: string | null
+          created_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "equipment_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          },
+          {
+            foreignKeyName: "equipment_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          },
+          {
+            foreignKeyName: "equipment_stored_at_user_id_fkey"
+            columns: ["stored_at_user_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          }
+        ]
+      }
+
+      concert_equipment: {
+        Row: {
+          id: string
+          concert_id: string
+          equipment_id: string
+          is_required: boolean | null
+          status: 'pending' | 'ready' | 'missing' | 'issue' | null
+          checked_by: string | null
+          checked_at: string | null
+          notes: string | null
+          created_at: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          equipment_id: string
+          is_required?: boolean | null
+          status?: 'pending' | 'ready' | 'missing' | 'issue' | null
+          checked_by?: string | null
+          checked_at?: string | null
+          notes?: string | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          equipment_id?: string
+          is_required?: boolean | null
+          status?: 'pending' | 'ready' | 'missing' | 'issue' | null
+          checked_by?: string | null
+          checked_at?: string | null
+          notes?: string | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_equipment_checked_by_fkey"
+            columns: ["checked_by"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          },
+          {
+            foreignKeyName: "concert_equipment_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_equipment_equipment_id_fkey"
+            columns: ["equipment_id"]
+            isOneToOne: false
+            referencedRelation: "equipment"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
     }
     Views: Record<string, never>
     Functions: Record<string, never>
@@ -555,6 +691,10 @@ export type Database = {
         | 'autre'
       concert_parking_status: 'reserved' | 'to_book' | 'not_needed' | 'free_parking'
       captation_type: 'photo' | 'video' | 'audio'
+
+      equipment_category: 'instrument' | 'amplification' | 'cable' | 'accessoire' | 'in-ears' | 'technique' | 'autre'
+      equipment_owner_type: 'personal' | 'shared'
+      equipment_check_status: 'pending' | 'ready' | 'missing' | 'issue'
     }
     CompositeTypes: Record<string, never>
   }

@@ -9,6 +9,7 @@ import { SettingsPage } from './app/settings/SettingsPage'
 import { UsersPage } from './app/settings/users/UsersPage'
 import ContactsPage from './app/contacts/page'
 import VenuesPage from './app/venues/page'
+import EquipmentPage from './app/equipment/page'
 import { Toaster } from './components/ui/toaster'
 
 export function App() {
@@ -35,6 +36,7 @@ export function App() {
             <Route path="map" element={<PlaceholderPage title="Carte" />} />
             <Route path="contacts/*" element={<ContactsPage />} />
             <Route path="venues/*" element={<VenuesPage />} />
+            <Route path="equipment/*" element={<EquipmentPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route
               path="settings/users"

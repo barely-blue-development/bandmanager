@@ -78,6 +78,29 @@ export const concertLineupSchema = z.object({
   notes: z.string().optional().nullable(),
 })
 
+export const equipmentSchema = z
+  .object({
+    name: z.string().min(1, 'Nom requis'),
+    category: z.enum(['instrument', 'amplification', 'cable', 'accessoire', 'in-ears', 'technique', 'autre']),
+    owner_type: z.enum(['personal', 'shared']),
+    owner_id: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+    stored_at_user_id: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+    description: z.string().optional().nullable(),
+    serial_number: z.string().optional().nullable(),
+    photo_url: z.string().url('URL invalide').optional().nullable().or(z.literal('')),
+    notes: z.string().optional().nullable(),
+    is_active: z.coerce.boolean().optional().default(true),
+  })
+  .superRefine((v, ctx) => {
+    const owner = (v.owner_id ?? '').toString().trim()
+    if (v.owner_type === 'personal' && !owner) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['owner_id'], message: 'Propriétaire requis' })
+    }
+    if (v.owner_type === 'shared' && owner) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['owner_id'], message: 'Le matériel partagé ne doit pas avoir de propriétaire' })
+    }
+  })
+
 export type VenueFormValues = z.infer<typeof venueSchema>
 export type ContactFormValues = z.infer<typeof contactSchema>
 
@@ -86,3 +109,5 @@ export type ConcertExpenseFormValues = z.infer<typeof concertExpenseSchema>
 export type ConcertParkingFormValues = z.infer<typeof concertParkingSchema>
 export type ConcertCaptationFormValues = z.infer<typeof concertCaptationSchema>
 export type ConcertLineupFormValues = z.infer<typeof concertLineupSchema>
+
+export type EquipmentFormValues = z.infer<typeof equipmentSchema>

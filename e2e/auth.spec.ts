@@ -16,7 +16,7 @@ test.describe('Authentication (E2E mode)', () => {
   })
 
   test('protected routes are accessible in E2E mode', async ({ page }) => {
-    const routes = ['/concerts', '/calendar', '/map', '/contacts', '/venues', '/settings']
+    const routes = ['/concerts', '/equipment', '/calendar', '/map', '/contacts', '/venues', '/settings']
     for (const route of routes) {
       await page.goto(`${route}?__e2e`)
       await expect(page).not.toHaveURL(/\/login$/)
