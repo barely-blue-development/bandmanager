@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from '@/hooks/use-toast'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { listContacts, type Contact } from '@/lib/contacts'
+import { listConcertPreparations, type ConcertPreparationStatus } from '@/lib/concert-preparation'
 import {
   createConcert,
   deleteConcert,
@@ -57,10 +58,33 @@ function formatDateTime(iso: string) {
   }
 }
 
+const preparationLabels: Record<ConcertPreparationStatus, string> = {
+  not_started: 'Préparation non démarrée',
+  in_progress: 'Préparation en cours',
+  completed: 'Préparation complète',
+  overdue: 'Préparation en retard',
+}
+
+function preparationBadge(status: ConcertPreparationStatus) {
+  switch (status) {
+    case 'completed':
+      return { variant: 'default' as const, className: 'bg-emerald-600 text-white' }
+    case 'overdue':
+      return { variant: 'destructive' as const, className: '' }
+    case 'in_progress':
+      return { variant: 'default' as const, className: 'bg-amber-500 text-white' }
+    default:
+      return { variant: 'secondary' as const, className: '' }
+  }
+}
+
 export function ConcertsPage() {
   const [concerts, setConcerts] = useState<Concert[]>([])
   const [venues, setVenues] = useState<Venue[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
+  const [preparationByConcertId, setPreparationByConcertId] = useState<Map<string, ConcertPreparationStatus>>(
+    new Map()
+  )
   const [isLoading, setIsLoading] = useState(true)
 
   const [search, setSearch] = useState('')
@@ -78,6 +102,11 @@ export function ConcertsPage() {
       setConcerts(c)
       setVenues(v)
       setContacts(ct)
+
+      const prepRows = await listConcertPreparations(c.map((row) => row.id))
+      setPreparationByConcertId(
+        new Map(prepRows.map((row) => [row.concert_id, row.status as ConcertPreparationStatus]))
+      )
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
     } finally {
@@ -161,6 +190,8 @@ export function ConcertsPage() {
 
   const renderCard = (concert: Concert) => {
     const venue = concert.venue_id ? venueById.get(concert.venue_id) : null
+    const preparationStatus = preparationByConcertId.get(concert.id) ?? 'not_started'
+    const preparationBadgeMeta = preparationBadge(preparationStatus)
     return (
       <Card key={concert.id} data-testid="concert-card">
         <CardContent className="flex items-start justify-between gap-3 p-4">
@@ -170,6 +201,13 @@ export function ConcertsPage() {
                 {venue?.name ?? 'Lieu à définir'}
               </Link>
               <Badge variant={statusVariant(concert.status as ConcertStatus)}>{statusLabel(concert.status as ConcertStatus)}</Badge>
+              <Badge
+                variant={preparationBadgeMeta.variant}
+                className={preparationBadgeMeta.className}
+                data-testid="concert-preparation-badge"
+              >
+                {preparationLabels[preparationStatus]}
+              </Badge>
             </div>
             <p className="truncate text-sm text-muted-foreground">
               {formatDateTime(concert.date_start)}
