@@ -19,20 +19,19 @@ if (!supabaseAnonKey) {
   throw new Error('Missing VITE_SUPABASE_ANON_KEY environment variable')
 }
 
-type SupabaseClientType = ReturnType<typeof createClient<Database, 'public'>>
+type SupabaseClientType = ReturnType<typeof createClient<Database>>
 
 declare global {
   var __bandmanager_supabase__: SupabaseClientType | undefined
 }
 
 const createSupabaseClient = (): SupabaseClientType =>
-  createClient<Database, 'public'>(supabaseUrl, supabaseAnonKey, {
+  createClient<Database>(supabaseUrl, supabaseAnonKey, {
     auth: {
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: true,
       lock: lockNoOp,
-      lockAcquireTimeout: 0,
     },
   })
 
