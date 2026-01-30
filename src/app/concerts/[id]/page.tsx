@@ -14,6 +14,13 @@ import { listContacts } from '@/lib/contacts'
 import { geocodeAddress } from '@/lib/google-maps'
 import { listAppUsers, type AppUser } from '@/lib/app-users'
 import {
+  computePreparationStatus,
+  getConcertPreparation,
+  listConcertEquipment,
+  type ConcertPreparation,
+  type ConcertPreparationStatus,
+} from '@/lib/concert-preparation'
+import {
   addLineupItem,
   buildConcertTimeline,
   createCaptationWithExpense,
@@ -84,6 +91,26 @@ function formatDateTime(iso: string) {
   }
 }
 
+const preparationLabels: Record<ConcertPreparationStatus, string> = {
+  not_started: 'Préparation non démarrée',
+  in_progress: 'Préparation en cours',
+  completed: 'Préparation complète',
+  overdue: 'Préparation en retard',
+}
+
+function preparationBadge(status: ConcertPreparationStatus) {
+  switch (status) {
+    case 'completed':
+      return { variant: 'default' as const, className: 'bg-emerald-600 text-white' }
+    case 'overdue':
+      return { variant: 'destructive' as const, className: '' }
+    case 'in_progress':
+      return { variant: 'default' as const, className: 'bg-amber-500 text-white' }
+    default:
+      return { variant: 'secondary' as const, className: '' }
+  }
+}
+
 function contactLabel(c: Contact) {
   return [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
 }
@@ -101,6 +128,8 @@ export default function ConcertDetailPage() {
   const [parking, setParking] = useState<Awaited<ReturnType<typeof getParking>>>(null)
   const [captations, setCaptations] = useState<ConcertCaptation[]>([])
   const [lineup, setLineup] = useState<ConcertLineup[]>([])
+  const [preparation, setPreparation] = useState<ConcertPreparation | null>(null)
+  const [preparationEquipment, setPreparationEquipment] = useState([] as Awaited<ReturnType<typeof listConcertEquipment>>)
 
   const [isEditingConcert, setIsEditingConcert] = useState(false)
 
@@ -123,7 +152,7 @@ export default function ConcertDetailPage() {
     if (!id) return
     try {
       setIsLoading(true)
-      const [c, v, ct, u, e, p, cap, l] = await Promise.all([
+      const [c, v, ct, u, e, p, cap, l, prep, prepEquipment] = await Promise.all([
         getConcert(id),
         listVenues(),
         listContacts(),
@@ -132,6 +161,8 @@ export default function ConcertDetailPage() {
         getParking(id),
         listCaptations(id),
         listLineup(id),
+        getConcertPreparation(id),
+        listConcertEquipment(id),
       ])
       setConcert(c)
       setVenues(v)
@@ -141,6 +172,8 @@ export default function ConcertDetailPage() {
       setParking(p)
       setCaptations(cap)
       setLineup(l)
+      setPreparation(prep)
+      setPreparationEquipment(prepEquipment)
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
     } finally {
@@ -415,6 +448,13 @@ export default function ConcertDetailPage() {
     )
   }
 
+  const derivedPreparation = computePreparationStatus({
+    concertDate: concert.date_start,
+    equipment: preparationEquipment,
+  })
+  const preparationStatus = preparation?.status ?? derivedPreparation
+  const preparationBadgeMeta = preparationBadge(preparationStatus)
+
   return (
     <div className="space-y-6" data-testid="concert-detail">
       <div className="flex items-center justify-between gap-3">
@@ -441,6 +481,9 @@ export default function ConcertDetailPage() {
             <span className="truncate">{venue?.name ?? 'Lieu à définir'}</span>
             <span className="flex items-center gap-2">
               <Badge variant={statusVariant(concert.status as ConcertStatus)}>{statusLabel(concert.status as ConcertStatus)}</Badge>
+              <Badge variant={preparationBadgeMeta.variant} className={preparationBadgeMeta.className}>
+                {preparationLabels[preparationStatus]}
+              </Badge>
             </span>
           </CardTitle>
         </CardHeader>
@@ -464,6 +507,12 @@ export default function ConcertDetailPage() {
               Contact: <Link to={`/contacts/${contact.id}`} className="font-medium hover:underline">{contactLabel(contact)}</Link>
             </p>
           ) : null}
+          <p>
+            Préparation:{' '}
+            <Link to={`/concerts/${concert.id}/preparation`} className="font-medium hover:underline" data-testid="concert-preparation-link">
+              Ouvrir la checklist
+            </Link>
+          </p>
           {concert.notes ? <p className="whitespace-pre-wrap text-muted-foreground">{concert.notes}</p> : null}
         </CardContent>
       </Card>

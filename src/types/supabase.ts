@@ -674,6 +674,48 @@ export type Database = {
           }
         ]
       }
+
+      concert_preparation: {
+        Row: {
+          id: string
+          concert_id: string
+          status: 'not_started' | 'in_progress' | 'completed' | 'overdue'
+          reminder_sent_3_days: boolean
+          reminder_sent_1_day: boolean
+          completed_at: string | null
+          created_at: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          id?: string
+          concert_id: string
+          status?: 'not_started' | 'in_progress' | 'completed' | 'overdue'
+          reminder_sent_3_days?: boolean
+          reminder_sent_1_day?: boolean
+          completed_at?: string | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          id?: string
+          concert_id?: string
+          status?: 'not_started' | 'in_progress' | 'completed' | 'overdue'
+          reminder_sent_3_days?: boolean
+          reminder_sent_1_day?: boolean
+          completed_at?: string | null
+          created_at?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_preparation_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: true
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
     }
     Views: Record<string, never>
     Functions: Record<string, never>
@@ -695,6 +737,7 @@ export type Database = {
       equipment_category: 'instrument' | 'amplification' | 'cable' | 'accessoire' | 'in-ears' | 'technique' | 'autre'
       equipment_owner_type: 'personal' | 'shared'
       equipment_check_status: 'pending' | 'ready' | 'missing' | 'issue'
+      concert_preparation_status: 'not_started' | 'in_progress' | 'completed' | 'overdue'
     }
     CompositeTypes: Record<string, never>
   }
