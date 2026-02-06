@@ -143,6 +143,7 @@ export function VenueFormDialog({
             <Label htmlFor="venue-address">Adresse</Label>
             <Input
               id="venue-address"
+              data-testid="venue-address"
               value={values.address ?? ''}
               onChange={(e) => setValues((v) => ({ ...v, address: e.target.value }))}
               placeholder="N° et rue"
@@ -162,6 +163,7 @@ export function VenueFormDialog({
               <Label htmlFor="venue-city">Ville</Label>
               <Input
                 id="venue-city"
+                data-testid="venue-city"
                 value={values.city ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, city: e.target.value }))}
                 placeholder="Paris"
