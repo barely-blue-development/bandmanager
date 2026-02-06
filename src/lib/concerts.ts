@@ -288,6 +288,17 @@ export async function listExpenses(concertId: string) {
   return (data ?? []) as ConcertExpense[]
 }
 
+export async function listAllExpenses() {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
+    return rows
+  }
+
+  const { data, error } = await supabase.from('concert_expenses').select('*').order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []) as ConcertExpense[]
+}
+
 export async function createExpense(input: Omit<ConcertExpenseInsert, 'id' | 'created_at' | 'updated_at'>) {
   if (isE2EMode()) {
     const rows = e2eStorageGet<ConcertExpense[]>(E2E_EXPENSES_KEY, [])
