@@ -11,9 +11,11 @@ import StatsPage from './app/stats/page'
 import { SettingsPage } from './app/settings/SettingsPage'
 import { UsersPage } from './app/settings/users/UsersPage'
 import ContactsPage from './app/contacts/page'
+import EmailsPage from './app/emails/page'
 import VenuesPage from './app/venues/page'
 import EquipmentPage from './app/equipment/page'
 import { Toaster } from './components/ui/toaster'
+import { GmailCallback } from './components/features/settings/SettingsGmail'
 
 export function App() {
   return (
@@ -41,17 +43,21 @@ export function App() {
             <Route path="contacts/*" element={<ContactsPage />} />
             <Route path="venues/*" element={<VenuesPage />} />
             <Route path="equipment/*" element={<EquipmentPage />} />
+            <Route path="emails" element={<EmailsPage />} />
             <Route path="settings" element={<SettingsPage />} />
-            <Route
-              path="settings/users"
-              element={
-                <ProtectedRoute requireAdmin>
-                  <UsersPage />
-                </ProtectedRoute>
-              }
+            <Route path="settings/users" element={
+              <ProtectedRoute requireAdmin>
+                <UsersPage />
+              </ProtectedRoute>
+            }
             />
             <Route path="settings/notifications" element={<PlaceholderPage title="Notifications" />} />
             <Route path="settings/appearance" element={<PlaceholderPage title="Apparence" />} />
+            <Route path="settings/gmail-callback" element={
+              <ProtectedRoute requireAdmin>
+                <GmailCallback />
+              </ProtectedRoute>
+            } />
           </Route>
 
           {/* Catch all */}

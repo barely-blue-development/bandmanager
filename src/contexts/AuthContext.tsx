@@ -82,7 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     // Get initial session
-    ;(async () => {
+    ; (async () => {
       try {
         const getSessionWithRetry = async (attempt: number): Promise<Session | null> => {
           try {

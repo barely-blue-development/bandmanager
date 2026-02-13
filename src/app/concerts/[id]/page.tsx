@@ -503,9 +503,18 @@ export default function ConcertDetailPage() {
           </div>
 
           {contact ? (
-            <p>
-              Contact: <Link to={`/contacts/${contact.id}`} className="font-medium hover:underline">{contactLabel(contact)}</Link>
-            </p>
+            <div className="flex items-center gap-2">
+              <p>
+                Contact: <Link to={`/contacts/${contact.id}`} className="font-medium hover:underline">{contactLabel(contact)}</Link>
+              </p>
+              {contact.email && (
+                <Button variant="outline" size="sm" className="h-6 text-xs" asChild>
+                  <Link to={`/emails?q=${encodeURIComponent(contact.email)}`}>
+                    Voir emails
+                  </Link>
+                </Button>
+              )}
+            </div>
           ) : null}
           <p>
             Préparation:{' '}
