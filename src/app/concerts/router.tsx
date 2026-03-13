@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
-import { ConcertsPage } from './ConcertsPage'
+import ConcertsPage from './ConcertsPage'
 import ConcertDetailPage from './[id]/page'
 import ConcertPreparationPage from './[id]/preparation/page'
 

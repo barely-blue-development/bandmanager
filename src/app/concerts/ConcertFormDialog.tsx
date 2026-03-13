@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -9,6 +9,12 @@ import type { Contact } from '@/lib/contacts'
 import type { Venue } from '@/lib/venues'
 import type { Concert, ConcertStatus } from '@/lib/concerts'
 import { concertSchema, type ConcertFormValues } from '@/lib/validators'
+import { CalendarIcon, Plus, X } from 'lucide-react'
+import { format } from 'date-fns'
+import { fr } from 'date-fns/locale'
+import { cn } from '@/lib/utils'
+import { Calendar } from '@/components/ui/calendar'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
 export type ConcertDraft = {
   date_start: string
@@ -18,8 +24,7 @@ export type ConcertDraft = {
   concert_start_time: string | null
   status: ConcertStatus
   venue_id: string | null
-  contact_id: string | null
-  cachet: number | null
+  contact_ids: string[]
   notes: string | null
 }
 
@@ -32,17 +37,20 @@ const statusOptions: Array<{ value: ConcertStatus; label: string }> = [
   { value: 'cancelled', label: 'Annulé' },
 ]
 
-function isoToDateTimeLocal(iso: string | null | undefined) {
+function isoToDate(iso: string | null | undefined) {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
   const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
 }
 
-function dateTimeLocalToIso(local: string) {
-  if (!local.trim()) return ''
-  const d = new Date(local)
+
+
+function dateToIso(date: string) {
+  if (!date.trim()) return ''
+  // Ajoute l'heure pour traiter comme local et éviter le décalage UTC
+  const d = new Date(`${date}T00:00:00`)
   if (Number.isNaN(d.getTime())) return ''
   return d.toISOString()
 }
@@ -63,22 +71,21 @@ export function ConcertFormDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
-  initial?: Partial<Concert>
+  initial?: Partial<Concert> & { contact_ids?: string[] }
   onSubmit: (draft: ConcertDraft) => Promise<void>
   isSubmitting?: boolean
   venues: Venue[]
   contacts: Contact[]
 }) {
   const [values, setValues] = useState<ConcertFormValues>(() => ({
-    date_start: isoToDateTimeLocal(initial?.date_start),
-    date_end: initial?.date_end ? isoToDateTimeLocal(initial.date_end) : null,
+    date_start: isoToDate(initial?.date_start),
+    date_end: isoToDate(initial?.date_end) || null,
     doors_time: initial?.doors_time ?? null,
     soundcheck_time: initial?.soundcheck_time ?? null,
     concert_start_time: initial?.concert_start_time ?? null,
     status: (initial?.status as ConcertStatus) ?? 'contacted',
     venue_id: initial?.venue_id ?? '',
-    contact_id: initial?.contact_id ?? null,
-    cachet: (initial?.cachet as number | null | undefined) ?? null,
+    contact_ids: initial?.contact_ids ?? (initial?.contact_id ? [initial.contact_id] : []),
     notes: initial?.notes ?? null,
   }))
 
@@ -87,15 +94,14 @@ export function ConcertFormDialog({
   useEffect(() => {
     if (!open) return
     setValues({
-      date_start: isoToDateTimeLocal(initial?.date_start),
-      date_end: initial?.date_end ? isoToDateTimeLocal(initial.date_end) : null,
+      date_start: isoToDate(initial?.date_start),
+      date_end: isoToDate(initial?.date_end) || null,
       doors_time: initial?.doors_time ?? null,
       soundcheck_time: initial?.soundcheck_time ?? null,
       concert_start_time: initial?.concert_start_time ?? null,
       status: (initial?.status as ConcertStatus) ?? 'contacted',
       venue_id: initial?.venue_id ?? '',
-      contact_id: initial?.contact_id ?? null,
-      cachet: (initial?.cachet as number | null | undefined) ?? null,
+      contact_ids: initial?.contact_ids ?? (initial?.contact_id ? [initial.contact_id] : []),
       notes: initial?.notes ?? null,
     })
     setErrors({})
@@ -128,19 +134,18 @@ export function ConcertFormDialog({
   const submit = async () => {
     if (!validate()) return
 
-    const dateStartIso = dateTimeLocalToIso(values.date_start)
-    const dateEndIso = values.date_end ? dateTimeLocalToIso(values.date_end) : ''
+    const dateStartIso = dateToIso(values.date_start)
+    const dateEndIso = values.date_end ? dateToIso(values.date_end) : null
 
     const draft: ConcertDraft = {
       date_start: dateStartIso,
-      date_end: dateEndIso ? dateEndIso : null,
+      date_end: dateEndIso,
       doors_time: normalizeTime(values.doors_time),
       soundcheck_time: normalizeTime(values.soundcheck_time),
       concert_start_time: normalizeTime(values.concert_start_time),
       status: values.status as ConcertStatus,
       venue_id: values.venue_id ? values.venue_id : null,
-      contact_id: values.contact_id ? values.contact_id : null,
-      cachet: values.cachet == null ? null : Number(values.cachet),
+      contact_ids: values.contact_ids || [],
       notes: values.notes ? values.notes : null,
     }
 
@@ -152,31 +157,102 @@ export function ConcertFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Remplissez les informations du concert ci-dessous.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid gap-4 py-4">
+
           <div className="grid gap-2">
-            <Label htmlFor="concert-date-start">Date *</Label>
-            <Input
-              id="concert-date-start"
-              type="datetime-local"
-              value={values.date_start}
-              onChange={(e) => setValues((v) => ({ ...v, date_start: e.target.value }))}
-              data-testid="concert-date-start"
-            />
+            <Label htmlFor="concert-date-start">Date{values.date_end ? '(s)' : ''} *</Label>
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center gap-2">
+                <Popover>
+                  <PopoverTrigger asChild>
+                    <Button
+                      variant={"outline"}
+                      className={cn(
+                        "flex-1 justify-start text-left font-normal",
+                        !values.date_start && "text-muted-foreground"
+                      )}
+                      id="concert-date-start"
+                      data-testid="concert-date-start-trigger"
+                    >
+                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      {values.date_start ? format(new Date(`${values.date_start}T00:00:00`), "PPP", { locale: fr }) : <span>Choisir une date</span>}
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent className="w-auto p-0" collisionPadding={16} sideOffset={4}>
+                    <Calendar
+                      mode="single"
+                      selected={values.date_start ? new Date(`${values.date_start}T00:00:00`) : undefined}
+                      onSelect={(date) => setValues((v) => ({ ...v, date_start: date ? format(date, 'yyyy-MM-dd') : '' }))}
+                      locale={fr}
+                      autoFocus
+                    />
+                  </PopoverContent>
+                </Popover>
+
+                {!values.date_end && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setValues(v => ({ ...v, date_end: v.date_start }))}
+                    className="shrink-0"
+                    title="Ajouter une date de fin"
+                  >
+                    <Plus className="h-4 w-4 mr-2" />
+                    Plage dates
+                  </Button>
+                )}
+              </div>
+
+              {values.date_end !== null && (
+                <div className="flex items-center gap-2">
+                  <span className="text-sm text-muted-foreground w-8 text-center pt-1 flex justify-center -rotate-90 sm:rotate-0">↳</span>
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <Button
+                        variant={"outline"}
+                        className={cn(
+                          "flex-1 justify-start text-left font-normal",
+                          !values.date_end && "text-muted-foreground"
+                        )}
+                        id="concert-date-end"
+                        data-testid="concert-date-end-trigger"
+                      >
+                        <CalendarIcon className="mr-2 h-4 w-4" />
+                        {values.date_end ? format(new Date(`${values.date_end}T00:00:00`), "PPP", { locale: fr }) : <span>Date de fin</span>}
+                      </Button>
+                    </PopoverTrigger>
+                    <PopoverContent className="w-auto p-0" collisionPadding={16} sideOffset={4}>
+                      <Calendar
+                        mode="single"
+                        selected={values.date_end ? new Date(`${values.date_end}T00:00:00`) : undefined}
+                        onSelect={(date) => setValues((v) => ({ ...v, date_end: date ? format(date, 'yyyy-MM-dd') : null }))}
+                        locale={fr}
+                        autoFocus
+                      />
+                    </PopoverContent>
+                  </Popover>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    onClick={() => setValues(v => ({ ...v, date_end: null }))}
+                    className="shrink-0 text-muted-foreground hover:text-destructive"
+                    title="Retirer la date de fin"
+                  >
+                    <X className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
+            </div>
             {errors.date_start ? <p className="text-sm text-destructive">{errors.date_start}</p> : null}
           </div>
 
-          <div className="grid gap-2">
-            <Label htmlFor="concert-date-end">Fin (optionnel)</Label>
-            <Input
-              id="concert-date-end"
-              type="datetime-local"
-              value={values.date_end ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, date_end: e.target.value || null }))}
-              data-testid="concert-date-end"
-            />
-          </div>
+
 
           <div className="grid gap-2">
             <Label>Lieu *</Label>
@@ -208,26 +284,66 @@ export function ConcertFormDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label>Contact (optionnel)</Label>
-            <Select value={values.contact_id ?? 'none'} onValueChange={(value) => setValues((v) => ({ ...v, contact_id: value === 'none' ? null : value }))}>
-              <SelectTrigger data-testid="concert-contact">
-                <SelectValue placeholder="Aucun" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">Aucun</SelectItem>
-                {contacts
-                  .slice()
-                  .sort((a, b) => (a.last_name ?? '').localeCompare(b.last_name ?? ''))
-                  .map((c) => {
-                    const label = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
-                    return (
-                      <SelectItem key={c.id} value={c.id}>
-                        {label}
-                      </SelectItem>
-                    )
-                  })}
-              </SelectContent>
-            </Select>
+            <Label>Contact(s) (optionnel)</Label>
+            {[...(values.contact_ids || []), ''].map((currentId, index) => {
+              const orderedContacts = contacts
+                .slice()
+                .sort((a, b) => (a.last_name ?? '').localeCompare(b.last_name ?? ''))
+
+              return (
+                <div key={`${index}-${currentId}`} className="flex gap-2 items-center">
+                  <Select
+                    value={currentId || 'none'}
+                    onValueChange={(value) => {
+                      setValues((v) => {
+                        const nextIds = [...(v.contact_ids || [])]
+                        if (value === 'none') {
+                          if (index < nextIds.length) nextIds.splice(index, 1)
+                        } else {
+                          nextIds[index] = value
+                        }
+                        // Remove duplicates
+                        return { ...v, contact_ids: Array.from(new Set(nextIds)) }
+                      })
+                    }}
+                  >
+                    <SelectTrigger data-testid={`concert-contact-${index}`} className="flex-1">
+                      <SelectValue placeholder="Aucun" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Aucun</SelectItem>
+                      {orderedContacts.map((c) => {
+                        const label = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
+                        return (
+                          <SelectItem key={c.id} value={c.id}>
+                            {label}
+                          </SelectItem>
+                        )
+                      })}
+                    </SelectContent>
+                  </Select>
+
+                  {currentId && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => {
+                        setValues((v) => {
+                          const nextIds = [...(v.contact_ids || [])]
+                          nextIds.splice(index, 1)
+                          return { ...v, contact_ids: nextIds }
+                        })
+                      }}
+                      className="shrink-0 text-muted-foreground hover:text-destructive"
+                      title="Retirer ce contact"
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+              )
+            })}
           </div>
 
           <div className="grid gap-2">
@@ -248,7 +364,7 @@ export function ConcertFormDialog({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="grid gap-2">
-              <Label htmlFor="concert-doors">Portes</Label>
+              <Label htmlFor="concert-doors">Ouverture des portes</Label>
               <Input
                 id="concert-doors"
                 type="time"
@@ -279,17 +395,6 @@ export function ConcertFormDialog({
             </div>
           </div>
 
-          <div className="grid gap-2">
-            <Label htmlFor="concert-cachet">Cachet</Label>
-            <Input
-              id="concert-cachet"
-              type="number"
-              inputMode="decimal"
-              value={values.cachet ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, cachet: e.target.value === '' ? null : Number(e.target.value) }))}
-              data-testid="concert-cachet"
-            />
-          </div>
 
           <div className="grid gap-2">
             <Label htmlFor="concert-notes">Notes</Label>

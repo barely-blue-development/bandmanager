@@ -11,41 +11,9 @@ import { toast } from '@/hooks/use-toast'
 import { isE2EMode } from '@/lib/e2e'
 import { listConcerts, type Concert, type ConcertStatus } from '@/lib/concerts'
 import { listVenues, type Venue } from '@/lib/venues'
+import { loadGoogleMaps } from '@/lib/google-maps-loader'
 
-declare global {
-  interface Window {
-    google?: GoogleGlobal
-  }
-}
-type GoogleMapInstance = {
-  fitBounds: (bounds: unknown) => void
-  setZoom: (zoom: number) => void
-  setCenter: (center: { lat: number; lng: number }) => void
-}
 
-type GoogleMarkerInstance = {
-  setMap: (map: GoogleMapInstance | null) => void
-  addListener: (eventName: string, handler: () => void) => void
-}
-
-type GoogleInfoWindowInstance = {
-  setContent: (content: string) => void
-  open: (map: GoogleMapInstance, marker: GoogleMarkerInstance) => void
-}
-
-type GoogleLatLngBoundsInstance = {
-  extend: (position: { lat: number; lng: number }) => void
-}
-
-type GoogleMapsApi = {
-  Map: new (el: HTMLElement, opts: Record<string, unknown>) => GoogleMapInstance
-  Marker: new (opts: Record<string, unknown>) => GoogleMarkerInstance
-  InfoWindow: new () => GoogleInfoWindowInstance
-  LatLngBounds: new () => GoogleLatLngBoundsInstance
-  SymbolPath: { CIRCLE: unknown }
-}
-
-type GoogleGlobal = { maps?: GoogleMapsApi }
 
 const statusOptions: Array<{ value: 'all' | ConcertStatus; label: string }> = [
   { value: 'all', label: 'Tous' },
@@ -100,26 +68,6 @@ function markerColor(status: ConcertStatus) {
   }
 }
 
-let googleMapsLoader: Promise<void> | null = null
-
-function loadGoogleMaps(apiKey: string) {
-  if (typeof window !== 'undefined' && window.google?.maps) {
-    return Promise.resolve()
-  }
-  if (googleMapsLoader) return googleMapsLoader
-
-  googleMapsLoader = new Promise<void>((resolve, reject) => {
-    const script = document.createElement('script')
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}`
-    script.async = true
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Chargement Google Maps impossible'))
-    document.head.appendChild(script)
-  })
-
-  return googleMapsLoader
-}
-
 export default function MapPage() {
   const [concerts, setConcerts] = useState<Concert[]>([])
   const [venues, setVenues] = useState<Venue[]>([])
@@ -131,28 +79,33 @@ export default function MapPage() {
   const [selectedE2E, setSelectedE2E] = useState<Concert | null>(null)
 
   const mapRef = useRef<HTMLDivElement | null>(null)
-  const mapInstance = useRef<GoogleMapInstance | null>(null)
-  const markers = useRef<GoogleMarkerInstance[]>([])
-  const infoWindow = useRef<GoogleInfoWindowInstance | null>(null)
+  const mapInstance = useRef<google.maps.Map | null>(null)
+  const markers = useRef<google.maps.Marker[]>([])
+  const infoWindow = useRef<google.maps.InfoWindow | null>(null)
 
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY
   const e2e = isE2EMode()
 
   useEffect(() => {
+    let cancelled = false
     const load = async () => {
       try {
-        setIsLoading(true)
+        if (!cancelled) setIsLoading(true)
         const [c, v] = await Promise.all([listConcerts(), listVenues()])
+        if (cancelled) return
         setConcerts(c)
         setVenues(v)
       } catch (e) {
+        if (cancelled) return
         toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
 
     void load()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -198,13 +151,9 @@ export default function MapPage() {
 
   useEffect(() => {
     if (e2e) return
-    if (!apiKey) {
-      setMapError('Clé API Google Maps manquante.')
-      return
-    }
 
     let cancelled = false
-    loadGoogleMaps(apiKey)
+    loadGoogleMaps()
       .then(() => {
         if (cancelled) return
         if (!mapInstance.current && mapRef.current) {
@@ -229,7 +178,7 @@ export default function MapPage() {
     return () => {
       cancelled = true
     }
-  }, [apiKey, e2e])
+  }, [e2e])
 
   useEffect(() => {
     if (e2e || !mapReady || !mapInstance.current) return
@@ -386,7 +335,7 @@ export default function MapPage() {
               ref={mapRef}
               className="h-[420px] w-full rounded-lg border"
               data-testid="map-canvas"
-              style={{ touchAction: 'pan-x pan-y' }}
+              style={{ touchAction: 'none' }}
             />
           )}
 

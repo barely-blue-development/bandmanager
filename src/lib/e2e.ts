@@ -37,6 +37,7 @@ export function getE2EAppUser(): AppUser {
     name: 'E2E User',
     role: 'admin',
     is_active: true,
+    color: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }

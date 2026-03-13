@@ -91,8 +91,8 @@ describe('stats calculations', () => {
     const monthLabels = resYear.concertsByMonth.map((m) => m.monthLabel)
     expect(monthLabels.length).toBe(2)
 
-    const resMonth = computeStatsDashboard({ concerts, expenses, period: 'month', now })
-    // last month from 2030-03-15..2030-04-15 includes Mar 20 & Apr 10
-    expect(resMonth.kpis.totalConcerts).toBe(2)
+    const res6Months = computeStatsDashboard({ concerts, expenses, period: '6months', now })
+    // last 6 months from 2030-04-15 includes 2030-04, 2030-03 but not 2028-12
+    expect(res6Months.kpis.totalConcerts).toBe(2)
   })
 })

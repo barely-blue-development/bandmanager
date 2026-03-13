@@ -26,6 +26,9 @@
     "supabase:gen-types": "supabase gen types typescript --local > src/types/supabase.ts"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "@googlemaps/js-api-loader": "^2.0.2",
     "@hello-pangea/dnd": "^18.0.1",
     "@radix-ui/react-avatar": "^1.1.1",
@@ -45,10 +48,12 @@
     "class-variance-authority": "^0.7.1",
     "claude": "^0.1.1",
     "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.468.0",
     "react": "^19.0.0",
     "react-big-calendar": "^1.15.0",
+    "react-day-picker": "^9.13.2",
     "react-dom": "^19.0.0",
     "react-router-dom": "^7.1.0",
     "recharts": "^2.15.0",

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -7,15 +7,23 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { venueSchema, type VenueFormValues } from '@/lib/validators'
 import type { Venue, VenueType } from '@/lib/venues'
+import type { Contact } from '@/lib/contacts'
+import { PlaceAutocomplete } from '@/components/ui/place-autocomplete'
+import { Plus, Search, X } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 
-export type VenueDraft = VenueFormValues & { lat?: number | null; lng?: number | null }
+export type VenueDraft = VenueFormValues & { lat?: number | null; lng?: number | null; contactIds?: string[] }
 
 const venueTypes: Array<{ value: VenueType; label: string }> = [
   { value: 'salle', label: 'Salle' },
   { value: 'festival', label: 'Festival' },
   { value: 'bar', label: 'Bar' },
+  { value: 'restaurant', label: 'Restaurant' },
   { value: 'autre', label: 'Autre' },
 ]
+
+const EMPTY_CONTACTS: Contact[] = []
+const EMPTY_STRINGS: string[] = []
 
 export function VenueFormDialog({
   open,
@@ -23,12 +31,16 @@ export function VenueFormDialog({
   initial,
   onSubmit,
   isSubmitting,
+  contacts = EMPTY_CONTACTS,
+  initialContactIds = EMPTY_STRINGS,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   initial?: Partial<Venue>
   onSubmit: (values: VenueDraft) => Promise<void>
   isSubmitting?: boolean
+  contacts?: Contact[]
+  initialContactIds?: string[]
 }) {
   const [values, setValues] = useState<VenueDraft>(() => ({
     name: initial?.name ?? '',
@@ -47,6 +59,9 @@ export function VenueFormDialog({
     lng: initial?.lng ?? null,
   }))
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [selectedContactIds, setSelectedContactIds] = useState<string[]>(initialContactIds)
+  const [contactSearch, setContactSearch] = useState('')
+  const [isContactPopoverOpen, setIsContactPopoverOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -67,16 +82,15 @@ export function VenueFormDialog({
       lng: initial?.lng ?? null,
     })
     setErrors({})
-  }, [open, initial])
+    setSelectedContactIds(initialContactIds)
+    setContactSearch('')
+    setIsContactPopoverOpen(false)
+  }, [open, initial, initialContactIds])
 
   const title = initial?.id ? 'Modifier le lieu' : 'Ajouter un lieu'
 
-  const addressHint = useMemo(() => {
-    const parts = [values.address, values.postal_code, values.city, values.country]
-      .map((p) => (p ?? '').toString().trim())
-      .filter(Boolean)
-    return parts.join(', ')
-  }, [values.address, values.city, values.country, values.postal_code])
+
+
 
   const validate = () => {
     const parsed = venueSchema.safeParse(values)
@@ -94,9 +108,31 @@ export function VenueFormDialog({
     return false
   }
 
+  const sortedContacts = useMemo(
+    () => contacts.slice().sort((a, b) => (a.last_name ?? '').localeCompare(b.last_name ?? '')),
+    [contacts]
+  )
+
+  const filteredAvailableContacts = useMemo(() => {
+    const selectedSet = new Set(selectedContactIds)
+    const needle = contactSearch.trim().toLowerCase()
+    return sortedContacts
+      .filter((c) => !selectedSet.has(c.id))
+      .filter((c) => {
+        if (!needle) return true
+        const hay = `${c.first_name ?? ''} ${c.last_name ?? ''} ${c.email ?? ''} ${c.role ?? ''}`.toLowerCase()
+        return hay.includes(needle)
+      })
+  }, [sortedContacts, selectedContactIds, contactSearch])
+
+  const selectedContacts = useMemo(
+    () => selectedContactIds.map((id) => contacts.find((c) => c.id === id)).filter(Boolean) as Contact[],
+    [contacts, selectedContactIds]
+  )
+
   const submit = async () => {
     if (!validate()) return
-    await onSubmit(values)
+    await onSubmit({ ...values, contactIds: selectedContactIds })
   }
 
   return (
@@ -104,16 +140,62 @@ export function VenueFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Remplissez les informations ci-dessous.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid gap-4 py-4">
           <div className="grid gap-2">
             <Label htmlFor="venue-name">Nom *</Label>
-            <Input
+            <PlaceAutocomplete
               id="venue-name"
               data-testid="venue-name"
               value={values.name}
               onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
+              onPlaceSelect={(place) => {
+                let street_number = ''
+                let route = ''
+                let city = ''
+                let postal_code = ''
+                let country = ''
+
+                if (place.address_components) {
+                  for (const component of place.address_components) {
+                    const types = component.types
+                    if (types.includes('street_number')) {
+                      street_number = component.long_name
+                    }
+                    if (types.includes('route')) {
+                      route = component.long_name
+                    }
+                    if (types.includes('locality')) {
+                      city = component.long_name
+                    }
+                    if (types.includes('postal_code')) {
+                      postal_code = component.long_name
+                    }
+                    if (types.includes('country')) {
+                      country = component.long_name
+                    }
+                  }
+                }
+
+                const address = street_number && route ? `${street_number} ${route}` : route || ''
+
+                setValues((prev) => ({
+                  ...prev,
+                  name: place.name || prev.name,
+                  address,
+                  city: city || prev.city,
+                  postal_code: postal_code || prev.postal_code,
+                  country: country || prev.country,
+                  website: place.website || prev.website,
+                  phone: place.formatted_phone_number || prev.phone,
+                  lat: place.geometry?.location?.lat() ?? null,
+                  lng: place.geometry?.location?.lng() ?? null,
+                }))
+              }}
               placeholder="Ex: Le Molodoï"
             />
             {errors.name ? <p className="text-sm text-destructive">{errors.name}</p> : null}
@@ -139,26 +221,7 @@ export function VenueFormDialog({
             {errors.type ? <p className="text-sm text-destructive">{errors.type}</p> : null}
           </div>
 
-          <div className="grid gap-2">
-            <Label htmlFor="venue-address">Adresse</Label>
-            <Input
-              id="venue-address"
-              data-testid="venue-address"
-              value={values.address ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, address: e.target.value }))}
-              placeholder="N° et rue"
-            />
-          </div>
-
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="venue-postal">Code postal</Label>
-              <Input
-                id="venue-postal"
-                value={values.postal_code ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, postal_code: e.target.value }))}
-              />
-            </div>
             <div className="grid gap-2">
               <Label htmlFor="venue-city">Ville</Label>
               <Input
@@ -167,18 +230,6 @@ export function VenueFormDialog({
                 value={values.city ?? ''}
                 onChange={(e) => setValues((v) => ({ ...v, city: e.target.value }))}
                 placeholder="Paris"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="venue-country">Pays</Label>
-              <Input
-                id="venue-country"
-                value={values.country ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, country: e.target.value }))}
-                placeholder="France"
               />
             </div>
             <div className="grid gap-2">
@@ -199,46 +250,86 @@ export function VenueFormDialog({
             </div>
           </div>
 
-          <div className="grid gap-2">
-            <Label htmlFor="venue-website">Site web</Label>
-            <Input
-              id="venue-website"
-              value={values.website ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, website: e.target.value }))}
-              placeholder="https://..."
-            />
-            {errors.website ? <p className="text-sm text-destructive">{errors.website}</p> : null}
-          </div>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* ----- Contact association ----- */}
+          {contacts.length > 0 && (
             <div className="grid gap-2">
-              <Label htmlFor="venue-phone">Téléphone</Label>
-              <Input
-                id="venue-phone"
-                value={values.phone ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, phone: e.target.value }))}
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="venue-email">Email</Label>
-              <Input
-                id="venue-email"
-                value={values.email ?? ''}
-                onChange={(e) => setValues((v) => ({ ...v, email: e.target.value }))}
-              />
-              {errors.email ? <p className="text-sm text-destructive">{errors.email}</p> : null}
-            </div>
-          </div>
+              <Label>Contacts associés</Label>
 
-          <div className="grid gap-2">
-            <Label htmlFor="venue-instagram">Instagram</Label>
-            <Input
-              id="venue-instagram"
-              value={values.instagram ?? ''}
-              onChange={(e) => setValues((v) => ({ ...v, instagram: e.target.value }))}
-              placeholder="@..."
-            />
-          </div>
+              {/* Selected chips */}
+              {selectedContacts.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedContacts.map((c) => {
+                    const label = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
+                    return (
+                      <span
+                        key={c.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary"
+                      >
+                        {label}
+                        <button
+                          type="button"
+                          className="ml-0.5 rounded-full p-0.5 hover:bg-primary/20 transition-colors"
+                          onClick={() => setSelectedContactIds((ids) => ids.filter((id) => id !== c.id))}
+                          aria-label={`Retirer ${label}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    )
+                  })}
+                </div>
+              )}
+
+              {/* Search & add via Popover */}
+              <Popover open={isContactPopoverOpen} onOpenChange={setIsContactPopoverOpen}>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className="w-full justify-start text-muted-foreground" data-testid="venue-contact-trigger">
+                    <Plus className="mr-2 h-4 w-4" />
+                    Associer un contact...
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="p-0 w-full sm:w-[400px]" align="start">
+                  <div className="flex items-center border-b px-3">
+                    <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+                    <input
+                      className="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                      placeholder="Rechercher un contact..."
+                      value={contactSearch}
+                      onChange={(e) => setContactSearch(e.target.value)}
+                      data-testid="venue-contact-search"
+                      autoFocus
+                    />
+                  </div>
+                  <div className="max-h-[300px] overflow-y-auto overflow-x-hidden p-1">
+                    {filteredAvailableContacts.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-muted-foreground">Aucun contact trouvé.</p>
+                    ) : (
+                      filteredAvailableContacts.map((c) => {
+                        const label = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
+                        const sub = c.role || c.email || ''
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className="relative flex w-full cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                            onClick={() => {
+                              setSelectedContactIds((ids) => [...ids, c.id])
+                              setContactSearch('')
+                              setIsContactPopoverOpen(false)
+                            }}
+                            data-testid="venue-contact-option"
+                          >
+                            {label}
+                            {sub && <span className="ml-2 text-xs text-muted-foreground">({sub})</span>}
+                          </button>
+                        )
+                      })
+                    )}
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+          )}
 
           <div className="grid gap-2">
             <Label htmlFor="venue-notes">Notes</Label>
@@ -250,13 +341,6 @@ export function VenueFormDialog({
             />
           </div>
 
-          <div className="rounded-md border bg-muted/30 p-3 text-sm">
-            <p className="font-medium">Géocodage</p>
-            <p className="text-muted-foreground">
-              {addressHint ? `Adresse utilisée : ${addressHint}` : 'Renseignez une adresse/ville/pays pour géocoder.'}
-            </p>
-            <p className="text-muted-foreground">Coordonnées: {values.lat ?? '—'} / {values.lng ?? '—'}</p>
-          </div>
         </div>
 
         <DialogFooter>

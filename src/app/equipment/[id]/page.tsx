@@ -12,7 +12,16 @@ import { EquipmentFormDialog, type EquipmentDraft } from '../EquipmentFormDialog
 
 function labelForUser(email: string | null | undefined, usersByEmail: Map<string, AppUser>) {
   if (!email) return '—'
-  return usersByEmail.get(email)?.name || email
+  const user = usersByEmail.get(email)
+  if (user?.color) {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: user.color }} />
+        <span>{user.name || email}</span>
+      </span>
+    )
+  }
+  return user?.name || email
 }
 
 export default function EquipmentDetailPage() {
@@ -35,10 +44,10 @@ export default function EquipmentDetailPage() {
     return item.owner_id === currentEmail
   }, [item, currentEmail, isAdmin])
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!id) return
     try {
-      setIsLoading(true)
+      if (!silent) setIsLoading(true)
       const [equipment, appUsers] = await Promise.all([getEquipment(id), listAppUsers()])
       setItem(equipment)
       setUsers(appUsers)
@@ -50,8 +59,26 @@ export default function EquipmentDetailPage() {
   }
 
   useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false
+    const loadEffect = async () => {
+      if (!id) return
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [equipment, appUsers] = await Promise.all([getEquipment(id), listAppUsers()])
+        if (cancelled) return
+        setItem(equipment)
+        setUsers(appUsers)
+      } catch (e) {
+        if (cancelled) return
+        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    void loadEffect()
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
   const submit = async (draft: EquipmentDraft) => {
@@ -128,8 +155,16 @@ export default function EquipmentDetailPage() {
             <p className="text-sm text-muted-foreground">
               Type: {item.owner_type === 'shared' ? 'Groupe' : 'Personnel'}
             </p>
-            <p className="text-sm text-muted-foreground">Propriétaire: {labelForUser(item.owner_id, usersByEmail)}</p>
-            <p className="text-sm text-muted-foreground">Stocké chez: {labelForUser(item.stored_at_user_id, usersByEmail)}</p>
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span>Propriétaire:</span>
+              {labelForUser(item.owner_id, usersByEmail)}
+            </p>
+            {item.owner_type === 'shared' || item.owner_id !== item.stored_at_user_id ? (
+              <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span>Stocké chez:</span>
+                {labelForUser(item.stored_at_user_id, usersByEmail)}
+              </p>
+            ) : null}
             {item.description ? <p className="text-sm">{item.description}</p> : null}
             {(item as unknown as { serial_number?: string | null }).serial_number ? (
               <p className="text-sm text-muted-foreground">

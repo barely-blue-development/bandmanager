@@ -1,20 +1,18 @@
-import { format, parseISO } from 'date-fns'
+import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { fr } from 'date-fns/locale'
 
-import type { Concert, ConcertExpense, ConcertStatus } from '@/lib/concerts'
+import type { Concert, ConcertExpense, ConcertIncome, ConcertStatus } from '@/lib/concerts'
 
 export const statsPeriodOptions = [
-  { value: 'month', label: 'Dernier mois' },
-  { value: 'quarter', label: 'Dernier trimestre' },
-  { value: 'year', label: 'Dernière année' },
   { value: 'all', label: 'Tout' },
+  { value: 'year', label: '1 an' },
+  { value: '6months', label: '6 mois' },
 ] as const
 
 export type StatsPeriodFilter = (typeof statsPeriodOptions)[number]['value']
 
 export type StatsKpis = {
   totalConcerts: number
-  concertsByStatus: Record<ConcertStatus, number>
   revenueTotal: number
   expensesTotal: number
   netTotal: number
@@ -29,18 +27,11 @@ export type StatsMonthPoint = {
   expenses: number
 }
 
-export type StatsStatusSlice = {
-  status: ConcertStatus
-  label: string
-  value: number
-}
-
 export type StatsDashboardData = {
   period: StatsPeriodFilter
   kpis: StatsKpis
   concertsByMonth: Array<{ monthLabel: string; concerts: number }>
   revenueVsExpensesByMonth: Array<{ monthLabel: string; revenue: number; expenses: number }>
-  statusDistribution: StatsStatusSlice[]
 }
 
 function toDate(value: string | Date) {
@@ -82,14 +73,11 @@ export function getPeriodRange(period: StatsPeriodFilter, now: Date): { start: D
   const start = new Date(now)
 
   switch (period) {
-    case 'month':
-      start.setMonth(start.getMonth() - 1)
-      break
-    case 'quarter':
-      start.setMonth(start.getMonth() - 3)
-      break
     case 'year':
       start.setFullYear(start.getFullYear() - 1)
+      break
+    case '6months':
+      start.setMonth(start.getMonth() - 6)
       break
     default:
       return { start: null, end: null }
@@ -112,20 +100,10 @@ export function filterConcertsByPeriod(concerts: Concert[], period: StatsPeriodF
   })
 }
 
-function sumMoney(values: Array<number | null | undefined>) {
-  return values.reduce((sum, v) => sum + Number(v ?? 0), 0)
+function sumMoney(values: Array<number | null | undefined>): number {
+  return values.reduce((sum: number, v) => sum + Number(v ?? 0), 0)
 }
 
-function initStatusCounts(): Record<ConcertStatus, number> {
-  return {
-    contacted: 0,
-    negotiating: 0,
-    accepted: 0,
-    refused: 0,
-    completed: 0,
-    cancelled: 0,
-  }
-}
 
 function computeUpcoming30Days(concerts: Concert[], now: Date) {
   const startMs = now.getTime()
@@ -144,21 +122,18 @@ function computeUpcoming30Days(concerts: Concert[], now: Date) {
 export function computeStatsDashboard(params: {
   concerts: Concert[]
   expenses: ConcertExpense[]
+  incomes: ConcertIncome[]
   period: StatsPeriodFilter
   now: Date
 }): StatsDashboardData {
   const filteredConcerts = filterConcertsByPeriod(params.concerts, params.period, params.now)
   const filteredConcertIds = new Set(filteredConcerts.map((c) => c.id))
 
-  // Attribute expenses to the concert (by concert_id) and only keep expenses for concerts in the filtered set.
+  // Attribute expenses and incomes to the concert (by concert_id) and only keep items for concerts in the filtered set.
   const filteredExpenses = params.expenses.filter((e) => filteredConcertIds.has(e.concert_id))
+  const filteredIncomes = params.incomes.filter((i) => filteredConcertIds.has(i.concert_id))
 
-  const concertsByStatus = initStatusCounts()
-  for (const concert of filteredConcerts) {
-    concertsByStatus[concert.status] = (concertsByStatus[concert.status] ?? 0) + 1
-  }
-
-  const revenueTotal = sumMoney(filteredConcerts.map((c) => c.cachet))
+  const revenueTotal = sumMoney(filteredIncomes.map((i) => i.amount))
   const expensesTotal = sumMoney(filteredExpenses.map((e) => e.amount))
   const netTotal = revenueTotal - expensesTotal
 
@@ -185,8 +160,7 @@ export function computeStatsDashboard(params: {
     const key = monthKey(d)
     concertMonthById.set(concert.id, key)
     const point = ensureMonth(d)
-    point.concert += 1
-    point.revenue += Number(concert.cachet ?? 0)
+    point.concerts += 1
   }
 
   for (const expense of filteredExpenses) {
@@ -197,30 +171,68 @@ export function computeStatsDashboard(params: {
     point.expenses += Number(expense.amount ?? 0)
   }
 
-  const monthsSorted = [...monthPoints.values()].sort((a, b) => (a.monthKey < b.monthKey ? -1 : 1))
+  for (const income of filteredIncomes) {
+    const mKey = concertMonthById.get(income.concert_id)
+    if (!mKey) continue
+    const point = monthPoints.get(mKey)
+    if (!point) continue
+    point.revenue += Number(income.amount ?? 0)
+  }
 
-  const statusDistribution: StatsStatusSlice[] = (Object.keys(concertsByStatus) as ConcertStatus[]).map((status) => ({
-    status,
-    label: statusLabel(status),
-    value: concertsByStatus[status] ?? 0,
-  }))
+  // Build a full list of months covering the entire period range, even those without concerts.
+  const { start: periodStart, end: periodEnd } = getPeriodRange(params.period, params.now)
+
+  let rangeStart: Date
+  let rangeEnd: Date
+
+  if (periodStart && periodEnd) {
+    rangeStart = startOfMonth(periodStart)
+    rangeEnd = startOfMonth(periodEnd)
+  } else if (filteredConcerts.length > 0) {
+    // "all" period: use min/max concert dates
+    const dates = filteredConcerts.map((c) => toDate(c.date_start))
+    rangeStart = startOfMonth(new Date(Math.min(...dates.map((d) => d.getTime()))))
+    rangeEnd = startOfMonth(new Date(Math.max(...dates.map((d) => d.getTime()))))
+  } else {
+    rangeStart = startOfMonth(params.now)
+    rangeEnd = startOfMonth(params.now)
+  }
+
+  // Generate all months in the range and fill missing ones with zeros
+  const allMonths: StatsMonthPoint[] = []
+  let cursor = rangeStart
+  while (cursor <= rangeEnd) {
+    const key = monthKey(cursor)
+    const existing = monthPoints.get(key)
+    if (existing) {
+      allMonths.push(existing)
+    } else {
+      allMonths.push({
+        monthKey: key,
+        monthLabel: monthLabel(cursor),
+        concerts: 0,
+        revenue: 0,
+        expenses: 0,
+      })
+    }
+    cursor = addMonths(cursor, 1)
+  }
+
 
   return {
     period: params.period,
     kpis: {
       totalConcerts: filteredConcerts.length,
-      concertsByStatus,
       revenueTotal,
       expensesTotal,
       netTotal,
       upcoming30Days: computeUpcoming30Days(params.concerts, params.now),
     },
-    concertsByMonth: monthsSorted.map((m) => ({ monthLabel: m.monthLabel, concerts: m.concerts })),
-    revenueVsExpensesByMonth: monthsSorted.map((m) => ({
+    concertsByMonth: allMonths.map((m) => ({ monthLabel: m.monthLabel, concerts: m.concerts })),
+    revenueVsExpensesByMonth: allMonths.map((m) => ({
       monthLabel: m.monthLabel,
       revenue: m.revenue,
       expenses: m.expenses,
     })),
-    statusDistribution,
   }
 }

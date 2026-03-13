@@ -27,21 +27,28 @@ export function EquipmentDistributionPage() {
   const usersByEmail = useMemo(() => new Map(users.map((u) => [u.email, u])), [users])
   const groups = useMemo(() => groupByStoredAt(rows), [rows])
 
-  const load = async () => {
-    try {
-      setIsLoading(true)
-      const [equipment, appUsers] = await Promise.all([listAllEquipment({ includeInactive: false }), listAppUsers()])
-      setRows(equipment)
-      setUsers(appUsers)
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    } finally {
-      setIsLoading(false)
-    }
-  }
+
 
   useEffect(() => {
-    void load()
+    let cancelled = false
+    const loadEffect = async () => {
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [equipment, appUsers] = await Promise.all([listAllEquipment({ includeInactive: false }), listAppUsers()])
+        if (cancelled) return
+        setRows(equipment)
+        setUsers(appUsers)
+      } catch (e) {
+        if (cancelled) return
+        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    void loadEffect()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const sortedKeys = useMemo(() => {
@@ -88,11 +95,15 @@ export function EquipmentDistributionPage() {
         <div className="grid gap-3">
           {sortedKeys.map((key) => {
             const list = groups.get(key) ?? []
-            const title = key ? usersByEmail.get(key)?.name || key : 'Non assigné'
+            const user = key ? usersByEmail.get(key) : null
+            const title = user?.name || key || 'Non assigné'
             return (
               <Card key={key || 'unassigned'} data-testid="equipment-distribution-group">
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base">{title}</CardTitle>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    {user?.color && <span className="h-3 w-3 rounded-full" style={{ backgroundColor: user.color }} />}
+                    <span>{title}</span>
+                  </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2">
                   {list.map((row) => (

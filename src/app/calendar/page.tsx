@@ -83,20 +83,26 @@ export default function CalendarPage() {
   const touchStartX = useRef<number | null>(null)
 
   useEffect(() => {
+    let cancelled = false
     const load = async () => {
       try {
-        setIsLoading(true)
+        if (!cancelled) setIsLoading(true)
         const [c, v] = await Promise.all([listConcerts(), listVenues()])
+        if (cancelled) return
         setConcerts(c)
         setVenues(v)
       } catch (e) {
+        if (cancelled) return
         toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
     }
 
     void load()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const venueById = useMemo(() => new Map(venues.map((v) => [v.id, v])), [venues])
@@ -188,68 +194,25 @@ export default function CalendarPage() {
                   const items = concertsByDay.get(key) ?? []
                   const isCurrentMonth = isSameMonth(day, currentMonth)
                   const isToday = isSameDay(day, new Date())
-                  const maxInCell = 2
-                  const visible = items.slice(0, maxInCell)
-                  const remaining = Math.max(0, items.length - visible.length)
+                  const hasEvents = items.length > 0
+                  const firstConcert = hasEvents ? items[0] : null
+                  const cellColorClass = firstConcert ? statusDotClass(firstConcert.status as ConcertStatus) : ''
 
                   return (
                     <div
                       key={key}
-                      data-testid="calendar-day"
-                      className={`min-h-[72px] rounded-lg border p-1.5 text-xs sm:min-h-[96px] sm:p-2 sm:text-sm ${
-                        isCurrentMonth ? 'bg-background' : 'bg-muted/30 text-muted-foreground'
-                      } ${isToday ? 'ring-2 ring-primary/70' : ''}`}
+                      data-testid={hasEvents ? 'calendar-event' : 'calendar-day'}
+                      onClick={() => {
+                        if (firstConcert) setSelected(firstConcert)
+                      }}
+                      className={`min-h-[72px] sm:min-h-[96px] rounded-lg border p-1.5 sm:p-2 text-xs sm:text-sm flex flex-col transition-colors ${isCurrentMonth ? 'bg-background' : 'bg-muted/30 text-muted-foreground'
+                        } ${isToday ? 'ring-2 ring-primary/70 ring-offset-1 ring-offset-background' : ''} ${hasEvents ? `cursor-pointer hover:opacity-80 text-white font-bold border-transparent ${cellColorClass}` : ''
+                        }`}
                     >
-                      <div className="mb-2 flex items-center justify-between">
-                        <span className={isToday ? 'font-semibold text-primary' : ''}>{format(day, 'd')}</span>
-                        {items.length > 0 ? (
-                          <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">
-                            {items.length}
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="space-y-1">
-                        {visible.map((concert) => {
-                          const venue = concert.venue_id ? venueById.get(concert.venue_id) : null
-                          return (
-                            <button
-                              key={concert.id}
-                              type="button"
-                              className="flex w-full items-center gap-1 rounded-md bg-muted/60 px-1.5 py-1 text-left text-[10px] hover:bg-muted sm:gap-2 sm:px-2 sm:text-[11px]"
-                              onClick={() => setSelected(concert)}
-                              data-testid="calendar-event"
-                            >
-                              <span
-                                className={`h-2 w-2 shrink-0 rounded-full ${statusDotClass(concert.status as ConcertStatus)}`}
-                                aria-hidden
-                              />
-                              <span className="min-w-0 flex-1 truncate">{venue?.name ?? 'Lieu à définir'}</span>
-                              <Badge
-                                variant={statusVariant(concert.status as ConcertStatus)}
-                                className="hidden text-[9px] sm:inline-flex"
-                              >
-                                {statusLabel(concert.status as ConcertStatus)}
-                              </Badge>
-                            </button>
-                          )
-                        })}
-
-                        {remaining > 0 ? (
-                          <button
-                            type="button"
-                            className="w-full rounded-md border bg-background px-2 py-1 text-left text-[10px] text-muted-foreground hover:bg-muted/40"
-                            onClick={() => {
-                              // Open the first remaining item to keep interactions simple on mobile.
-                              const first = items[visible.length]
-                              if (first) setSelected(first)
-                            }}
-                            aria-label={`Voir ${remaining} autre(s) concert(s)`}
-                            data-testid="calendar-more"
-                          >
-                            +{remaining} autre{remaining > 1 ? 's' : ''}
-                          </button>
-                        ) : null}
+                      <div className="flex items-center justify-between">
+                        <span className={`${isToday && !hasEvents ? 'font-semibold text-primary' : ''}`}>
+                          {format(day, 'd')}
+                        </span>
                       </div>
                     </div>
                   )

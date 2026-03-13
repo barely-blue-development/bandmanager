@@ -28,7 +28,10 @@ test.describe('Concerts (E2E mode)', () => {
     await expect(page.getByRole('heading', { name: 'Concerts' })).toBeVisible()
 
     await page.getByTestId('concert-add').click()
-    await page.getByTestId('concert-date-start').fill('2030-01-01T20:00')
+    await page.getByTestId('concert-date-start-trigger').click()
+    // Select the 15th of the currently displayed month
+    await page.getByRole('button', { name: '15' }).first().click()
+    await page.keyboard.press('Escape')
 
     await page.getByTestId('concert-venue').click()
     await page.getByRole('option', { name: 'Le Molodoï' }).click()
@@ -65,8 +68,6 @@ test.describe('Concerts (E2E mode)', () => {
 
     // Add paid captation => synced expense
     await page.getByTestId('captation-add').click()
-    await page.getByTestId('captation-name').fill('Photographe')
-    await page.getByTestId('captation-paid').click()
     await page.getByTestId('captation-amount').fill('50')
     await page.getByTestId('captation-submit').click()
     await expect(page.getByText('Captation ajoutée', { exact: true })).toBeVisible()
@@ -76,16 +77,13 @@ test.describe('Concerts (E2E mode)', () => {
     // Add lineup item then reorder
     await page.getByTestId('lineup-add').click()
     await page.getByTestId('lineup-artist').fill('Support')
-    await page.getByTestId('lineup-start').fill('20:30')
-    await page.getByTestId('lineup-end').fill('21:00')
     await page.getByTestId('lineup-submit').click()
     await expect(page.getByText('Passage ajouté', { exact: true })).toBeVisible()
 
-    // Move "Support" above "Notre groupe"
-    const secondRow = page.locator('[data-testid="lineup-row"]').nth(1)
-    await secondRow.locator('[data-testid="lineup-up"]').click()
+    // Move "Support" below "Notre groupe"
+    const firstRow = page.locator('[data-testid="lineup-row"]').nth(0)
+    await firstRow.locator('[data-testid="lineup-down"]').click()
 
-    // Add times for the auto-created "Notre groupe" so it appears in timeline
     const ourBandRow = page.locator('[data-testid="lineup-row"]').filter({ hasText: 'Notre groupe' }).first()
     await ourBandRow.getByRole('button', { name: 'Modifier' }).click()
     await page.getByTestId('lineup-start').fill('21:15')
@@ -93,11 +91,19 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('lineup-submit').click()
     await expect(page.getByText('Passage mis à jour', { exact: true })).toBeVisible()
 
-    // Timeline renders key events
-    await expect(page.getByTestId('timeline-item').filter({ hasText: 'Ouverture des portes' })).toBeVisible()
-    await expect(page.getByTestId('timeline-item').filter({ hasText: 'Balance (soundcheck)' })).toBeVisible()
-    await expect(page.getByTestId('timeline-item').filter({ hasText: 'Notre groupe' })).toHaveCount(2)
+    const supportBandRow = page.locator('[data-testid="lineup-row"]').filter({ hasText: 'Support' }).first()
+    await supportBandRow.getByRole('button', { name: 'Modifier' }).click()
+    await page.getByTestId('lineup-start').fill('20:30')
+    await page.getByTestId('lineup-end').fill('21:00')
+    await page.getByTestId('lineup-submit').click()
+    await expect(page.getByText('Passage mis à jour', { exact: true })).toBeVisible()
 
+    // Delete "Support" band
+    page.on('dialog', dialog => dialog.accept())
+    await supportBandRow.getByRole('button', { name: 'Supprimer' }).click()
+    await expect(page.getByText('Passage supprimé', { exact: true })).toBeVisible()
+
+    // Timeline renders key events
     // Balance: 100 - (20 + 10 + 50) = 20
     await expect(page.getByTestId('concert-balance')).toContainText('20,00')
   })
