@@ -207,13 +207,277 @@ Mobile-first. Géocodage automatique.
 Affiche <promise>PHASE_2_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_2_COMPLETE"
 ```
 
-#### Phases 3-15 : Continuez de la même façon
+#### Phase 3 : Gestion des Concerts
 
-Consultez [TASKS.md](TASKS.md) pour les détails de chaque phase.
-
-**Pour chaque phase :**
 ```bash
-/ralph-loop "Implémente la Phase X de TASKS.md. Lis REQUIREMENTS.md MODULE Y. Mobile-first. Tests obligatoires. Affiche <promise>PHASE_X_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_X_COMPLETE"
+/ralph-loop "Implémente la Phase 3 de TASKS.md (Gestion des Concerts). Lis REQUIREMENTS.md MODULE 3.
+
+Tâches:
+- Page liste concerts (à venir / passés)
+- Formulaire concert avec horaires (portes, balance, début)
+- Page détails concert
+- Gestion des dépenses avec calcul bilan
+- Pipeline de statuts (contacted → completed)
+- Gestion captation (photo/vidéo/audio avec rémunération)
+- Gestion parking (statut, adresse, code d'accès, prix)
+- Gestion du lineup (ordre de passage avec horaires)
+- Vue chronologique déroulement de la soirée
+- Synchronisation captation/parking ↔ dépenses automatique
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_3_COMPLETE</promise> quand terminé." --max-iterations 40 --completion-promise "PHASE_3_COMPLETE"
+```
+
+#### Phase 3B : Gestion du Matériel
+
+```bash
+/ralph-loop "Implémente la Phase 3B de TASKS.md (Gestion du Matériel). Lis REQUIREMENTS.md MODULE 11.
+
+Tâches:
+- Migration tables equipment et concert_equipment avec Supabase MCP
+- Page inventaire matériel (Mon matériel / Matériel du groupe / Chez moi)
+- Formulaire matériel (personnel/partagé)
+- Page détails matériel
+- Vue 'Qui a quoi chez soi' (répartition)
+- RLS policies (personnel modifiable par propriétaire, partagé par admins)
+
+Mobile-first. Tests obligatoires. Utilise mcp__supabase-mcp pour les migrations.
+
+Affiche <promise>PHASE_3B_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_3B_COMPLETE"
+```
+
+#### Phase 3C : Préparation des Concerts
+
+```bash
+/ralph-loop "Implémente la Phase 3C de TASKS.md (Préparation des Concerts). Lis REQUIREMENTS.md MODULE 11.
+
+Tâches:
+- Association matériel ↔ concert
+- Checklist de préparation (valider son matériel: Prêt/Problème/Manquant)
+- Logique de permissions (propriétaire ou détenteur peut valider)
+- Edge Function déclenchement automatique J-3
+- Notifications Slack J-3 et J-1
+- Badge et indicateurs UI (préparation en cours/complète/retard)
+
+Mobile-first. Tests obligatoires. Utilise mcp__supabase-mcp__deploy_edge_function.
+
+Affiche <promise>PHASE_3C_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_3C_COMPLETE"
+```
+
+#### Phase 4 : Calendrier & Carte
+
+```bash
+/ralph-loop "Implémente la Phase 4 de TASKS.md (Calendrier & Carte Interactive). Lis REQUIREMENTS.md MODULES 4 & 5.
+
+Tâches:
+- Page calendrier avec vue mois et navigation
+- Concerts affichés comme événements clickables
+- Page carte Google Maps interactive
+- Pins pour chaque concert avec couleur selon statut
+- InfoWindow au clic avec détails concert
+- Filtres (statut, période)
+- Gestion lieux sans coordonnées
+
+Mobile-first. Gestures tactiles (swipe, pinch-zoom). Tests obligatoires.
+
+Affiche <promise>PHASE_4_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_4_COMPLETE"
+```
+
+#### Phase 5 : Statistiques
+
+```bash
+/ralph-loop "Implémente la Phase 5 de TASKS.md (Statistiques). Lis REQUIREMENTS.md MODULE 6.
+
+Tâches:
+- Page dashboard statistiques avec KPIs
+- Graphiques avec recharts (concerts/mois, revenus vs dépenses, répartition statuts)
+- Filtres par période (mois, trimestre, année, tout)
+- Calculs corrects incluant captation et parking
+
+Mobile-first. Graphiques responsive. Tests obligatoires.
+
+Affiche <promise>PHASE_5_COMPLETE</promise> quand terminé." --max-iterations 25 --completion-promise "PHASE_5_COMPLETE"
+```
+
+#### Phase 6 : Intégration Gmail
+
+```bash
+/ralph-loop "Implémente la Phase 6 de TASKS.md (Intégration Gmail). Lis REQUIREMENTS.md MODULE 8.
+
+Tâches:
+- Configuration Gmail API avec provider_token
+- Synchronisation threads Gmail
+- Vue 'Emails à traiter' (lier à contact ou ignorer)
+- Vue thread détaillé (read-only)
+- Intégration dans page concert (voir emails du contact)
+- Gestion token expiré
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_6_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_6_COMPLETE"
+```
+
+#### Phase 7 : Publications - Base
+
+```bash
+/ralph-loop "Implémente la Phase 7 de TASKS.md (Gestion Publications - Base). Lis REQUIREMENTS.md MODULE 7.
+
+Tâches:
+- Page liste publications (tabs: En revue, Validées, Publiées, Brouillons)
+- Formulaire création publication (type, plateforme, date, description, hashtags)
+- Création automatique version 1
+- Page détails publication avec tabs (Contenu, Votes, Commentaires, Historique)
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_7_COMPLETE</promise> quand terminé." --max-iterations 25 --completion-promise "PHASE_7_COMPLETE"
+```
+
+#### Phase 8 : Publications - Médias & Drive
+
+```bash
+/ralph-loop "Implémente la Phase 8 de TASKS.md (Publications - Médias & Drive). Lis REQUIREMENTS.md MODULE 7.
+
+Tâches:
+- Intégration Google Drive (Picker API)
+- Upload médias depuis Drive (photos, vidéos, audio)
+- Preview médias (thumbnail, video player, audio player)
+- Intégration Spotify (recherche tracks, preview)
+- Ajouter track Spotify à publication
+- Drag & drop pour réordonner médias
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_8_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_8_COMPLETE"
+```
+
+#### Phase 9 : Publications - Correction Orthographe
+
+```bash
+/ralph-loop "Implémente la Phase 9 de TASKS.md (Publications - Correction Orthographe). Lis REQUIREMENTS.md MODULE 7.
+
+Tâches:
+- Intégration LanguageTool API
+- Bouton 'Vérifier orthographe' dans description
+- Affichage inline des erreurs (soulignement rouge)
+- Suggestions de correction au survol
+- Auto-détection langue par phrase
+- Dictionnaire personnalisé (page settings + ignorer mots)
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_9_COMPLETE</promise> quand terminé." --max-iterations 25 --completion-promise "PHASE_9_COMPLETE"
+```
+
+#### Phase 10 : Publications - Votes & Commentaires
+
+```bash
+/ralph-loop "Implémente la Phase 10 de TASKS.md (Publications - Votes & Commentaires). Lis REQUIREMENTS.md MODULE 7.
+
+Tâches:
+- Système de votes (5 boutons: 1-2-3-4-5, veto power sur vote 1)
+- Validation items pour chaque élément (description, hashtags, médias)
+- Vote négatif (1-2) oblige commentaire
+- Auteur ne peut pas voter
+- Calcul statut selon règles REQUIREMENTS.md
+- Système commentaires avec fils de discussion
+- Timestamps vidéo (capture + clic = déplace curseur)
+- Blocage modifications si version en review/approved/refused
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_10_COMPLETE</promise> quand terminé." --max-iterations 35 --completion-promise "PHASE_10_COMPLETE"
+```
+
+#### Phase 11 : Publications - Versions & Calendrier
+
+```bash
+/ralph-loop "Implémente la Phase 11 de TASKS.md (Publications - Versions & Calendrier). Lis REQUIREMENTS.md MODULE 7.
+
+Tâches:
+- Système de versions (créer v2 si refusée, copier éléments approuvés)
+- Historique versions dans tab dédié
+- Séparation commentaires/votes par version
+- Calendrier publications (vue calendrier, filtrer par plateforme/statut)
+- Section 'Contenu publié' (historique read-only)
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_11_COMPLETE</promise> quand terminé." --max-iterations 25 --completion-promise "PHASE_11_COMPLETE"
+```
+
+#### Phase 12 : Intégration Slack
+
+```bash
+/ralph-loop "Implémente la Phase 12 de TASKS.md (Intégration Slack). Lis REQUIREMENTS.md MODULE 9.
+
+Tâches:
+- Configuration Slack webhooks
+- Page settings/slack pour configurer webhook et événements
+- Notifications automatiques (concert créé, statut accepted, publication approved/published)
+- Messages formatés avec titre, description, lien, emoji
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_12_COMPLETE</promise> quand terminé." --max-iterations 20 --completion-promise "PHASE_12_COMPLETE"
+```
+
+#### Phase 13 : PWA & Mobile Optimisations
+
+```bash
+/ralph-loop "Implémente la Phase 13 de TASKS.md (PWA & Mobile Optimisations). Lis REQUIREMENTS.md MODULE 10.
+
+Tâches:
+- Bottom bar navigation mobile (<768px)
+- Sidebar navigation desktop
+- Touch targets >= 44x44px
+- Swipe entre tabs, pinch-zoom carte
+- Service worker cache assets statiques
+- Page /offline si pas de connexion
+- PWA manifest complet (icons, theme_color, display standalone)
+- Lighthouse PWA > 90
+
+Mobile-first. Tests obligatoires.
+
+Affiche <promise>PHASE_13_COMPLETE</promise> quand terminé." --max-iterations 25 --completion-promise "PHASE_13_COMPLETE"
+```
+
+#### Phase 14 : Tests E2E Complets & Qualité
+
+```bash
+/ralph-loop "Implémente la Phase 14 de TASKS.md (Tests E2E Complets & Qualité).
+
+Tâches:
+- Parcours E2E complet Gigator (lieu → contact → concert → dépenses → captation → parking → lineup → carte → calendrier → stats)
+- Parcours E2E complet Matériel & Préparation (inventaire → association concert → checklist → notifications)
+- Parcours E2E complet Validator (publication → médias → votes → versions → timestamps)
+- Parcours E2E Gmail (sync → lier contact → voir depuis concert)
+- Couverture tests unitaires > 80%
+- Lighthouse: Performance > 85, Accessibility > 90, PWA > 90
+
+Mobile-first. Tous tests doivent passer.
+
+Affiche <promise>PHASE_14_COMPLETE</promise> quand terminé." --max-iterations 35 --completion-promise "PHASE_14_COMPLETE"
+```
+
+#### Phase 15 : CI/CD & Déploiement
+
+```bash
+/ralph-loop "Implémente la Phase 15 de TASKS.md (CI/CD & Déploiement).
+
+Tâches:
+- GitHub Actions CI (.github/workflows/ci.yml): lint, tests, build sur PR
+- GitHub Actions Deploy (.github/workflows/deploy.yml): Workload Identity Federation, Cloud Run
+- Dockerfile pour build
+- Configuration GCP (Cloud Run europe-west1, port 8080)
+- Variables d'environnement dans GCP
+- Notification Slack du déploiement
+- Documentation README.md complète
+
+Utilise mcp__gcloud-mcp pour les commandes GCP.
+
+Affiche <promise>PHASE_15_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_15_COMPLETE"
 ```
 
 ---
@@ -374,11 +638,32 @@ npm run supabase:reset
 npx supabase migration new fix_schema
 ```
 
+#### 403 Forbidden sur `app_users` (permission denied)
+
+Symptômes typiques :
+
+- Requête `GET /rest/v1/app_users?...` en **403 Forbidden**
+- Console : `permission denied for table users` ou `permission denied for table app_users`
+
+Cause : les rôles PostgREST (`anon` / `authenticated`) n'ont pas les **GRANT** nécessaires et/ou les **policies RLS** ne sont pas configurées.
+
+Fix : appliquez la migration SQL dans [supabase/migrations/20260127_0001_app_users_rls.sql](supabase/migrations/20260127_0001_app_users_rls.sql).
+
+- Supabase Cloud : SQL Editor → collez le fichier → Run
+- Supabase Local : initialisez Supabase puis `npm run supabase:migrate`
+
 ### Erreurs Google OAuth
 
+- Si vous voyez : `{ "code": 400, "error_code": "validation_failed", "msg": "Unsupported provider: provider is not enabled" }`
+   - Activez Google dans Supabase : **Authentication → Providers → Google → Enable**
+   - Renseignez **Client ID** et **Client Secret** (Google Cloud Console)
+   - Dans Google Cloud Console → OAuth 2.0 Client → **Authorized redirect URIs**, ajoutez :
+      - `https://<VOTRE_PROJECT_REF>.supabase.co/auth/v1/callback`
+   - Dans Supabase : **Authentication → URL Configuration**
+      - Vérifiez le **Site URL** (ex: `http://localhost:5173` en dev)
+      - Ajoutez vos URLs dans **Additional Redirect URLs** si nécessaire (ex: `http://localhost:5173/**`)
 - Vérifiez que les redirect URIs sont configurés dans Google Cloud Console
 - Vérifiez que les scopes sont activés (Gmail, Drive)
-- Vérifiez que le provider est activé dans Supabase Dashboard
 
 ### Tests échouent
 
