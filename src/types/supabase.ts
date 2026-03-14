@@ -1636,3 +1636,6 @@ export const Constants = {
     },
   },
 } as const
+
+// Convenience type aliases used across the codebase
+export type AppUser = Database['public']['Tables']['app_users']['Row']

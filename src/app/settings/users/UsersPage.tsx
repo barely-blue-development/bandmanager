@@ -9,7 +9,7 @@ import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import type { AppUser } from '../../../types/supabase'
 
-type UserRole = 'admin' | 'member' | 'viewer'
+type UserRole = 'admin' | 'member'
 
 // Palette de couleurs prédéfinies harmonieuses
 const COLOR_PRESETS = [
@@ -265,7 +265,7 @@ export function UsersPage() {
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <p className="font-medium truncate">{user.name || user.email}</p>
-                  {getRoleIcon(user.role)}
+                  {getRoleIcon((user.role ?? 'member') as UserRole)}
                 </div>
                 <p className="text-sm text-muted-foreground truncate">{user.email}</p>
               </div>
@@ -280,7 +280,7 @@ export function UsersPage() {
 
                 <div className="hidden sm:block">
                   <Select
-                    value={user.role}
+                    value={user.role ?? undefined}
                     onValueChange={(value: UserRole) => updateUserRole(user.email, value)}
                     disabled={user.email === currentUser?.email || updatingUser === user.email || !isAdmin}
                   >
@@ -290,7 +290,6 @@ export function UsersPage() {
                     <SelectContent>
                       <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="member">Membre</SelectItem>
-                      <SelectItem value="viewer">Lecteur</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -300,7 +299,7 @@ export function UsersPage() {
                     {user.is_active ? 'Actif' : 'Inactif'}
                   </span>
                   <Switch
-                    checked={user.is_active}
+                    checked={user.is_active ?? false}
                     onCheckedChange={(checked) => updateUserActive(user.email, checked)}
                     disabled={user.email === currentUser?.email || updatingUser === user.email || !isAdmin}
                     data-testid={`active-switch-${user.email}`}

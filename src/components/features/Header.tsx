@@ -9,7 +9,7 @@ export function Header() {
   const initials = appUser?.name
     ? appUser.name
       .split(' ')
-      .map((n) => n[0])
+      .map((n: string) => n[0])
       .join('')
       .toUpperCase()
     : user?.email?.[0].toUpperCase() || '?'
