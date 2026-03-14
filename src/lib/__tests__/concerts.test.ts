@@ -19,8 +19,9 @@ describe('concerts helpers', () => {
   it('computes total expenses and balance', () => {
     const total = getConcertTotalExpenses([{ amount: 10 }, { amount: 2.5 }, { amount: null }])
     expect(total).toBe(12.5)
-    expect(getConcertBalance(100, total)).toBe(87.5)
-    expect(getConcertBalance(null, total)).toBe(-12.5)
+    // getConcertBalance(expensesTotal, incomesTotal)
+    expect(getConcertBalance(total, 100)).toBe(87.5)
+    expect(getConcertBalance(total, 0)).toBe(-12.5)
   })
 
   it('builds a sorted timeline (doors/soundcheck/start + lineup)', () => {

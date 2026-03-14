@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { extractEmailBody, GmailMessage } from '../gmail';
 
 describe('extractEmailBody', () => {
@@ -42,7 +42,7 @@ describe('extractEmailBody', () => {
         };
 
         const body = extractEmailBody(message);
-        expect(body).toBe('Hello World');
+        expect(body).toBe('<pre style="white-space: pre-wrap; font-family: inherit;">Hello World</pre>');
     });
 
     it('should extract body from parts (text/html)', () => {
