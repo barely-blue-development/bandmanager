@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import type { AppUser } from '../types/supabase'
+import type { AppUser } from '@/lib/app-users'
 import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
 
 function isAbortError(error: unknown): boolean {

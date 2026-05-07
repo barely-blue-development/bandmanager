@@ -367,13 +367,6 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "concert_incomes_collected_by_fkey"
-            columns: ["collected_by"]
-            isOneToOne: false
-            referencedRelation: "app_users"
-            referencedColumns: ["email"]
-          },
-          {
             foreignKeyName: "concert_incomes_concert_id_fkey"
             columns: ["concert_id"]
             isOneToOne: false
@@ -757,6 +750,182 @@ export type Database = {
           },
         ]
       }
+      decision_comments: {
+        Row: {
+          content: string
+          created_at: string
+          decision_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          version_id: string | null
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          decision_id: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          version_id?: string | null
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          decision_id?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          version_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_comments_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_comments_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_versions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          date_option: string | null
+          decision_id: string
+          description: string | null
+          google_drive_url: string | null
+          id: string
+          is_active: boolean
+          media_url: string | null
+          title: string | null
+          version_number: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          date_option?: string | null
+          decision_id: string
+          description?: string | null
+          google_drive_url?: string | null
+          id?: string
+          is_active?: boolean
+          media_url?: string | null
+          title?: string | null
+          version_number: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          date_option?: string | null
+          decision_id?: string
+          description?: string | null
+          google_drive_url?: string | null
+          id?: string
+          is_active?: boolean
+          media_url?: string | null
+          title?: string | null
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_versions_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_votes: {
+        Row: {
+          created_at: string
+          decision_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          version_id: string | null
+          vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Insert: {
+          created_at?: string
+          decision_id: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          version_id?: string | null
+          vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Update: {
+          created_at?: string
+          decision_id?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          version_id?: string | null
+          vote?: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_votes_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decisions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          deadline: string | null
+          description: string | null
+          id: string
+          status: Database["public"]["Enums"]["decision_status"]
+          template_type: Database["public"]["Enums"]["decision_template_type"]
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          deadline?: string | null
+          description?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["decision_status"]
+          template_type: Database["public"]["Enums"]["decision_template_type"]
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          deadline?: string | null
+          description?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["decision_status"]
+          template_type?: Database["public"]["Enums"]["decision_template_type"]
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       equipment: {
         Row: {
           category: Database["public"]["Enums"]["equipment_category"] | null
@@ -786,8 +955,8 @@ export type Database = {
           notes?: string | null
           owner_id?: string | null
           owner_type?:
-          | Database["public"]["Enums"]["equipment_owner_type"]
-          | null
+            | Database["public"]["Enums"]["equipment_owner_type"]
+            | null
           photo_url?: string | null
           serial_number?: string | null
           sort_order?: number | null
@@ -805,8 +974,8 @@ export type Database = {
           notes?: string | null
           owner_id?: string | null
           owner_type?:
-          | Database["public"]["Enums"]["equipment_owner_type"]
-          | null
+            | Database["public"]["Enums"]["equipment_owner_type"]
+            | null
           photo_url?: string | null
           serial_number?: string | null
           sort_order?: number | null
@@ -1384,61 +1553,70 @@ export type Database = {
       captation_type: "photo" | "video" | "audio"
       comment_element_type: "description" | "hashtags" | "media" | "general"
       concert_income_category:
-      | "merch"
-      | "billets"
-      | "bar"
-      | "subvention"
-      | "autre"
-      | "cachet"
+        | "merch"
+        | "billets"
+        | "bar"
+        | "subvention"
+        | "autre"
+        | "cachet"
       concert_preparation_status:
-      | "not_started"
-      | "in_progress"
-      | "completed"
-      | "overdue"
+        | "not_started"
+        | "in_progress"
+        | "completed"
+        | "overdue"
       concert_status:
-      | "contacted"
-      | "negotiating"
-      | "accepted"
-      | "refused"
-      | "completed"
-      | "cancelled"
+        | "contacted"
+        | "negotiating"
+        | "accepted"
+        | "refused"
+        | "completed"
+        | "cancelled"
+      decision_status: "open" | "closed"
+      decision_template_type:
+        | "story"
+        | "post"
+        | "reel"
+        | "date"
+        | "binary"
+        | "google_drive"
+      decision_vote_value: "approve" | "reject" | "abstain"
       equipment_category:
-      | "instrument"
-      | "amplification"
-      | "cable"
-      | "accessoire"
-      | "pedale"
-      | "in-ears"
-      | "technique"
-      | "autre"
+        | "instrument"
+        | "amplification"
+        | "cable"
+        | "accessoire"
+        | "in-ears"
+        | "technique"
+        | "autre"
+        | "pedale"
       equipment_check_status: "pending" | "ready" | "missing" | "issue"
       equipment_owner_type: "personal" | "shared"
       expense_category:
-      | "transport"
-      | "hebergement"
-      | "repas"
-      | "materiel"
-      | "captation"
-      | "parking"
-      | "autre"
+        | "transport"
+        | "hebergement"
+        | "repas"
+        | "materiel"
+        | "captation"
+        | "parking"
+        | "autre"
       media_source: "google_drive" | "spotify" | "upload"
       media_type: "photo" | "video" | "audio"
       parking_status: "reserved" | "to_book" | "not_needed" | "free_parking"
       platform_type: "instagram" | "facebook" | "tiktok" | "youtube"
       preparation_status:
-      | "not_started"
-      | "in_progress"
-      | "completed"
-      | "overdue"
+        | "not_started"
+        | "in_progress"
+        | "completed"
+        | "overdue"
       publication_status:
-      | "draft"
-      | "in_review"
-      | "approved"
-      | "refused"
-      | "published"
+        | "draft"
+        | "in_review"
+        | "approved"
+        | "refused"
+        | "published"
       publication_type: "post" | "story" | "reel"
       user_role: "admin" | "member"
-      venue_type: "salle" | "festival" | "bar" | "restaurant" | "autre"
+      venue_type: "salle" | "festival" | "bar" | "autre" | "restaurant"
       version_status: "in_review" | "approved" | "refused"
     }
     CompositeTypes: {
@@ -1453,116 +1631,116 @@ type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
-  | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-    DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-  : never = never,
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-    DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
     }
-  ? R
-  : never
+    ? R
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
-    DefaultSchema["Views"])
-  ? (DefaultSchema["Tables"] &
-    DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-      Row: infer R
-    }
-  ? R
-  : never
-  : never
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-  | keyof DefaultSchema["Tables"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-    Insert: infer I
-  }
-  ? I
-  : never
+      Insert: infer I
+    }
+    ? I
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-    Insert: infer I
-  }
-  ? I
-  : never
-  : never
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-  | keyof DefaultSchema["Tables"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-    Update: infer U
-  }
-  ? U
-  : never
+      Update: infer U
+    }
+    ? U
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-    Update: infer U
-  }
-  ? U
-  : never
-  : never
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-  | keyof DefaultSchema["Enums"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
   EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
-  ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-  : never
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-  | keyof DefaultSchema["CompositeTypes"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
   CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-  ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-  : never
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
 
 export const Constants = {
   public: {
@@ -1591,15 +1769,25 @@ export const Constants = {
         "completed",
         "cancelled",
       ],
+      decision_status: ["open", "closed"],
+      decision_template_type: [
+        "story",
+        "post",
+        "reel",
+        "date",
+        "binary",
+        "google_drive",
+      ],
+      decision_vote_value: ["approve", "reject", "abstain"],
       equipment_category: [
         "instrument",
         "amplification",
         "cable",
         "accessoire",
-        "pedale",
         "in-ears",
         "technique",
         "autre",
+        "pedale",
       ],
       equipment_check_status: ["pending", "ready", "missing", "issue"],
       equipment_owner_type: ["personal", "shared"],
@@ -1631,11 +1819,8 @@ export const Constants = {
       ],
       publication_type: ["post", "story", "reel"],
       user_role: ["admin", "member"],
-      venue_type: ["salle", "festival", "bar", "restaurant", "autre"],
+      venue_type: ["salle", "festival", "bar", "autre", "restaurant"],
       version_status: ["in_review", "approved", "refused"],
     },
   },
 } as const
-
-// Convenience type aliases used across the codebase
-export type AppUser = Database['public']['Tables']['app_users']['Row']

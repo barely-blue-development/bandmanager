@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import type { AppUser } from '../../../types/supabase'
+import type { AppUser } from '@/lib/app-users'
 
 type UserRole = 'admin' | 'member'
 

@@ -3,6 +3,7 @@ import { NavLink } from 'react-router-dom'
 import {
   BarChart3,
   Calendar,
+  ClipboardCheck,
   MapPin,
   Music,
   Settings,
@@ -16,17 +17,18 @@ import {
 import { cn } from '../../lib/utils'
 
 const mainNavItems = [
-  { to: '/concerts', icon: Music, label: 'Concerts' },
-  { to: '/equipment', icon: Package, label: 'Matériel' },
-  { to: '/calendar', icon: Calendar, label: 'Calendrier' },
-  { to: '/emails', icon: Mail, label: 'Emails' },
+  { to: '/concerts',  icon: Music,          label: 'Concerts' },
+  { to: '/decisions', icon: ClipboardCheck, label: 'Décisions' },
+  { to: '/equipment', icon: Package,        label: 'Matériel' },
+  { to: '/calendar',  icon: Calendar,       label: 'Calendrier' },
 ]
 
 const moreNavItems = [
-  { to: '/map', icon: MapPin, label: 'Carte' },
-  { to: '/stats', icon: BarChart3, label: 'Stats' },
-  { to: '/contacts', icon: Users, label: 'Contacts' },
-  { to: '/venues', icon: Building2, label: 'Lieux' },
+  { to: '/emails',   icon: Mail,     label: 'Emails' },
+  { to: '/map',      icon: MapPin,   label: 'Carte' },
+  { to: '/stats',    icon: BarChart3, label: 'Stats' },
+  { to: '/contacts', icon: Users,    label: 'Contacts' },
+  { to: '/venues',   icon: Building2, label: 'Lieux' },
   { to: '/settings', icon: Settings, label: 'Paramètres' },
 ]
 

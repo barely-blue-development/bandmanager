@@ -1,5 +1,5 @@
 import type { User } from '@supabase/supabase-js'
-import type { AppUser } from '@/types/supabase'
+import type { AppUser } from '@/lib/app-users'
 
 const E2E_SESSION_KEY = 'bm_e2e'
 
