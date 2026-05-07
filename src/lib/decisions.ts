@@ -26,6 +26,9 @@ export interface DecisionVersion {
   media_url: string | null
   google_drive_url: string | null
   date_option: string | null
+  drive_file_id: string | null
+  drive_file_name: string | null
+  drive_mime_type: string | null
   is_active: boolean
   created_by: string | null
   created_at: string
@@ -135,7 +138,7 @@ export async function createDecisionVersion(
 
 export async function updateDecisionVersion(
   id: string,
-  patch: Partial<Pick<DecisionVersion, 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option' | 'is_active'>>
+  patch: Partial<Pick<DecisionVersion, 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option' | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'is_active'>>
 ): Promise<void> {
   const { error } = await supabase.from('decision_versions').update(patch).eq('id', id)
   if (error) throw error

@@ -1,9 +1,11 @@
 import { useState } from 'react'
+import { HardDrive, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
 
 export interface VersionDraft {
@@ -12,6 +14,9 @@ export interface VersionDraft {
   media_url: string
   google_drive_url: string
   date_option: string
+  drive_file_id: string
+  drive_file_name: string
+  drive_mime_type: string
 }
 
 interface Props {
@@ -36,6 +41,9 @@ export function AddVersionDialog({
   const [mediaUrl, setMediaUrl] = useState('')
   const [driveUrl, setDriveUrl] = useState('')
   const [date, setDate] = useState('')
+  const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
+
+  const { openPicker } = useGoogleDrivePicker()
 
   const reset = () => {
     setTitle('')
@@ -43,6 +51,7 @@ export function AddVersionDialog({
     setMediaUrl('')
     setDriveUrl('')
     setDate('')
+    setDriveFile(null)
   }
 
   const handleOpenChange = (v: boolean) => {
@@ -57,6 +66,9 @@ export function AddVersionDialog({
       media_url: mediaUrl.trim(),
       google_drive_url: driveUrl.trim(),
       date_option: date,
+      drive_file_id: driveFile?.id ?? '',
+      drive_file_name: driveFile?.name ?? '',
+      drive_mime_type: driveFile?.mimeType ?? '',
     })
     reset()
   }
@@ -116,6 +128,35 @@ export function AddVersionDialog({
               />
             </div>
           )}
+
+          {/* Drive file picker — available on all templates */}
+          <div className="space-y-2">
+            <Label>Fichier Google Drive (optionnel)</Label>
+            {driveFile ? (
+              <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+                <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
+                <span className="flex-1 truncate text-sm text-zinc-200">{driveFile.name}</span>
+                <button
+                  type="button"
+                  onClick={() => setDriveFile(null)}
+                  className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                  aria-label="Retirer le fichier"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                onClick={() => openPicker((file) => setDriveFile(file))}
+              >
+                <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
+                Sélectionner depuis Google Drive
+              </Button>
+            )}
+          </div>
 
           <div className="space-y-2">
             <Label>Description / notes (optionnel)</Label>

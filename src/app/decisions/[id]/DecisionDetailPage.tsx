@@ -84,6 +84,48 @@ function fmtShortDate(iso: string): string {
   }
 }
 
+function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: string; mimeType: string }) {
+  const isImage = mimeType.startsWith('image/')
+  const driveUrl = `https://drive.google.com/file/d/${fileId}/view`
+  const previewUrl = `https://drive.google.com/file/d/${fileId}/preview`
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-zinc-800">
+      <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2">
+        <FileText className="h-4 w-4 shrink-0 text-[#4285F4]" />
+        <span className="flex-1 truncate text-sm text-zinc-200">{fileName}</span>
+        <a href={driveUrl} target="_blank" rel="noreferrer" className="shrink-0 text-zinc-400 hover:text-white">
+          <ExternalLink className="h-4 w-4" />
+        </a>
+      </div>
+      {isImage ? (
+        <img
+          src={`https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`}
+          alt={fileName}
+          className="max-h-96 w-full object-contain bg-zinc-950"
+          onError={(e) => {
+            const img = e.currentTarget
+            img.style.display = 'none'
+            const iframe = img.nextElementSibling as HTMLIFrameElement | null
+            if (iframe) iframe.style.display = 'block'
+          }}
+        />
+      ) : null}
+      <iframe
+        src={previewUrl}
+        title={fileName}
+        allow="autoplay"
+        className="w-full bg-zinc-950"
+        style={{
+          height: '24rem',
+          display: isImage ? 'none' : 'block',
+          border: 'none',
+        }}
+      />
+    </div>
+  )
+}
+
 function VersionContent({ version, templateType }: { version: DecisionVersion; templateType: DecisionTemplateType }) {
   const isMedia = templateType === 'story' || templateType === 'post' || templateType === 'reel'
 
@@ -113,7 +155,7 @@ function VersionContent({ version, templateType }: { version: DecisionVersion; t
         </div>
       )}
 
-      {templateType === 'google_drive' && version.google_drive_url && (
+      {templateType === 'google_drive' && version.google_drive_url && !version.drive_file_id && (
         <a
           href={version.google_drive_url}
           target="_blank"
@@ -124,6 +166,14 @@ function VersionContent({ version, templateType }: { version: DecisionVersion; t
           <span className="truncate">{version.google_drive_url}</span>
           <ExternalLink className="ml-auto h-4 w-4 shrink-0" />
         </a>
+      )}
+
+      {version.drive_file_id && version.drive_file_name && version.drive_mime_type && (
+        <DriveEmbed
+          fileId={version.drive_file_id}
+          fileName={version.drive_file_name}
+          mimeType={version.drive_mime_type}
+        />
       )}
 
       {templateType === 'date' && version.date_option && (
@@ -292,6 +342,9 @@ export default function DecisionDetailPage() {
         media_url: draft.media_url || null,
         google_drive_url: draft.google_drive_url || null,
         date_option: draft.date_option || null,
+        drive_file_id: draft.drive_file_id || null,
+        drive_file_name: draft.drive_file_name || null,
+        drive_mime_type: draft.drive_mime_type || null,
         is_active: false,
         created_by: user.id,
       })

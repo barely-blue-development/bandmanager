@@ -122,6 +122,9 @@ export default function DecisionsPage() {
         media_url: draft.version.media_url || null,
         google_drive_url: draft.version.google_drive_url || null,
         date_option: draft.version.date_option || null,
+        drive_file_id: draft.version.drive_file_id || null,
+        drive_file_name: draft.version.drive_file_name || null,
+        drive_mime_type: draft.version.drive_mime_type || null,
         is_active: true,
         created_by: user.id,
       })
