@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { HardDrive, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,6 +44,7 @@ export function AddVersionDialog({
   const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
 
   const { openPicker } = useGoogleDrivePicker()
+  const pickerActiveRef = useRef(false)
 
   const reset = () => {
     setTitle('')
@@ -55,8 +56,25 @@ export function AddVersionDialog({
   }
 
   const handleOpenChange = (v: boolean) => {
+    if (!v && pickerActiveRef.current) return // keep state while picker is open
     if (!v) reset()
     onOpenChange(v)
+  }
+
+  const handlePickerClick = () => {
+    pickerActiveRef.current = true
+    onOpenChange(false)
+    openPicker(
+      (file) => {
+        setDriveFile(file)
+        pickerActiveRef.current = false
+        onOpenChange(true)
+      },
+      () => {
+        pickerActiveRef.current = false
+        onOpenChange(true)
+      },
+    )
   }
 
   const handleSubmit = async () => {
@@ -150,7 +168,7 @@ export function AddVersionDialog({
                 type="button"
                 variant="outline"
                 className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
-                onClick={() => openPicker((file) => setDriveFile(file))}
+                onClick={handlePickerClick}
               >
                 <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
                 Sélectionner depuis Google Drive

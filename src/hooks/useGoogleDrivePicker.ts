@@ -44,7 +44,10 @@ async function ensureGis(): Promise<void> {
 }
 
 export function useGoogleDrivePicker() {
-  const openPicker = useCallback((onPick: (file: DriveFile) => void) => {
+  const openPicker = useCallback((
+    onPick: (file: DriveFile) => void,
+    onCancel?: () => void,
+  ) => {
     if (!API_KEY || !CLIENT_ID) {
       console.error('[Drive Picker] VITE_GOOGLE_API_KEY ou VITE_GOOGLE_CLIENT_ID manquant')
       return
@@ -58,7 +61,10 @@ export function useGoogleDrivePicker() {
         client_id: CLIENT_ID,
         scope: SCOPE,
         callback: (resp: { access_token?: string; error?: string }) => {
-          if (resp.error || !resp.access_token) return
+          if (resp.error || !resp.access_token) {
+            onCancel?.()
+            return
+          }
 
           const view = new goog.picker.DocsView()
           const picker = new goog.picker.PickerBuilder()
@@ -70,6 +76,8 @@ export function useGoogleDrivePicker() {
               if (data.action === goog.picker.Action.PICKED && data.docs?.[0]) {
                 const { id, name, mimeType } = data.docs[0]
                 onPick({ id, name, mimeType })
+              } else if (data.action === 'cancel') {
+                onCancel?.()
               }
             })
             .build()
