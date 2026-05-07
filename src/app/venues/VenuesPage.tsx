@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Plus, MapPin, Pencil, Trash2 } from 'lucide-react'
+import { Plus, MapPin } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { toast } from '@/hooks/use-toast'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { geocodeAddress } from '@/lib/google-maps'
-import { createVenue, deleteVenue, listVenues, updateVenue, type Venue, type VenueType } from '@/lib/venues'
+import { createVenue, listVenues, type Venue, type VenueType } from '@/lib/venues'
+import { listContacts, type Contact } from '@/lib/contacts'
+import { addVenueContact } from '@/lib/venue-contacts'
 import { VenueFormDialog, type VenueDraft } from './VenueFormDialog'
 
 const typeOptions: Array<{ value: 'all' | VenueType; label: string }> = [
@@ -18,6 +20,7 @@ const typeOptions: Array<{ value: 'all' | VenueType; label: string }> = [
   { value: 'salle', label: 'Salle' },
   { value: 'festival', label: 'Festival' },
   { value: 'bar', label: 'Bar' },
+  { value: 'restaurant', label: 'Restaurant' },
   { value: 'autre', label: 'Autre' },
 ]
 
@@ -33,17 +36,18 @@ export function VenuesPage() {
   const [typeFilter, setTypeFilter] = useState<'all' | VenueType>('all')
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [editing, setEditing] = useState<Venue | null>(null)
   const [isSaving, setIsSaving] = useState(false)
+  const [contacts, setContacts] = useState<Contact[]>([])
 
   const [page, setPage] = useState(1)
   const pageSize = 20
 
-  const load = async () => {
+  const load = async (silent = false) => {
     try {
-      setIsLoading(true)
-      const rows = await listVenues({ search: debouncedSearch, type: typeFilter })
+      if (!silent) setIsLoading(true)
+      const [rows, allContacts] = await Promise.all([listVenues({ search: debouncedSearch, type: typeFilter }), listContacts()])
       setVenues(rows)
+      setContacts(allContacts)
       setPage(1)
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
@@ -53,7 +57,26 @@ export function VenuesPage() {
   }
 
   useEffect(() => {
-    void load()
+    let cancelled = false
+    const loadEffect = async () => {
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [rows, allContacts] = await Promise.all([listVenues({ search: debouncedSearch, type: typeFilter }), listContacts()])
+        if (cancelled) return
+        setVenues(rows)
+        setContacts(allContacts)
+        setPage(1)
+      } catch (e) {
+        if (cancelled) return
+        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    void loadEffect()
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, typeFilter])
 
@@ -82,23 +105,20 @@ export function VenuesPage() {
         }
       }
 
-      if (editing) {
-        await updateVenue(editing.id, {
-          ...draft,
-          lat: latLng ? latLng.lat : (draft.lat ?? null),
-          lng: latLng ? latLng.lng : (draft.lng ?? null),
-        })
-        toast({ title: 'Lieu mis à jour' })
-        setEditing(null)
-      } else {
-        await createVenue({
-          ...draft,
-          lat: latLng ? latLng.lat : (draft.lat ?? null),
-          lng: latLng ? latLng.lng : (draft.lng ?? null),
-        })
-        toast({ title: 'Lieu créé' })
-        setIsCreateOpen(false)
-      }
+      const { contactIds, ...venueData } = draft
+      const newContactIds = contactIds ?? []
+
+      const created = await createVenue({
+        ...venueData,
+        lat: latLng ? latLng.lat : (draft.lat ?? null),
+        lng: latLng ? latLng.lng : (draft.lng ?? null),
+      })
+
+      // Associate contacts
+      await Promise.all(newContactIds.map((cid) => addVenueContact({ venue_id: created.id, contact_id: cid, is_primary: false })))
+
+      toast({ title: 'Lieu créé' })
+      setIsCreateOpen(false)
 
       await load()
     } catch (e) {
@@ -108,16 +128,7 @@ export function VenuesPage() {
     }
   }
 
-  const onDelete = async (venue: Venue) => {
-    if (!window.confirm(`Supprimer le lieu “${venue.name}” ?`)) return
-    try {
-      await deleteVenue(venue.id)
-      toast({ title: 'Lieu supprimé' })
-      await load()
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    }
-  }
+
 
   return (
     <div className="space-y-6">
@@ -190,24 +201,7 @@ export function VenuesPage() {
                   </p>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={() => setEditing(venue)}
-                    aria-label="Modifier"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    onClick={() => void onDelete(venue)}
-                    aria-label="Supprimer"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
+
               </CardContent>
             </Card>
           ))}
@@ -237,17 +231,10 @@ export function VenuesPage() {
         onOpenChange={(open) => setIsCreateOpen(open)}
         onSubmit={submitVenue}
         isSubmitting={isSaving}
+        contacts={contacts}
       />
 
-      <VenueFormDialog
-        open={!!editing}
-        onOpenChange={(open) => {
-          if (!open) setEditing(null)
-        }}
-        initial={editing ?? undefined}
-        onSubmit={submitVenue}
-        isSubmitting={isSaving}
-      />
+
     </div>
   )
 }

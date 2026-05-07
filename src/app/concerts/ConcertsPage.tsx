@@ -1,28 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { format, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
-import { Calendar, MapPin, Pencil, Plus, Trash2 } from 'lucide-react'
+import { parseISO } from 'date-fns'
+import { Calendar, MapPin, Plus, Search, Filter, ChevronDown, ChevronRight } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { listContacts, type Contact } from '@/lib/contacts'
-import { listConcertPreparations, type ConcertPreparationStatus } from '@/lib/concert-preparation'
 import {
   createConcert,
-  deleteConcert,
   listConcerts,
-  updateConcert,
+  formatDateTime,
   type Concert,
   type ConcertStatus,
 } from '@/lib/concerts'
 import { listVenues, type Venue } from '@/lib/venues'
 import { ConcertFormDialog, type ConcertDraft } from './ConcertFormDialog'
+import { cn } from '@/lib/utils'
 
 const statusOptions: Array<{ value: 'all' | ConcertStatus; label: string }> = [
   { value: 'all', label: 'Tous' },
@@ -38,53 +36,25 @@ function statusLabel(status: ConcertStatus) {
   return statusOptions.find((s) => s.value === status)?.label ?? status
 }
 
-function statusVariant(status: ConcertStatus): 'default' | 'secondary' | 'destructive' {
+function statusVariant(status: ConcertStatus): 'default' | 'secondary' | 'destructive' | 'outline' {
   switch (status) {
     case 'accepted':
       return 'default'
     case 'refused':
     case 'cancelled':
       return 'destructive'
+    case 'completed':
+      return 'outline'
     default:
       return 'secondary'
   }
 }
 
-function formatDateTime(iso: string) {
-  try {
-    return format(parseISO(iso), "EEE d MMM yyyy '·' HH:mm", { locale: fr })
-  } catch {
-    return iso
-  }
-}
 
-const preparationLabels: Record<ConcertPreparationStatus, string> = {
-  not_started: 'Préparation non démarrée',
-  in_progress: 'Préparation en cours',
-  completed: 'Préparation complète',
-  overdue: 'Préparation en retard',
-}
-
-function preparationBadge(status: ConcertPreparationStatus) {
-  switch (status) {
-    case 'completed':
-      return { variant: 'default' as const, className: 'bg-emerald-600 text-white' }
-    case 'overdue':
-      return { variant: 'destructive' as const, className: '' }
-    case 'in_progress':
-      return { variant: 'default' as const, className: 'bg-amber-500 text-white' }
-    default:
-      return { variant: 'secondary' as const, className: '' }
-  }
-}
-
-export function ConcertsPage() {
+export default function ConcertsPage() {
   const [concerts, setConcerts] = useState<Concert[]>([])
   const [venues, setVenues] = useState<Venue[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
-  const [preparationByConcertId, setPreparationByConcertId] = useState<Map<string, ConcertPreparationStatus>>(
-    new Map()
-  )
   const [isLoading, setIsLoading] = useState(true)
 
   const [search, setSearch] = useState('')
@@ -92,21 +62,18 @@ export function ConcertsPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | ConcertStatus>('all')
 
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [editing, setEditing] = useState<Concert | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
-  const load = async () => {
+  const [isUpcomingExpanded, setIsUpcomingExpanded] = useState(true)
+  const [isPastExpanded, setIsPastExpanded] = useState(true)
+
+  const load = async (silent = false) => {
     try {
-      setIsLoading(true)
+      if (!silent) setIsLoading(true)
       const [c, v, ct] = await Promise.all([listConcerts(), listVenues(), listContacts()])
       setConcerts(c)
       setVenues(v)
       setContacts(ct)
-
-      const prepRows = await listConcertPreparations(c.map((row) => row.id))
-      setPreparationByConcertId(
-        new Map(prepRows.map((row) => [row.concert_id, row.status as ConcertPreparationStatus]))
-      )
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
     } finally {
@@ -115,7 +82,29 @@ export function ConcertsPage() {
   }
 
   useEffect(() => {
-    void load()
+    let cancelled = false
+    const loadEffect = async () => {
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [c, v, ct] = await Promise.all([listConcerts(), listVenues(), listContacts()])
+        if (cancelled) return
+        setConcerts(c)
+        setVenues(v)
+        setContacts(ct)
+      } catch (e) {
+        if (!cancelled) {
+          toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+        }
+      } finally {
+        if (!cancelled) {
+          setIsLoading(false)
+        }
+      }
+    }
+    void loadEffect()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   const venueById = useMemo(() => new Map(venues.map((v) => [v.id, v])), [venues])
@@ -135,20 +124,25 @@ export function ConcertsPage() {
   const now = useMemo(() => new Date(), [])
 
   const upcoming = useMemo(
-    () => filtered.filter((c) => {
-      try {
-        return parseISO(c.date_start) >= now
-      } catch {
-        return true
-      }
-    }),
+    () =>
+      filtered
+        .filter((c) => {
+          try {
+            const end = c.date_end ? parseISO(c.date_end) : parseISO(c.date_start)
+            return end >= now
+          } catch {
+            return true
+          }
+        })
+        .sort((a, b) => (a.date_start < b.date_start ? -1 : 1)),
     [filtered, now]
   )
 
   const past = useMemo(
     () => filtered.filter((c) => {
       try {
-        return parseISO(c.date_start) < now
+        const end = c.date_end ? parseISO(c.date_end) : parseISO(c.date_start)
+        return end < now
       } catch {
         return false
       }
@@ -159,16 +153,9 @@ export function ConcertsPage() {
   const submitConcert = async (draft: ConcertDraft) => {
     setIsSaving(true)
     try {
-      if (editing) {
-        await updateConcert(editing.id, draft)
-        toast({ title: 'Concert mis à jour' })
-        setEditing(null)
-      } else {
-        await createConcert(draft)
-        toast({ title: 'Concert créé' })
-        setIsCreateOpen(false)
-      }
-
+      await createConcert(draft)
+      toast({ title: 'Concert créé' })
+      setIsCreateOpen(false)
       await load()
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
@@ -177,51 +164,64 @@ export function ConcertsPage() {
     }
   }
 
-  const onDelete = async (concert: Concert) => {
-    if (!window.confirm('Supprimer ce concert ?')) return
-    try {
-      await deleteConcert(concert.id)
-      toast({ title: 'Concert supprimé' })
-      await load()
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    }
-  }
-
   const renderCard = (concert: Concert) => {
     const venue = concert.venue_id ? venueById.get(concert.venue_id) : null
-    const preparationStatus = preparationByConcertId.get(concert.id) ?? 'not_started'
-    const preparationBadgeMeta = preparationBadge(preparationStatus)
-    return (
-      <Card key={concert.id} data-testid="concert-card">
-        <CardContent className="flex items-start justify-between gap-3 p-4">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <Link to={`/concerts/${concert.id}`} className="truncate font-semibold hover:underline">
-                {venue?.name ?? 'Lieu à définir'}
-              </Link>
-              <Badge variant={statusVariant(concert.status as ConcertStatus)}>{statusLabel(concert.status as ConcertStatus)}</Badge>
-              <Badge
-                variant={preparationBadgeMeta.variant}
-                className={preparationBadgeMeta.className}
-                data-testid="concert-preparation-badge"
-              >
-                {preparationLabels[preparationStatus]}
-              </Badge>
-            </div>
-            <p className="truncate text-sm text-muted-foreground">
-              {formatDateTime(concert.date_start)}
-              {venue?.city ? ` · ${venue.city}` : ''}
-            </p>
-          </div>
 
-          <div className="flex shrink-0 items-center gap-2">
-            <Button variant="outline" size="icon" onClick={() => setEditing(concert)} aria-label="Modifier">
-              <Pencil className="h-4 w-4" />
-            </Button>
-            <Button variant="outline" size="icon" onClick={() => void onDelete(concert)} aria-label="Supprimer">
-              <Trash2 className="h-4 w-4" />
-            </Button>
+    let isPast = false
+    try {
+      const end = concert.date_end ? parseISO(concert.date_end) : parseISO(concert.date_start)
+      isPast = end < now
+    } catch {
+      // ignore
+    }
+
+    const showStatusBadge = !(isPast && concert.status === 'completed')
+
+    return (
+      <Card
+        key={concert.id}
+        data-testid="concert-card"
+        className="group relative overflow-hidden border-zinc-800/50 bg-zinc-900/40 transition-all hover:bg-zinc-900/60 hover:shadow-lg active:scale-[0.98] sm:active:scale-100"
+      >
+        {concert.status === 'accepted' && (
+          <div className="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-primary to-blue-600" />
+        )}
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link
+                  to={`/concerts/${concert.id}`}
+                  className="text-lg font-bold tracking-tight hover:underline sm:text-xl"
+                >
+                  {venue?.name ?? 'Lieu à définir'}
+                </Link>
+                <div className="flex gap-2">
+                  {showStatusBadge && (
+                    <Badge
+                      variant={statusVariant(concert.status as ConcertStatus)}
+                      className={cn(
+                        "capitalize",
+                        concert.status === 'accepted' && "bg-primary/20 text-primary border-primary/30"
+                      )}
+                    >
+                      {statusLabel(concert.status as ConcertStatus)}
+                    </Badge>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 text-sm text-zinc-400">
+                <Calendar className="h-3.5 w-3.5" />
+                <span>{formatDateTime(concert.date_start, concert.date_end)}</span>
+                {venue?.city && (
+                  <>
+                    <span className="mx-1 text-zinc-700">·</span>
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span className="truncate">{venue.city}</span>
+                  </>
+                )}
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>
@@ -229,102 +229,131 @@ export function ConcertsPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Concerts</h1>
-          <p className="text-muted-foreground">À venir et passés, avec préparation et suivi.</p>
+    <div className="space-y-8 py-2">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Concerts</h1>
         </div>
-        <Button onClick={() => setIsCreateOpen(true)} data-testid="concert-add">
-          <Plus className="mr-2 h-4 w-4" />
-          Ajouter
+        <Button
+          onClick={() => setIsCreateOpen(true)}
+          data-testid="concert-add"
+          className="h-11 rounded-full bg-primary px-6 font-semibold shadow-[0_0_20px_rgba(37,99,235,0.3)] hover:shadow-[0_0_25px_rgba(37,99,235,0.5)] active:scale-95"
+        >
+          <Plus className="mr-2 h-5 w-5" />
+          Nouveau Concert
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="sm:col-span-2">
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Rechercher par lieu / ville / statut…"
+            placeholder="Rechercher par lieu ou ville"
+            className="h-11 border-zinc-800 bg-zinc-900/50 pl-10 focus:ring-primary/20"
             data-testid="concert-search"
           />
         </div>
-        <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | ConcertStatus)}>
-          <SelectTrigger data-testid="concert-status-filter">
-            <SelectValue placeholder="Statut" />
-          </SelectTrigger>
-          <SelectContent>
-            {statusOptions.map((s) => (
-              <SelectItem key={s.value} value={s.value}>
-                {s.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="relative">
+          <Filter className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | ConcertStatus)}>
+            <SelectTrigger
+              className="h-11 w-full border-zinc-800 bg-zinc-900/50 pl-10 focus:ring-primary/20 sm:w-[180px]"
+              data-testid="concert-status-filter"
+            >
+              <SelectValue placeholder="Statut" />
+            </SelectTrigger>
+            <SelectContent className="border-zinc-800 bg-zinc-900">
+              {statusOptions.map((s) => (
+                <SelectItem key={s.value} value={s.value} className="focus:bg-zinc-800">
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {isLoading ? (
-        <Card>
-          <CardContent className="py-8 text-center text-muted-foreground">Chargement…</CardContent>
-        </Card>
+        <div className="flex h-64 items-center justify-center">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+        </div>
       ) : (
-        <div className="space-y-6">
-          <div className="space-y-3">
-            <h2 className="text-lg font-semibold text-muted-foreground">À venir</h2>
-            {upcoming.length === 0 ? (
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Calendar className="h-4 w-4" />
-                    Aucun concert à venir
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">Ajoutez votre prochain concert pour commencer.</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid gap-3">{upcoming.map(renderCard)}</div>
-            )}
-          </div>
+        <div className="space-y-10">
+          <section className="space-y-4">
+            <div
+              className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
+              onClick={() => setIsUpcomingExpanded(!isUpcomingExpanded)}
+            >
+              {isUpcomingExpanded ? (
+                <ChevronDown className="h-5 w-5 text-zinc-400 transition-transform" />
+              ) : (
+                <ChevronRight className="h-5 w-5 text-zinc-400 transition-transform" />
+              )}
+              <div className="h-2 w-2 rounded-full bg-primary" />
+              <h2 className="text-xl font-bold tracking-tight select-none">À venir</h2>
+              <Badge variant="secondary" className="ml-auto bg-zinc-900 text-zinc-400">
+                {upcoming.length}
+              </Badge>
+            </div>
 
-          <div className="space-y-3">
-            <h2 className="text-lg font-semibold text-muted-foreground">Passés</h2>
-            {past.length === 0 ? (
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <MapPin className="h-4 w-4" />
-                    Aucun concert passé
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <p className="text-sm text-muted-foreground">Vos concerts passés apparaîtront ici.</p>
-                </CardContent>
-              </Card>
-            ) : (
-              <div className="grid gap-3">{past.map(renderCard)}</div>
+            {isUpcomingExpanded && (
+              upcoming.length === 0 ? (
+                <Card className="border-dashed border-zinc-800 bg-transparent py-10">
+                  <CardContent className="flex flex-col items-center justify-center text-center">
+                    <div className="mb-4 rounded-full bg-zinc-900/50 p-4">
+                      <Calendar className="h-8 w-8 text-zinc-600" />
+                    </div>
+                    <h3 className="font-semibold text-zinc-300">Aucun concert à venir</h3>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-4">{upcoming.map(renderCard)}</div>
+              )
             )}
-          </div>
+          </section>
+
+          <section className="space-y-4">
+            <div
+              className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
+              onClick={() => setIsPastExpanded(!isPastExpanded)}
+            >
+              {isPastExpanded ? (
+                <ChevronDown className="h-5 w-5 text-zinc-500 transition-transform" />
+              ) : (
+                <ChevronRight className="h-5 w-5 text-zinc-500 transition-transform" />
+              )}
+              <div className="h-2 w-2 rounded-full bg-zinc-500" />
+              <h2 className="text-xl font-bold tracking-tight text-zinc-400 select-none">Passés</h2>
+              <Badge variant="secondary" className="ml-auto bg-zinc-900 text-zinc-500">
+                {past.length}
+              </Badge>
+            </div>
+
+            {isPastExpanded && (
+              past.length === 0 ? (
+                <Card className="border-dashed border-zinc-800 bg-transparent py-10">
+                  <CardContent className="flex flex-col items-center justify-center text-center">
+                    <div className="mb-4 rounded-full bg-zinc-900/50 p-4">
+                      <MapPin className="h-8 w-8 text-zinc-700" />
+                    </div>
+                    <p className="text-sm text-zinc-500">Vos concerts passés apparaîtront ici.</p>
+                  </CardContent>
+                </Card>
+              ) : (
+                <div className="grid gap-3 opacity-80 transition-opacity hover:opacity-100">
+                  {past.map(renderCard)}
+                </div>
+              )
+            )}
+          </section>
         </div>
       )}
 
       <ConcertFormDialog
         open={isCreateOpen}
         onOpenChange={setIsCreateOpen}
-        onSubmit={submitConcert}
-        isSubmitting={isSaving}
-        venues={venues}
-        contacts={contacts}
-      />
-
-      <ConcertFormDialog
-        open={!!editing}
-        onOpenChange={(open) => {
-          if (!open) setEditing(null)
-        }}
-        initial={editing ?? undefined}
         onSubmit={submitConcert}
         isSubmitting={isSaving}
         venues={venues}

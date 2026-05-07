@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -17,6 +17,7 @@ const categoryOptions: Array<{ value: EquipmentCategory; label: string }> = [
   { value: 'amplification', label: 'Amplification' },
   { value: 'cable', label: 'Câble' },
   { value: 'accessoire', label: 'Accessoire' },
+  { value: 'pedale', label: "Pédale d'effet" },
   { value: 'in-ears', label: 'In-ears' },
   { value: 'technique', label: 'Technique' },
   { value: 'autre', label: 'Autre' },
@@ -134,9 +135,12 @@ export function EquipmentFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Remplissez les informations du matériel ci-dessous.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid gap-4 py-4">
           <div className="grid gap-2">
             <Label htmlFor="equipment-name">Nom *</Label>
             <Input
@@ -209,7 +213,10 @@ export function EquipmentFormDialog({
                 <SelectItem value={NONE_VALUE}>—</SelectItem>
                 {appUsers.map((u) => (
                   <SelectItem key={u.email} value={u.email}>
-                    {u.name || u.email}
+                    <div className="flex items-center gap-1.5">
+                      {u.color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: u.color }} />}
+                      <span>{u.name || u.email}</span>
+                    </div>
                   </SelectItem>
                 ))}
               </SelectContent>

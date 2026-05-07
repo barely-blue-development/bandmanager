@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Link2, Star, Trash2 } from 'lucide-react'
+import { ArrowLeft, Link2, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Switch } from '@/components/ui/switch'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from '@/hooks/use-toast'
-import { deleteVenue, getVenue, type Venue } from '@/lib/venues'
+import { deleteVenue, getVenue, updateVenue, type Venue } from '@/lib/venues'
 import { listContacts, type Contact } from '@/lib/contacts'
 import {
   addVenueContact,
   listVenueContactsByVenue,
   removeVenueContact,
-  setPrimaryVenueContact,
   type VenueContact,
 } from '@/lib/venue-contacts'
+import { geocodeAddress } from '@/lib/google-maps'
+import { VenueFormDialog, type VenueDraft } from './VenueFormDialog'
 
 export function VenueDetailsPage() {
   const { id } = useParams()
@@ -27,11 +27,12 @@ export function VenueDetailsPage() {
   const [isLoading, setIsLoading] = useState(true)
 
   const [associateSearch, setAssociateSearch] = useState('')
+  const [isAssociateOpen, setIsAssociateOpen] = useState(false)
 
-  const load = async () => {
+  const load = async (silent = false) => {
     if (!id) return
     try {
-      setIsLoading(true)
+      if (!silent) setIsLoading(true)
       const [v, c, l] = await Promise.all([getVenue(id), listContacts(), listVenueContactsByVenue(id)])
       setVenue(v)
       setContacts(c)
@@ -44,7 +45,27 @@ export function VenueDetailsPage() {
   }
 
   useEffect(() => {
-    void load()
+    let cancelled = false
+    const loadEffect = async () => {
+      if (!id) return
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [v, c, l] = await Promise.all([getVenue(id), listContacts(), listVenueContactsByVenue(id)])
+        if (cancelled) return
+        setVenue(v)
+        setContacts(c)
+        setLinks(l)
+      } catch (e) {
+        if (cancelled) return
+        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    void loadEffect()
+    return () => {
+      cancelled = true
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id])
 
@@ -108,15 +129,63 @@ export function VenueDetailsPage() {
     }
   }
 
-  const onTogglePrimary = async (contact: Contact, isPrimary: boolean) => {
+  /* ---- Edit venue ---- */
+  const [isEditOpen, setIsEditOpen] = useState(false)
+  const [isEditSaving, setIsEditSaving] = useState(false)
+
+  const currentContactIds = useMemo(() => links.map((l) => l.contact_id), [links])
+
+  const submitEdit = async (draft: VenueDraft) => {
     if (!venue) return
+    setIsEditSaving(true)
     try {
-      await setPrimaryVenueContact(venue.id, contact.id, isPrimary)
+      // Geocode if address changed
+      const shouldGeocode = Boolean(
+        (draft.address && draft.address.trim()) || (draft.city && draft.city.trim()) || (draft.country && draft.country.trim())
+      )
+      let latLng: { lat: number; lng: number } | null = null
+      if (shouldGeocode) {
+        const parts = [draft.address, draft.postal_code, draft.city, draft.country]
+          .map((p) => (p ?? '').toString().trim())
+          .filter(Boolean)
+        const fullAddress = parts.join(', ')
+        if (fullAddress) {
+          latLng = await geocodeAddress(fullAddress)
+        }
+      }
+
+      const { contactIds, ...venueData } = draft
+      const newContactIds = contactIds ?? []
+
+      await updateVenue(venue.id, {
+        ...venueData,
+        lat: latLng ? latLng.lat : (draft.lat ?? null),
+        lng: latLng ? latLng.lng : (draft.lng ?? null),
+      })
+
+      // Sync contacts: remove old, add new
+      const previousIds = new Set(currentContactIds)
+      const nextIds = new Set(newContactIds)
+
+      const toRemove = currentContactIds.filter((cid) => !nextIds.has(cid))
+      const toAdd = newContactIds.filter((cid) => !previousIds.has(cid))
+
+      await Promise.all([
+        ...toRemove.map((cid) => removeVenueContact(venue.id, cid)),
+        ...toAdd.map((cid) => addVenueContact({ venue_id: venue.id, contact_id: cid, is_primary: false })),
+      ])
+
+      toast({ title: 'Lieu modifié' })
+      setIsEditOpen(false)
       await load()
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+    } finally {
+      setIsEditSaving(false)
     }
   }
+
+
 
   if (isLoading) {
     return (
@@ -142,10 +211,16 @@ export function VenueDetailsPage() {
           Retour
         </Button>
 
-        <Button variant="outline" onClick={() => void onDeleteVenue()}>
-          <Trash2 className="mr-2 h-4 w-4" />
-          Supprimer
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={() => setIsEditOpen(true)} data-testid="venue-edit">
+            <Pencil className="mr-2 h-4 w-4" />
+            Modifier
+          </Button>
+          <Button variant="outline" onClick={() => void onDeleteVenue()}>
+            <Trash2 className="mr-2 h-4 w-4" />
+            Supprimer
+          </Button>
+        </div>
       </div>
 
       <Card>
@@ -156,7 +231,6 @@ export function VenueDetailsPage() {
           <p className="text-muted-foreground">
             {[venue.address, venue.postal_code, venue.city, venue.country].filter(Boolean).join(', ') || '—'}
           </p>
-          <p className="text-muted-foreground">Coordonnées: {venue.lat ?? '—'} / {venue.lng ?? '—'}</p>
         </CardContent>
       </Card>
 
@@ -172,7 +246,7 @@ export function VenueDetailsPage() {
             <p className="text-sm text-muted-foreground">Aucun contact associé.</p>
           ) : (
             <div className="space-y-2">
-              {linkedContacts.map(({ link, contact }) => (
+              {linkedContacts.map(({ contact }) => (
                 <div key={contact.id} className="flex items-center justify-between gap-3 rounded-md border p-3">
                   <div className="min-w-0 flex-1">
                     <Link to={`/contacts/${contact.id}`} className="truncate font-medium hover:underline">
@@ -182,15 +256,6 @@ export function VenueDetailsPage() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <div className="flex items-center gap-2">
-                      <Star className={link.is_primary ? 'h-4 w-4 text-yellow-500' : 'h-4 w-4 text-muted-foreground'} />
-                      <Switch
-                        checked={link.is_primary}
-                        onCheckedChange={(checked) => void onTogglePrimary(contact, checked)}
-                        aria-label="Contact principal"
-                      />
-                    </div>
-
                     <Button variant="outline" size="icon" onClick={() => void onRemove(contact)} aria-label="Retirer">
                       <Trash2 className="h-4 w-4" />
                     </Button>
@@ -200,36 +265,65 @@ export function VenueDetailsPage() {
             </div>
           )}
 
-          <div className="rounded-md border bg-muted/20 p-3">
-            <p className="mb-2 text-sm font-medium">Associer un contact</p>
-            <Input
-              value={associateSearch}
-              onChange={(e) => setAssociateSearch(e.target.value)}
-              placeholder="Rechercher…"
-              data-testid="venue-associate-search"
-            />
-            <div className="mt-2 max-h-56 overflow-auto">
-              {availableContacts.length === 0 ? (
-                <p className="py-3 text-sm text-muted-foreground">Aucun contact disponible.</p>
-              ) : (
-                <div className="space-y-2 py-2">
-                  {availableContacts.map((c) => (
-                    <Button
-                      key={c.id}
-                      variant="outline"
-                      className="w-full justify-start"
-                      onClick={() => void onAssociate(c)}
-                      data-testid="venue-associate-add"
-                    >
-                      {[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'}
-                    </Button>
-                  ))}
+          <div className="pt-2">
+            <Popover open={isAssociateOpen} onOpenChange={setIsAssociateOpen}>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="w-full justify-start text-muted-foreground" data-testid="venue-associate-trigger">
+                  <Plus className="mr-2 h-4 w-4" />
+                  Associer un contact...
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent className="p-0 w-[400px]" align="start">
+                <div className="flex items-center border-b px-3">
+                  <Search className="mr-2 h-4 w-4 shrink-0 opacity-50" />
+                  <input
+                    className="flex h-11 w-full rounded-md bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    placeholder="Rechercher un contact..."
+                    value={associateSearch}
+                    onChange={(e) => setAssociateSearch(e.target.value)}
+                    data-testid="venue-associate-search"
+                    autoFocus
+                  />
                 </div>
-              )}
-            </div>
+                <div className="max-h-[300px] overflow-y-auto overflow-x-hidden p-1">
+                  {availableContacts.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">Aucun contact trouvé.</p>
+                  ) : (
+                    availableContacts.map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className="relative flex w-full cursor-default select-none items-center rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                        onClick={() => {
+                          void onAssociate(c)
+                          setIsAssociateOpen(false)
+                          setAssociateSearch('')
+                        }}
+                        data-testid="venue-associate-add"
+                      >
+                        {[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'}
+                        {c.role || c.email ? (
+                          <span className="ml-2 text-xs text-muted-foreground">({c.role || c.email})</span>
+                        ) : null}
+                      </button>
+                    ))
+                  )}
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
         </CardContent>
       </Card>
+
+      <VenueFormDialog
+        open={isEditOpen}
+        onOpenChange={setIsEditOpen}
+        initial={venue}
+        onSubmit={submitEdit}
+        isSubmitting={isEditSaving}
+        contacts={contacts}
+        initialContactIds={currentContactIds}
+      />
     </div>
   )
 }

@@ -29,7 +29,9 @@ test.describe('Carte (E2E mode)', () => {
 
     await page.goto('/concerts?__e2e')
     await page.getByTestId('concert-add').click()
-    await page.getByTestId('concert-date-start').fill(dateStart)
+    await page.getByTestId('concert-date-start-trigger').click()
+    await page.getByRole('button', { name: '15' }).first().click()
+    await page.keyboard.press('Escape')
     await page.getByTestId('concert-venue').click()
     await page.getByRole('option', { name: 'La Flèche' }).click()
     await page.getByTestId('concert-submit').click()

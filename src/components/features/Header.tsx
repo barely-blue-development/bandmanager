@@ -8,18 +8,18 @@ export function Header() {
 
   const initials = appUser?.name
     ? appUser.name
-        .split(' ')
-        .map((n) => n[0])
-        .join('')
-        .toUpperCase()
+      .split(' ')
+      .map((n: string) => n[0])
+      .join('')
+      .toUpperCase()
     : user?.email?.[0].toUpperCase() || '?'
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <header className="glass-header">
       <div className="flex h-14 items-center justify-between px-4">
         <div className="flex items-center gap-2">
           <Music className="h-6 w-6 text-primary" />
-          <span className="font-semibold">BandManager</span>
+          <span className="font-semibold">Band Manager</span>
         </div>
         <div className="flex items-center gap-3">
           <div className="hidden text-right text-sm sm:block">

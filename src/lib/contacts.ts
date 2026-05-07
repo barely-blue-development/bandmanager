@@ -19,7 +19,7 @@ export async function listContacts(params?: { search?: string }) {
         const hay = `${c.first_name ?? ''} ${c.last_name ?? ''} ${c.email ?? ''}`.toLowerCase()
         return hay.includes(needle)
       })
-      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+      .sort((a, b) => ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1))
 
     return filtered
   }

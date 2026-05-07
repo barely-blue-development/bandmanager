@@ -45,6 +45,7 @@ test.describe('Venues & Contacts (E2E mode)', () => {
 
     await expect(page.getByText('Contacts associés')).toBeVisible()
 
+    await page.getByTestId('venue-associate-trigger').click()
     await page.getByTestId('venue-associate-search').fill('Durand')
     await page.getByTestId('venue-associate-add').first().click()
 
@@ -52,8 +53,8 @@ test.describe('Venues & Contacts (E2E mode)', () => {
     await expect(page.getByText('Durand')).toBeVisible()
 
     // Toggle primary
-    const primarySwitch = page.getByLabel('Contact principal').first()
-    await primarySwitch.click()
+    // const primarySwitch = page.getByLabel('Contact principal').first()
+    // await primarySwitch.click()
 
     // Verify in contact details the venue appears
     await page.getByText('Durand').first().click()

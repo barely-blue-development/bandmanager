@@ -1,26 +1,143 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '../../../contexts/AuthContext'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Switch } from '../../../components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
-import { Loader2, Shield, ShieldCheck, User } from 'lucide-react'
-import type { AppUser } from '../../../types/supabase'
+import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
+import { toast } from '@/hooks/use-toast'
+import type { AppUser } from '@/lib/app-users'
 
-type UserRole = 'admin' | 'member' | 'viewer'
+type UserRole = 'admin' | 'member'
+
+// Palette de couleurs prédéfinies harmonieuses
+const COLOR_PRESETS = [
+  '#6366f1', // Indigo
+  '#8b5cf6', // Violet
+  '#ec4899', // Pink
+  '#f43f5e', // Rose
+  '#ef4444', // Red
+  '#f97316', // Orange
+  '#eab308', // Yellow
+  '#22c55e', // Green
+  '#14b8a6', // Teal
+  '#06b6d4', // Cyan
+  '#3b82f6', // Blue
+  '#64748b', // Slate
+]
+
+function ColorPicker({
+  color,
+  onChange,
+  disabled,
+}: {
+  color: string | null
+  onChange: (color: string) => void
+  disabled: boolean
+}) {
+  const [isOpen, setIsOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  const currentColor = color || '#6366f1'
+
+  useEffect(() => {
+    if (!isOpen) return
+    const handleClickOutside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [isOpen])
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => !disabled && setIsOpen((v) => !v)}
+        className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-background shadow-sm ring-1 ring-border transition-all hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
+        style={{ backgroundColor: currentColor }}
+        title={disabled ? 'Seul un administrateur peut modifier la couleur' : 'Choisir une couleur'}
+        aria-label="Sélecteur de couleur"
+      >
+        {!color && !disabled && (
+          <Palette className="h-3.5 w-3.5 text-white/80" />
+        )}
+      </button>
+
+      {isOpen && (
+        <div className="absolute right-0 z-50 mt-2 w-48 rounded-xl border bg-popover p-3 shadow-lg">
+          <p className="mb-2 text-xs font-medium text-muted-foreground">Couleur du membre</p>
+          <div className="grid grid-cols-6 gap-1.5">
+            {COLOR_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                onClick={() => {
+                  onChange(preset)
+                  setIsOpen(false)
+                }}
+                className="h-6 w-6 rounded-full border-2 transition-all hover:scale-125 focus:outline-none"
+                style={{
+                  backgroundColor: preset,
+                  borderColor: preset === currentColor ? 'white' : 'transparent',
+                  boxShadow: preset === currentColor ? `0 0 0 2px ${preset}` : 'none',
+                }}
+                title={preset}
+                aria-label={`Couleur ${preset}`}
+              />
+            ))}
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <label className="text-xs text-muted-foreground">Personnalisée</label>
+            <input
+              type="color"
+              value={currentColor}
+              onChange={(e) => onChange(e.target.value)}
+              className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
+              title="Couleur personnalisée"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
 
 export function UsersPage() {
-  const { appUser: currentUser } = useAuth()
+  const { appUser: currentUser, isAdmin } = useAuth()
   const [users, setUsers] = useState<AppUser[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [updatingUser, setUpdatingUser] = useState<string | null>(null)
 
   useEffect(() => {
-    fetchUsers()
+    let cancelled = false
+    const fetchUsers = async () => {
+      if (!cancelled) setIsLoading(true)
+      const { data, error } = await supabase
+        .from('app_users')
+        .select('*')
+        .order('created_at', { ascending: true })
+
+      if (cancelled) return
+
+      if (error) {
+        console.error('Error fetching users:', error)
+      } else {
+        setUsers((data as AppUser[]) || [])
+      }
+      if (!cancelled) setIsLoading(false)
+    }
+
+    void fetchUsers()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-  const fetchUsers = async () => {
+  const fetchUsersWithoutCancel = async () => {
     setIsLoading(true)
     const { data, error } = await supabase
       .from('app_users')
@@ -45,7 +162,7 @@ export function UsersPage() {
     if (error) {
       console.error('Error updating user:', error)
     } else {
-      await fetchUsers()
+      await fetchUsersWithoutCancel()
     }
     setUpdatingUser(null)
   }
@@ -65,6 +182,32 @@ export function UsersPage() {
     setUpdatingUser(null)
   }
 
+  const updateUserColor = async (email: string, color: string) => {
+    // Optimistic update
+    setUsers((prev) => prev.map(u => u.email === email ? { ...u, color } : u))
+
+    const { error } = await supabase
+      .from('app_users')
+      .update({ color, updated_at: new Date().toISOString() })
+      .eq('email', email)
+
+    if (error) {
+      console.error('Error updating user color:', error)
+      toast({
+        title: 'Erreur',
+        description: 'Impossible de mettre à jour la couleur.',
+        variant: 'destructive',
+      })
+      // Rollback
+      await fetchUsersWithoutCancel()
+    } else {
+      toast({
+        title: 'Couleur mise à jour',
+        description: 'La couleur du membre a été enregistrée.',
+      })
+    }
+  }
+
   const getRoleIcon = (role: UserRole) => {
     switch (role) {
       case 'admin':
@@ -74,6 +217,13 @@ export function UsersPage() {
       default:
         return <User className="h-4 w-4 text-muted-foreground" />
     }
+  }
+
+  const getInitials = (user: AppUser) => {
+    if (user.name) {
+      return user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
+    }
+    return user.email[0].toUpperCase()
   }
 
   if (isLoading) {
@@ -87,36 +237,52 @@ export function UsersPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold">Gestion des utilisateurs</h1>
-        <p className="text-muted-foreground">Gérez les accès et les rôles des membres du groupe.</p>
+        <h2 className="text-xl font-semibold">Utilisateurs</h2>
+        <p className="text-sm text-muted-foreground">Gérez les accès, les rôles et les couleurs des membres du groupe.</p>
       </div>
 
       <div className="space-y-4">
         {users.map((user) => (
           <Card key={user.email} data-testid={`user-card-${user.email}`}>
             <CardContent className="flex items-center gap-4 p-4">
-              <Avatar className="h-12 w-12">
-                <AvatarFallback>
-                  {user.name
-                    ? user.name.split(' ').map(n => n[0]).join('').toUpperCase()
-                    : user.email[0].toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
+              <div className="relative shrink-0">
+                <Avatar
+                  className="h-12 w-12 border-2"
+                  style={{ borderColor: user.color || 'transparent' }}
+                >
+                  <AvatarFallback
+                    style={{
+                      backgroundColor: user.color ? `${user.color}22` : undefined,
+                      color: user.color || undefined,
+                    }}
+                    className="font-semibold"
+                  >
+                    {getInitials(user)}
+                  </AvatarFallback>
+                </Avatar>
+              </div>
 
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-2">
                   <p className="font-medium truncate">{user.name || user.email}</p>
-                  {getRoleIcon(user.role)}
+                  {getRoleIcon((user.role ?? 'member') as UserRole)}
                 </div>
                 <p className="text-sm text-muted-foreground truncate">{user.email}</p>
               </div>
 
-              <div className="flex items-center gap-4">
+              <div className="flex items-center gap-3">
+                {/* Sélecteur de couleur — visible par tous, modifiable uniquement par les admins */}
+                <ColorPicker
+                  color={user.color}
+                  onChange={(color) => void updateUserColor(user.email, color)}
+                  disabled={!isAdmin}
+                />
+
                 <div className="hidden sm:block">
                   <Select
-                    value={user.role}
+                    value={user.role ?? undefined}
                     onValueChange={(value: UserRole) => updateUserRole(user.email, value)}
-                    disabled={user.email === currentUser?.email || updatingUser === user.email}
+                    disabled={user.email === currentUser?.email || updatingUser === user.email || !isAdmin}
                   >
                     <SelectTrigger className="w-[120px]" data-testid={`role-select-${user.email}`}>
                       <SelectValue />
@@ -124,7 +290,6 @@ export function UsersPage() {
                     <SelectContent>
                       <SelectItem value="admin">Admin</SelectItem>
                       <SelectItem value="member">Membre</SelectItem>
-                      <SelectItem value="viewer">Lecteur</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -134,9 +299,9 @@ export function UsersPage() {
                     {user.is_active ? 'Actif' : 'Inactif'}
                   </span>
                   <Switch
-                    checked={user.is_active}
+                    checked={user.is_active ?? false}
                     onCheckedChange={(checked) => updateUserActive(user.email, checked)}
-                    disabled={user.email === currentUser?.email || updatingUser === user.email}
+                    disabled={user.email === currentUser?.email || updatingUser === user.email || !isAdmin}
                     data-testid={`active-switch-${user.email}`}
                   />
                 </div>

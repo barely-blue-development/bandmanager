@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -27,9 +27,11 @@ export function LineupItemFormDialog({
   onSubmit: (draft: LineupDraft) => Promise<void>
   isSubmitting?: boolean
 }) {
+  const bandName = useMemo(() => localStorage.getItem('band_name') || '', [])
+
   const [values, setValues] = useState<ConcertLineupFormValues>(() => ({
-    artist_name: initial?.artist_name ?? '',
-    is_our_band: Boolean(initial?.is_our_band ?? false),
+    artist_name: initial?.id ? (initial.artist_name ?? '') : (initial?.artist_name || bandName),
+    is_our_band: initial?.id ? Boolean(initial.is_our_band) : true,
     slot_start: initial?.slot_start ?? null,
     slot_end: initial?.slot_end ?? null,
   }))
@@ -38,13 +40,13 @@ export function LineupItemFormDialog({
   useEffect(() => {
     if (!open) return
     setValues({
-      artist_name: initial?.artist_name ?? '',
-      is_our_band: Boolean(initial?.is_our_band ?? false),
+      artist_name: initial?.id ? (initial.artist_name ?? '') : (initial?.artist_name || bandName),
+      is_our_band: initial?.id ? Boolean(initial.is_our_band) : true,
       slot_start: initial?.slot_start ?? null,
       slot_end: initial?.slot_end ?? null,
     })
     setErrors({})
-  }, [open, initial])
+  }, [open, initial, bandName])
 
   const title = useMemo(() => (initial?.id ? 'Modifier le passage' : 'Ajouter un passage'), [initial?.id])
 
@@ -78,9 +80,12 @@ export function LineupItemFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Configurez les horaires de passage pour cet artiste.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid gap-4 py-4">
           <div className="grid gap-2">
             <Label htmlFor="lineup-artist">Artiste</Label>
             <Input

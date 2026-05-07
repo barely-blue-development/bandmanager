@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import type { AppUser } from '../types/supabase'
+import type { AppUser } from '@/lib/app-users'
 import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
 
 function isAbortError(error: unknown): boolean {
@@ -26,6 +26,8 @@ interface AuthState {
 
 interface AuthContextType extends AuthState {
   signInWithGoogle: () => Promise<void>
+  signInWithEmail: (email: string, password: string) => Promise<void>
+  signUpWithEmail: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
   refreshAppUser: () => Promise<void>
 }
@@ -214,6 +216,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error
   }
 
+  const signInWithEmail = async (email: string, password: string) => {
+    if (typeof window !== 'undefined' && isE2EMode()) return
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    })
+    if (error) throw error
+  }
+
+  const signUpWithEmail = async (email: string, password: string) => {
+    if (typeof window !== 'undefined' && isE2EMode()) return
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+    })
+    if (error) throw error
+  }
+
   const signOut = async () => {
     if (typeof window !== 'undefined' && isE2EMode()) {
       // Clear the e2e mode flag by wiping sessionStorage.
@@ -243,6 +263,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isActive,
         isAdmin,
         signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
         signOut,
         refreshAppUser,
       }}
