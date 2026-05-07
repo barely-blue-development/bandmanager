@@ -1,5 +1,8 @@
+import { format, parseISO, isSameDay, isSameMonth, isSameYear } from 'date-fns'
+import { fr } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
 import { e2eStorageGet, e2eStorageSet, e2eUuid, getE2EAppUser, isE2EMode } from '@/lib/e2e'
+import { setConcertContacts } from '@/lib/concert-contacts'
 import type { Database } from '@/types/supabase'
 
 export type Concert = Database['public']['Tables']['concerts']['Row']
@@ -10,12 +13,16 @@ export type ConcertStatus = Database['public']['Enums']['concert_status']
 export type ConcertExpense = Database['public']['Tables']['concert_expenses']['Row']
 export type ConcertExpenseInsert = Database['public']['Tables']['concert_expenses']['Insert']
 export type ConcertExpenseUpdate = Database['public']['Tables']['concert_expenses']['Update']
-export type ConcertExpenseCategory = Database['public']['Enums']['concert_expense_category']
+export type ConcertExpenseCategory = Database['public']['Enums']['expense_category']
 
+export type ConcertIncome = Database['public']['Tables']['concert_incomes']['Row']
+export type ConcertIncomeInsert = Database['public']['Tables']['concert_incomes']['Insert']
+export type ConcertIncomeUpdate = Database['public']['Tables']['concert_incomes']['Update']
+export type ConcertIncomeCategory = Database['public']['Enums']['concert_income_category']
 export type ConcertParking = Database['public']['Tables']['concert_parking']['Row']
 export type ConcertParkingInsert = Database['public']['Tables']['concert_parking']['Insert']
 export type ConcertParkingUpdate = Database['public']['Tables']['concert_parking']['Update']
-export type ConcertParkingStatus = Database['public']['Enums']['concert_parking_status']
+export type ConcertParkingStatus = Database['public']['Enums']['parking_status']
 
 export type ConcertCaptation = Database['public']['Tables']['concert_captation']['Row']
 export type ConcertCaptationInsert = Database['public']['Tables']['concert_captation']['Insert']
@@ -28,6 +35,7 @@ export type ConcertLineupUpdate = Database['public']['Tables']['concert_lineup']
 
 const E2E_CONCERTS_KEY = 'bm_e2e_concerts'
 const E2E_EXPENSES_KEY = 'bm_e2e_concert_expenses'
+const E2E_INCOMES_KEY = 'bm_e2e_concert_incomes'
 const E2E_PARKING_KEY = 'bm_e2e_concert_parking'
 const E2E_CAPTATION_KEY = 'bm_e2e_concert_captation'
 const E2E_LINEUP_KEY = 'bm_e2e_concert_lineup'
@@ -61,12 +69,46 @@ export function formatMoney(amount: number | null | undefined) {
   return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' }).format(n)
 }
 
+export function formatDateTime(isoStart: string, isoEnd?: string | null) {
+  try {
+    const startObj = parseISO(isoStart)
+    const endObj = isoEnd ? parseISO(isoEnd) : null
+
+    if (endObj && !isSameDay(startObj, endObj)) {
+      const sameYear = isSameYear(startObj, endObj)
+      const sameMonth = sameYear && isSameMonth(startObj, endObj)
+
+      if (sameMonth) {
+        return `Du ${format(startObj, 'd', { locale: fr })} au ${format(endObj, 'd MMM yyyy', { locale: fr })}`
+      }
+      if (sameYear) {
+        return `Du ${format(startObj, 'd MMM', { locale: fr })} au ${format(endObj, 'd MMM yyyy', { locale: fr })}`
+      }
+      return `Du ${format(startObj, 'd MMM yyyy', { locale: fr })} au ${format(endObj, 'd MMM yyyy', { locale: fr })}`
+    }
+
+    const timeStartStr = format(startObj, 'HH:mm', { locale: fr })
+    const dateStartStr = format(startObj, 'EEE d MMM yyyy', { locale: fr })
+
+    if (timeStartStr !== '00:00') {
+      return `${dateStartStr} · ${timeStartStr}`
+    }
+    return dateStartStr
+  } catch {
+    return isoStart
+  }
+}
+
 export function getConcertTotalExpenses(expenses: Array<{ amount?: number | null }>) {
   return expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0)
 }
 
-export function getConcertBalance(cachet: number | null | undefined, expensesTotal: number) {
-  return Number(cachet ?? 0) - expensesTotal
+export function getConcertTotalIncomes(incomes: Array<{ amount?: number | null }>) {
+  return incomes.reduce((sum, i) => sum + Number(i.amount ?? 0), 0)
+}
+
+export function getConcertBalance(expensesTotal: number, incomesTotal: number) {
+  return incomesTotal - expensesTotal
 }
 
 export type ConcertTimelineItem = {
@@ -161,7 +203,11 @@ export async function getConcert(id: string) {
   return data as Concert
 }
 
-export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'>) {
+export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'> & { contact_ids?: string[] }) {
+  const contactIds = input.contact_ids || []
+  const dbInput = { ...input }
+  delete dbInput.contact_ids
+
   if (isE2EMode()) {
     const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
     const now = nowIso()
@@ -177,19 +223,22 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
       concert_start_time: asTimeValue(input.concert_start_time),
       status: (input.status ?? 'contacted') as ConcertStatus,
       venue_id: input.venue_id ?? null,
-      contact_id: input.contact_id ?? null,
+      contact_id: contactIds.length > 0 ? contactIds[0] : null,
       cachet: (input.cachet as number | null | undefined) ?? null,
       notes: input.notes ?? null,
       gmail_thread_id: input.gmail_thread_id ?? null,
     } as Concert
 
     e2eStorageSet(E2E_CONCERTS_KEY, [concert, ...rows])
+    await setConcertContacts(concert.id, contactIds)
+
+    const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Notre groupe' : 'Notre groupe'
 
     // Auto-create lineup entry for our band
     await addLineupItem({
       concert_id: concert.id,
       order_index: 0,
-      artist_name: 'Notre groupe',
+      artist_name: bandName,
       is_our_band: true,
       slot_start: null,
       slot_end: null,
@@ -199,14 +248,18 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
     return concert
   }
 
-  const { data, error } = await supabase.from('concerts').insert(input).select('*').single()
+  const { data, error } = await supabase.from('concerts').insert({ ...dbInput, contact_id: contactIds.length > 0 ? contactIds[0] : null }).select('*').single()
   if (error) throw error
+
+  await setConcertContacts((data as Concert).id, contactIds)
+
+  const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Notre groupe' : 'Notre groupe'
 
   // Auto-create lineup entry for our band
   await addLineupItem({
     concert_id: (data as Concert).id,
     order_index: 0,
-    artist_name: 'Notre groupe',
+    artist_name: bandName,
     is_our_band: true,
     slot_start: null,
     slot_end: null,
@@ -216,19 +269,32 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
   return data as Concert
 }
 
-export async function updateConcert(id: string, patch: ConcertUpdate) {
+export async function updateConcert(id: string, patch: ConcertUpdate & { contact_ids?: string[] }) {
+  const contactIds = patch.contact_ids
+  const dbPatch = { ...patch }
+  delete dbPatch.contact_ids
+  if (contactIds) {
+    dbPatch.contact_id = contactIds.length > 0 ? contactIds[0] : null
+  }
+
   if (isE2EMode()) {
     const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
     const now = nowIso()
-    const next = rows.map((c) => (c.id === id ? ({ ...c, ...patch, updated_at: now } as Concert) : c))
+    const next = rows.map((c) => (c.id === id ? ({ ...c, ...dbPatch, updated_at: now } as Concert) : c))
     e2eStorageSet(E2E_CONCERTS_KEY, next)
+    if (contactIds) {
+      await setConcertContacts(id, contactIds)
+    }
     const updated = next.find((c) => c.id === id)
     if (!updated) throw new Error('Concert not found')
     return updated
   }
 
-  const { data, error } = await supabase.from('concerts').update(patch).eq('id', id).select('*').single()
+  const { data, error } = await supabase.from('concerts').update(dbPatch).eq('id', id).select('*').single()
   if (error) throw error
+  if (contactIds) {
+    await setConcertContacts(id, contactIds)
+  }
   return data as Concert
 }
 
@@ -245,6 +311,12 @@ export async function deleteConcert(id: string) {
     e2eStorageSet(
       E2E_EXPENSES_KEY,
       expenses.filter((e) => e.concert_id !== id)
+    )
+
+    const incomes = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    e2eStorageSet(
+      E2E_INCOMES_KEY,
+      incomes.filter((i) => i.concert_id !== id)
     )
 
     const parking = e2eStorageGet<ConcertParking[]>(E2E_PARKING_KEY, [])
@@ -351,6 +423,86 @@ export async function deleteExpense(id: string) {
   }
 
   const { error } = await supabase.from('concert_expenses').delete().eq('id', id)
+  if (error) throw error
+}
+
+export async function listIncomes(concertId: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    return rows.filter((i) => i.concert_id === concertId)
+  }
+
+  const { data, error } = await supabase
+    .from('concert_incomes')
+    .select('*')
+    .eq('concert_id', concertId)
+    .order('created_at', { ascending: true })
+
+  if (error) throw error
+  return (data ?? []) as ConcertIncome[]
+}
+
+export async function listAllIncomes() {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    return rows
+  }
+
+  const { data, error } = await supabase.from('concert_incomes').select('*').order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []) as ConcertIncome[]
+}
+
+export async function createIncome(input: Omit<ConcertIncomeInsert, 'id' | 'created_at' | 'updated_at'>) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    const now = nowIso()
+    const income: ConcertIncome = {
+      id: e2eUuid(),
+      created_at: now,
+      updated_at: now,
+      created_by: null,
+      description: null,
+      collected_by: null,
+      ...input,
+      amount: Number(input.amount ?? 0),
+    } as ConcertIncome
+    e2eStorageSet(E2E_INCOMES_KEY, [...rows, income])
+    return income
+  }
+
+  const { data, error } = await supabase.from('concert_incomes').insert(input).select('*').single()
+  if (error) throw error
+  return data as ConcertIncome
+}
+
+export async function updateIncome(id: string, patch: ConcertIncomeUpdate) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    const now = nowIso()
+    const next = rows.map((i) => (i.id === id ? ({ ...i, ...patch, updated_at: now } as ConcertIncome) : i))
+    e2eStorageSet(E2E_INCOMES_KEY, next)
+    const updated = next.find((i) => i.id === id)
+    if (!updated) throw new Error('Income not found')
+    return updated
+  }
+
+  const { data, error } = await supabase.from('concert_incomes').update(patch).eq('id', id).select('*').single()
+  if (error) throw error
+  return data as ConcertIncome
+}
+
+export async function deleteIncome(id: string) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<ConcertIncome[]>(E2E_INCOMES_KEY, [])
+    e2eStorageSet(
+      E2E_INCOMES_KEY,
+      rows.filter((i) => i.id !== id)
+    )
+    return
+  }
+
+  const { error } = await supabase.from('concert_incomes').delete().eq('id', id)
   if (error) throw error
 }
 
@@ -666,7 +818,6 @@ export async function addLineupItem(input: Omit<ConcertLineupInsert, 'id' | 'cre
       slot_start: null,
       slot_end: null,
       notes: null,
-      order_index: 0,
       is_our_band: false,
       ...input,
     } as ConcertLineup

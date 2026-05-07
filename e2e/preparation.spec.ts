@@ -31,7 +31,9 @@ test.describe('Concert preparation (E2E mode)', () => {
     // Create concert
     await page.goto('/concerts?__e2e')
     await page.getByTestId('concert-add').click()
-    await page.getByTestId('concert-date-start').fill('2030-01-10T20:00')
+    await page.getByTestId('concert-date-start-trigger').click()
+    await page.getByRole('button', { name: '15' }).first().click()
+    await page.keyboard.press('Escape')
     await page.getByTestId('concert-venue').click()
     await page.getByRole('option', { name: 'Le Préparatoire' }).click()
     await page.getByTestId('concert-submit').click()

@@ -1,0 +1,43 @@
+import { Info, Heart } from 'lucide-react'
+import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
+
+export function SettingsAboutPage() {
+    return (
+        <div className="space-y-6">
+            <div>
+                <h2 className="text-xl font-semibold">À propos</h2>
+                <p className="text-sm text-muted-foreground">
+                    Informations sur l'application.
+                </p>
+            </div>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2 text-base">
+                        <Info className="h-5 w-5 text-primary" />
+                        Band Manager
+                    </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    <div className="grid gap-3 text-sm">
+                        <div className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3">
+                            <span className="text-muted-foreground">Version</span>
+                            <span className="font-mono font-medium">0.1.0-beta</span>
+                        </div>
+                        <div className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3">
+                            <span className="text-muted-foreground">Environnement</span>
+                            <span className="font-mono font-medium">
+                                {import.meta.env.MODE}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
+                        <Heart className="mx-auto mb-2 h-5 w-5 text-red-400" />
+                        Fait avec passion pour les musiciens et les groupes.
+                    </div>
+                </CardContent>
+            </Card>
+        </div>
+    )
+}

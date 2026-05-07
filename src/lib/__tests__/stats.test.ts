@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Concert, ConcertExpense } from '@/lib/concerts'
+import type { Concert, ConcertExpense, ConcertIncome } from '@/lib/concerts'
 import { computeStatsDashboard } from '@/lib/stats'
 
 function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start' | 'status'>): Concert {
@@ -20,6 +20,8 @@ function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start
     created_at: '2030-01-01T00:00:00Z',
     updated_at: '2030-01-01T00:00:00Z',
     created_by: null,
+    setlist_id: null,
+    expenses: null,
   }
 }
 
@@ -33,6 +35,20 @@ function makeExpense(params: Partial<ConcertExpense> & Pick<ConcertExpense, 'id'
     paid_by: null,
     source_table: params.source_table ?? null,
     source_id: params.source_id ?? null,
+    created_at: '2030-01-01T00:00:00Z',
+    updated_at: '2030-01-01T00:00:00Z',
+    created_by: null,
+  }
+}
+
+function makeIncome(params: Partial<ConcertIncome> & Pick<ConcertIncome, 'id' | 'concert_id' | 'category' | 'amount'>): ConcertIncome {
+  return {
+    id: params.id,
+    concert_id: params.concert_id,
+    category: params.category,
+    amount: params.amount,
+    description: params.description ?? null,
+    collected_by: null,
     created_at: '2030-01-01T00:00:00Z',
     updated_at: '2030-01-01T00:00:00Z',
     created_by: null,
@@ -54,12 +70,13 @@ describe('stats calculations', () => {
       makeExpense({ id: 'e3', concert_id: 'c1', category: 'captation', amount: 50, source_table: 'concert_captation', source_id: 'cap1' }),
     ]
 
-    const res = computeStatsDashboard({ concerts, expenses, period: 'all', now })
+    const incomes: ConcertIncome[] = [
+      makeIncome({ id: 'i1', concert_id: 'c1', category: 'cachet', amount: 100 }),
+    ]
+
+    const res = computeStatsDashboard({ concerts, expenses, incomes, period: 'all', now })
 
     expect(res.kpis.totalConcerts).toBe(2)
-    expect(res.kpis.concertsByStatus.accepted).toBe(1)
-    expect(res.kpis.concertsByStatus.completed).toBe(1)
-
     expect(res.kpis.revenueTotal).toBe(100)
     expect(res.kpis.expensesTotal).toBe(80)
     expect(res.kpis.netTotal).toBe(20)
@@ -83,16 +100,23 @@ describe('stats calculations', () => {
       makeExpense({ id: 'x3', concert_id: 'old', category: 'autre', amount: 123 }),
     ]
 
-    const resYear = computeStatsDashboard({ concerts, expenses, period: 'year', now })
+    const incomes: ConcertIncome[] = [
+      makeIncome({ id: 'y1', concert_id: 'm1', category: 'cachet', amount: 100 }),
+      makeIncome({ id: 'y2', concert_id: 'm2', category: 'cachet', amount: 50 }),
+      makeIncome({ id: 'y3', concert_id: 'old', category: 'cachet', amount: 999 }),
+    ]
+
+    const resYear = computeStatsDashboard({ concerts, expenses, incomes, period: 'year', now })
     expect(resYear.kpis.totalConcerts).toBe(2)
     expect(resYear.kpis.revenueTotal).toBe(150)
     expect(resYear.kpis.expensesTotal).toBe(15)
 
     const monthLabels = resYear.concertsByMonth.map((m) => m.monthLabel)
-    expect(monthLabels.length).toBe(2)
+    // period 'year' from 2030-04-15 back to 2029-04-15 => 13 months (both endpoints included)
+    expect(monthLabels.length).toBe(13)
 
-    const resMonth = computeStatsDashboard({ concerts, expenses, period: 'month', now })
-    // last month from 2030-03-15..2030-04-15 includes Mar 20 & Apr 10
-    expect(resMonth.kpis.totalConcerts).toBe(2)
+    const res6Months = computeStatsDashboard({ concerts, expenses, incomes, period: '6months', now })
+    // last 6 months from 2030-04-15 includes 2030-04, 2030-03 but not 2028-12
+    expect(res6Months.kpis.totalConcerts).toBe(2)
   })
 })

@@ -22,7 +22,7 @@ export async function listVenues(params?: { search?: string; type?: VenueType | 
         const hay = `${v.name} ${v.city ?? ''} ${v.country ?? ''}`.toLowerCase()
         return hay.includes(needle)
       })
-      .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+      .sort((a, b) => ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1))
 
     return filtered
   }

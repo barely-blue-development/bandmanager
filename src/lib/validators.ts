@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const venueSchema = z.object({
   name: z.string().min(1, 'Nom requis'),
-  type: z.enum(['salle', 'festival', 'bar', 'autre'], { required_error: 'Type requis' }),
+  type: z.enum(['salle', 'festival', 'bar', 'restaurant', 'autre'], { required_error: 'Type requis' }),
   address: z.string().optional().nullable(),
   city: z.string().optional().nullable(),
   country: z.string().optional().nullable(),
@@ -33,8 +33,7 @@ export const concertSchema = z.object({
   concert_start_time: z.string().optional().nullable(),
   status: z.enum(['contacted', 'negotiating', 'accepted', 'refused', 'completed', 'cancelled']),
   venue_id: z.string().min(1, 'Lieu requis'),
-  contact_id: z.string().optional().nullable(),
-  cachet: z.coerce.number().nonnegative().optional().nullable(),
+  contact_ids: z.array(z.string()).optional().default([]),
   notes: z.string().optional().nullable(),
 })
 
@@ -43,6 +42,13 @@ export const concertExpenseSchema = z.object({
   description: z.string().optional().nullable(),
   amount: z.coerce.number().nonnegative('Montant invalide'),
   paid_by: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+})
+
+export const concertIncomeSchema = z.object({
+  category: z.enum(['merch', 'billets', 'bar', 'subvention', 'cachet', 'autre']),
+  description: z.string().optional().nullable(),
+  amount: z.coerce.number().nonnegative('Montant invalide'),
+  collected_by: z.string().optional().nullable().or(z.literal('')),
 })
 
 export const concertParkingSchema = z.object({
@@ -81,7 +87,7 @@ export const concertLineupSchema = z.object({
 export const equipmentSchema = z
   .object({
     name: z.string().min(1, 'Nom requis'),
-    category: z.enum(['instrument', 'amplification', 'cable', 'accessoire', 'in-ears', 'technique', 'autre']),
+    category: z.enum(['instrument', 'amplification', 'cable', 'accessoire', 'pedale', 'in-ears', 'technique', 'autre']),
     owner_type: z.enum(['personal', 'shared']),
     owner_id: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
     stored_at_user_id: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
@@ -106,6 +112,7 @@ export type ContactFormValues = z.infer<typeof contactSchema>
 
 export type ConcertFormValues = z.infer<typeof concertSchema>
 export type ConcertExpenseFormValues = z.infer<typeof concertExpenseSchema>
+export type ConcertIncomeFormValues = z.infer<typeof concertIncomeSchema>
 export type ConcertParkingFormValues = z.infer<typeof concertParkingSchema>
 export type ConcertCaptationFormValues = z.infer<typeof concertCaptationSchema>
 export type ConcertLineupFormValues = z.infer<typeof concertLineupSchema>

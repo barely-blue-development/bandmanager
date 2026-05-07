@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
+
 import { Textarea } from '@/components/ui/textarea'
 import type { Contact } from '@/lib/contacts'
 import type { ConcertCaptation, CaptationType } from '@/lib/concerts'
@@ -102,9 +102,12 @@ export function CaptationFormDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>
+            Remplissez les informations de la captation ci-dessous.
+          </DialogDescription>
         </DialogHeader>
 
-        <div className="grid gap-4">
+        <div className="grid gap-4 py-4">
           <div className="grid gap-2">
             <Label>Type</Label>
             <Select value={values.type} onValueChange={(v) => setValues((x) => ({ ...x, type: v as CaptationType }))}>
@@ -120,7 +123,7 @@ export function CaptationFormDialog({
           </div>
 
           <div className="grid gap-2">
-            <Label>Contact existant (optionnel)</Label>
+            <Label>Contact</Label>
             <Select
               value={values.contact_id ?? 'none'}
               onValueChange={(v) => {
@@ -145,54 +148,17 @@ export function CaptationFormDialog({
             </Select>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="captation-name">Nom (manuel)</Label>
-              <Input
-                id="captation-name"
-                value={values.contact_name ?? ''}
-                onChange={(e) => setValues((x) => ({ ...x, contact_name: e.target.value }))}
-                data-testid="captation-name"
-              />
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="captation-email">Email (manuel)</Label>
-              <Input
-                id="captation-email"
-                value={values.contact_email ?? ''}
-                onChange={(e) => setValues((x) => ({ ...x, contact_email: e.target.value }))}
-                data-testid="captation-email"
-              />
-              {errors.contact_email ? <p className="text-sm text-destructive">{errors.contact_email}</p> : null}
-            </div>
-          </div>
-
           <div className="grid gap-2">
-            <Label htmlFor="captation-phone">Téléphone (manuel)</Label>
-            <Input
-              id="captation-phone"
-              value={values.contact_phone ?? ''}
-              onChange={(e) => setValues((x) => ({ ...x, contact_phone: e.target.value }))}
-              data-testid="captation-phone"
-            />
-          </div>
-
-          <div className="flex items-center justify-between rounded-md border p-3">
-            <div>
-              <p className="font-medium">Rémunéré</p>
-              <p className="text-sm text-muted-foreground">Si activé, la dépense “captation” est synchronisée.</p>
-            </div>
-            <Switch checked={Boolean(values.is_paid)} onCheckedChange={(checked) => setValues((x) => ({ ...x, is_paid: checked }))} data-testid="captation-paid" />
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="captation-amount">Montant (€)</Label>
+            <Label htmlFor="captation-amount">Rémunération (€)</Label>
             <Input
               id="captation-amount"
               type="number"
               inputMode="decimal"
               value={values.amount ?? ''}
-              onChange={(e) => setValues((x) => ({ ...x, amount: e.target.value === '' ? null : Number(e.target.value) }))}
+              onChange={(e) => {
+                const val = e.target.value === '' ? null : Number(e.target.value)
+                setValues((x) => ({ ...x, amount: val, is_paid: Boolean(val && val > 0) }))
+              }}
               data-testid="captation-amount"
             />
             {errors.amount ? <p className="text-sm text-destructive">{errors.amount}</p> : null}

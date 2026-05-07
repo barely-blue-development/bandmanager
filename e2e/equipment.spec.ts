@@ -53,8 +53,10 @@ test.describe('Equipment (E2E mode)', () => {
 
     // Edit shared item
     await page.getByTestId('equipment-view-group').click()
-    const sharedCard = page.getByTestId('equipment-card').filter({ hasText: 'DI Radial' }).first()
-    await sharedCard.getByTestId('equipment-edit').click()
+    await page.getByRole('link', { name: 'DI Radial', exact: true }).click()
+    await expect(page).toHaveURL(/\/equipment\/[a-zA-Z0-9-]+/)
+    await expect(page.getByRole('heading', { name: 'DI Radial', exact: true })).toBeVisible()
+    await page.getByTestId('equipment-detail-edit').click()
     await page.getByTestId('equipment-name').fill('DI Radial JDI')
     await page.getByTestId('equipment-submit').click()
 
@@ -63,10 +65,12 @@ test.describe('Equipment (E2E mode)', () => {
 
     // Delete personal item
     await page.getByTestId('equipment-view-mine').click()
-    const personalCard = page.getByTestId('equipment-card').filter({ hasText: 'Guitare' }).first()
+    await page.getByRole('link', { name: 'Guitare', exact: true }).click()
+    await expect(page).toHaveURL(/\/equipment\/[a-zA-Z0-9-]+/)
+    await expect(page.getByRole('heading', { name: 'Guitare', exact: true })).toBeVisible()
 
     page.once('dialog', (dialog) => dialog.accept())
-    await personalCard.getByTestId('equipment-delete').click()
+    await page.getByTestId('equipment-detail-delete').click()
 
     await expect(page.getByText('Matériel supprimé', { exact: true })).toBeVisible()
     await expect(page.getByText('Guitare', { exact: true })).toHaveCount(0)

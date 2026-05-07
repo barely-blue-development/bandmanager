@@ -93,39 +93,46 @@ export default function ConcertPreparationPage() {
     return equipment.filter((item) => !existing.has(item.id))
   }, [associations, equipment])
 
-  const load = async () => {
-    if (!id) return
-    try {
-      setIsLoading(true)
-      const [c, items, rows, prep, appUsers] = await Promise.all([
-        getConcert(id),
-        listAllEquipment(),
-        listConcertEquipment(id),
-        getConcertPreparation(id),
-        listAppUsers(),
-      ])
-      setConcert(c)
-      setEquipment(items)
-      setAssociations(rows)
-      setPreparation(prep)
-      setUsers(appUsers)
-      setNotes((prev) => {
-        const next = { ...prev }
-        for (const row of rows) {
-          if (row.notes) next[row.id] = row.notes
-        }
-        return next
-      })
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    } finally {
-      setIsLoading(false)
-    }
-  }
+
 
   useEffect(() => {
-    void load()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    let cancelled = false
+    const loadEffect = async () => {
+      if (!id) return
+      try {
+        if (!cancelled) setIsLoading(true)
+        const [c, items, rows, prep, appUsers] = await Promise.all([
+          getConcert(id),
+          listAllEquipment(),
+          listConcertEquipment(id),
+          getConcertPreparation(id),
+          listAppUsers(),
+        ])
+        if (cancelled) return
+        setConcert(c)
+        setEquipment(items)
+        setAssociations(rows)
+        setPreparation(prep)
+        setUsers(appUsers)
+        setNotes((prev) => {
+          const next = { ...prev }
+          for (const row of rows) {
+            if (row.notes) next[row.id] = row.notes
+          }
+          return next
+        })
+      } catch (e) {
+        if (cancelled) return
+        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      } finally {
+        if (!cancelled) setIsLoading(false)
+      }
+    }
+    void loadEffect()
+
+    return () => {
+      cancelled = true
+    }
   }, [id])
 
   const summary = useMemo(() => buildPreparationSummary(associations), [associations])

@@ -27,15 +27,25 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onInteractOutside, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      aria-describedby={undefined}
       className={cn(
         'fixed left-[50%] top-[50%] z-50 w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100vh-2rem)] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg border bg-background p-4 shadow-lg outline-none sm:p-6',
         className
       )}
+      onInteractOutside={(e) => {
+        // Prevent the dialog from closing when clicking on Google Places autocomplete dropdown
+        const target = e.target as HTMLElement | null
+        if (target?.closest('.pac-container')) {
+          e.preventDefault()
+          return
+        }
+        onInteractOutside?.(e)
+      }}
       {...props}
     >
       {children}

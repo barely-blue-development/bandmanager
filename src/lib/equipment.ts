@@ -27,12 +27,19 @@ export async function listEquipment(params: {
         if (params.view === 'group') return row.owner_type === 'shared'
         return row.stored_at_user_id === params.currentEmail
       })
-      .sort((a, b) => ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1))
+      .sort((a, b) => {
+        if (a.sort_order != null && b.sort_order != null) return a.sort_order - b.sort_order
+        return (a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1
+      })
 
     return filtered
   }
 
-  let query = supabase.from('equipment').select('*').order('created_at', { ascending: false })
+  let query = supabase
+    .from('equipment')
+    .select('*')
+    .order('sort_order', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: false })
 
   if (!includeInactive) {
     query = query.eq('is_active', true)
@@ -58,10 +65,17 @@ export async function listAllEquipment(params?: { includeInactive?: boolean }) {
     const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
     return rows
       .filter((row) => (includeInactive ? true : (row.is_active ?? true)))
-      .sort((a, b) => ((a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1))
+      .sort((a, b) => {
+        if (a.sort_order != null && b.sort_order != null) return a.sort_order - b.sort_order
+        return (a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1
+      })
   }
 
-  let query = supabase.from('equipment').select('*').order('created_at', { ascending: false })
+  let query = supabase
+    .from('equipment')
+    .select('*')
+    .order('sort_order', { ascending: true, nullsFirst: false })
+    .order('created_at', { ascending: false })
   if (!includeInactive) query = query.eq('is_active', true)
 
   const { data, error } = await query
@@ -132,4 +146,29 @@ export async function deleteEquipment(id: string) {
 
   const { error } = await supabase.from('equipment').delete().eq('id', id)
   if (error) throw error
+}
+
+/**
+ * Met à jour l'ordre de plusieurs équipements en une seule passe.
+ * `orderedIds` est la liste des IDs dans le nouvel ordre désiré.
+ */
+export async function updateEquipmentOrder(orderedIds: string[]) {
+  if (isE2EMode()) {
+    const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
+    const orderMap = new Map(orderedIds.map((id, i) => [id, i]))
+    const next = rows.map((r) => {
+      const newOrder = orderMap.get(r.id)
+      return newOrder !== undefined ? { ...r, sort_order: newOrder } : r
+    })
+    e2eStorageSet(E2E_EQUIPMENT_KEY, next)
+    return
+  }
+
+  // Mise à jour en parallèle de chaque ligne
+  const updates = orderedIds.map((id, i) =>
+    supabase.from('equipment').update({ sort_order: i }).eq('id', id)
+  )
+  const results = await Promise.all(updates)
+  const failed = results.find((r) => r.error)
+  if (failed?.error) throw failed.error
 }
