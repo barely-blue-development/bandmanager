@@ -176,10 +176,13 @@ function VersionContent({ version, templateType }: { version: DecisionVersion; t
         />
       )}
 
-      {templateType === 'date' && version.date_option && (
+      {templateType === 'date' && (
         <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
           <Calendar className="h-5 w-5 text-primary shrink-0" />
-          <span className="text-base font-semibold">{fmtDate(version.date_option)}</span>
+          {version.date_option
+            ? <span className="text-base font-semibold">{fmtDate(version.date_option)}</span>
+            : <span className="text-sm text-zinc-500 italic">Aucune date renseignée</span>
+          }
         </div>
       )}
 
@@ -506,7 +509,9 @@ export default function DecisionDetailPage() {
                     : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-600'
                 )}
               >
-                V{v.version_number}{v.title ? ` — ${v.title}` : ''}
+                {decision.template_type === 'date' && v.date_option
+                  ? fmtShortDate(v.date_option)
+                  : `V${v.version_number}${v.title ? ` — ${v.title}` : ''}`}
               </button>
             ))}
           </div>
@@ -517,8 +522,9 @@ export default function DecisionDetailPage() {
             <CardHeader className="pb-2">
               <CardTitle className="flex items-center justify-between text-base">
                 <span>
-                  V{activeVersion.version_number}
-                  {activeVersion.title ? ` — ${activeVersion.title}` : ''}
+                  {decision.template_type === 'date' && activeVersion.date_option
+                    ? fmtShortDate(activeVersion.date_option)
+                    : `V${activeVersion.version_number}${activeVersion.title ? ` — ${activeVersion.title}` : ''}`}
                 </span>
                 {isCreator && versions.length > 1 && (
                   <Button

@@ -250,8 +250,8 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                 </div>
               )}
 
-              {/* Drive picker — all templates */}
-              <div className="space-y-2">
+              {/* Drive picker — all templates except date */}
+              {template !== 'date' && <div className="space-y-2">
                 <Label>Fichier Google Drive (optionnel)</Label>
                 {driveFile ? (
                   <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
