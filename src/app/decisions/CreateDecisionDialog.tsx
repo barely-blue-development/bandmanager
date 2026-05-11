@@ -251,33 +251,35 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
               )}
 
               {/* Drive picker — all templates except date */}
-              {template !== 'date' && <div className="space-y-2">
-                <Label>Fichier Google Drive (optionnel)</Label>
-                {driveFile ? (
-                  <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
-                    <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
-                    <span className="flex-1 truncate text-sm text-zinc-200">{driveFile.name}</span>
-                    <button
+              {template !== 'date' && (
+                <div className="space-y-2">
+                  <Label>Fichier Google Drive (optionnel)</Label>
+                  {driveFile ? (
+                    <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+                      <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
+                      <span className="flex-1 truncate text-sm text-zinc-200">{driveFile.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDriveFile(null)}
+                        className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                        aria-label="Retirer le fichier"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <Button
                       type="button"
-                      onClick={() => setDriveFile(null)}
-                      className="shrink-0 text-zinc-400 hover:text-zinc-200"
-                      aria-label="Retirer le fichier"
+                      variant="outline"
+                      className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                      onClick={handlePickerClick}
                     >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
-                    onClick={handlePickerClick}
-                  >
-                    <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
-                    Sélectionner depuis Google Drive
-                  </Button>
-                )}
-              </div>
+                      <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
+                      Sélectionner depuis Google Drive
+                    </Button>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label>Description de la version (optionnel)</Label>

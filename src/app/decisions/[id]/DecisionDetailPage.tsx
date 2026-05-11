@@ -556,7 +556,6 @@ export default function DecisionDetailPage() {
         {!isClosed && (
           <div className="grid grid-cols-3 gap-3">
             {(['approve', 'abstain', 'reject'] as DecisionVoteValue[]).map((v) => {
-              const VIcon = VOTE_ICONS[v]
               const cfg = VOTE_CONFIG[v]
               const isActive = myVote === v
               return (
