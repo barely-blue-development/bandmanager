@@ -57,6 +57,9 @@ next-env.d.ts
 *.swo
 *~
 
+# MCP
+.mcp.json
+
 # uploads (if storing files locally)
 /public/uploads
 
