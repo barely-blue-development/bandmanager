@@ -549,7 +549,7 @@ export default function DecisionDetailPage() {
         {/* Vote buttons */}
         {!isClosed && (
           <div className="grid grid-cols-3 gap-3">
-            {(['approve', 'reject', 'abstain'] as DecisionVoteValue[]).map((v) => {
+            {(['approve', 'abstain', 'reject'] as DecisionVoteValue[]).map((v) => {
               const VIcon = VOTE_ICONS[v]
               const cfg = VOTE_CONFIG[v]
               const isActive = myVote === v
@@ -558,7 +558,7 @@ export default function DecisionDetailPage() {
                   key={v}
                   onClick={() => void onVote(v)}
                   className={cn(
-                    'flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold transition-all',
+                    'flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all',
                     isActive
                       ? v === 'approve' ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400'
                         : v === 'reject' ? 'border-red-500 bg-red-500/15 text-red-400'
@@ -598,10 +598,19 @@ export default function DecisionDetailPage() {
                   />
                 )}
               </div>
-              <div className="grid grid-cols-3 text-sm text-center">
-                <span className="text-emerald-400">✓ {voteCounts.approve} approbation{voteCounts.approve > 1 ? 's' : ''}</span>
-                <span className="text-zinc-400">○ {voteCounts.abstain} abstention{voteCounts.abstain > 1 ? 's' : ''}</span>
-                <span className="text-red-400">✗ {voteCounts.reject} refus</span>
+              <div className="grid grid-cols-3 text-center">
+                <div className="flex flex-col items-center gap-0.5">
+                  <span className="text-base font-bold text-emerald-400">{voteCounts.approve}</span>
+                  <span className="text-xs text-emerald-400/80">approbation{voteCounts.approve > 1 ? 's' : ''}</span>
+                </div>
+                <div className="flex flex-col items-center gap-0.5">
+                  <span className="text-base font-bold text-zinc-400">{voteCounts.abstain}</span>
+                  <span className="text-xs text-zinc-400/80">abstention{voteCounts.abstain > 1 ? 's' : ''}</span>
+                </div>
+                <div className="flex flex-col items-center gap-0.5">
+                  <span className="text-base font-bold text-red-400">{voteCounts.reject}</span>
+                  <span className="text-xs text-red-400/80">refus</span>
+                </div>
               </div>
 
               {/* Who voted */}
