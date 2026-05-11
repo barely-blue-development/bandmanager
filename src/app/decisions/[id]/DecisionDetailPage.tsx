@@ -568,9 +568,6 @@ export default function DecisionDetailPage() {
                 >
                   <VIcon className={cn('h-4 w-4', isActive && cfg.color)} />
                   {cfg.label}
-                  <span className={cn('ml-1 text-xs font-bold', isActive && cfg.color)}>
-                    {voteCounts[v]}
-                  </span>
                 </button>
               )
             })}
