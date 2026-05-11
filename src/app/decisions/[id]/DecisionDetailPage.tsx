@@ -566,7 +566,6 @@ export default function DecisionDetailPage() {
                       : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-600'
                   )}
                 >
-                  <VIcon className={cn('h-4 w-4', isActive && cfg.color)} />
                   {cfg.label}
                 </button>
               )
