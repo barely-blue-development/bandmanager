@@ -67,11 +67,21 @@ export function useGoogleDrivePicker() {
           }
 
           const view = new goog.picker.DocsView()
+          view.setIncludeFolders(true)
+          view.setSelectFolderEnabled(false)
+          view.setParent('root')
+
+          const sharedDrivesView = new goog.picker.DocsView()
+          sharedDrivesView.setIncludeFolders(true)
+          sharedDrivesView.setSelectFolderEnabled(false)
+          sharedDrivesView.setEnableDrives(true)
+
           const picker = new goog.picker.PickerBuilder()
             .enableFeature(goog.picker.Feature.SUPPORT_DRIVES)
             .setDeveloperKey(API_KEY!)
             .setOAuthToken(resp.access_token)
             .addView(view)
+            .addView(sharedDrivesView)
             .setCallback((data: { action: string; docs?: Array<{ id: string; name: string; mimeType: string }> }) => {
               if (data.action === goog.picker.Action.PICKED && data.docs?.[0]) {
                 const { id, name, mimeType } = data.docs[0]
