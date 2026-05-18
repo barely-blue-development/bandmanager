@@ -354,8 +354,8 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                 </>
               )}
 
-              {/* Drive picker — all templates except date */}
-              {template !== 'date' && (
+              {/* Drive picker — non-social templates only, except date */}
+              {template !== 'date' && !isSocial(template) && (
                 <div className="space-y-2">
                   <Label>Fichier Google Drive (optionnel)</Label>
                   {driveFile ? (

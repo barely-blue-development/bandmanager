@@ -251,7 +251,7 @@ export function AddVersionDialog({
             </>
           )}
 
-          {/* Drive file picker — available on all templates */}
+          {!isSocial(templateType) && (
           <div className="space-y-2">
             <Label>Fichier Google Drive (optionnel)</Label>
             {driveFile ? (
@@ -279,6 +279,7 @@ export function AddVersionDialog({
               </Button>
             )}
           </div>
+          )}
 
           <div className="space-y-2">
             <Label>Description / notes (optionnel)</Label>
