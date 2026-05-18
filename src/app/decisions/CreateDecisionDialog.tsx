@@ -241,18 +241,6 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                 />
               </div>
 
-              {(template === 'story' || template === 'post' || template === 'reel') && (
-                <div className="space-y-2">
-                  <Label>URL du média (image / vidéo)</Label>
-                  <Input
-                    value={vMediaUrl}
-                    onChange={(e) => setVMediaUrl(e.target.value)}
-                    placeholder="https://…"
-                    className="border-zinc-800 bg-zinc-900/50"
-                  />
-                </div>
-              )}
-
               {template === 'google_drive' && (
                 <div className="space-y-2">
                   <Label>URL Google Drive</Label>
