@@ -10,6 +10,14 @@ import type { Database } from '../types/supabase'
 //
 // This mutex serialises per-name operations like navigator.locks would,
 // without relying on the Web Locks API (AbortError-prone in HMR/PWA).
+//
+// FN_TIMEOUT_MS: if fn() never resolves (e.g. a network fetch that slips past
+// fetchWithTimeout, or a GoTrueClient internal await that never settles), we
+// force-release the lock so queued callers are not blocked forever.
+// The timed-out fn() may still be running in the background — this is accepted
+// because the alternative (infinite spinner / blank page) is worse.
+
+const MUTEX_FN_TIMEOUT_MS = 15_000
 
 const _lockChains = new Map<string, Promise<void>>()
 
@@ -47,10 +55,23 @@ async function asyncMutexLock<R>(
     const fnWatchdog = setTimeout(() => {
       console.error(`[supabase:mutex] lock "${name}" fn() running for ${Date.now() - fnStart}ms — auth op likely hung inside`)
     }, 5_000)
+
+    // Safety net: if fn() never settles (network hang that bypasses fetchWithTimeout,
+    // or a GoTrueClient internal await), force-release the lock after MUTEX_FN_TIMEOUT_MS
+    // so all queued callers are unblocked rather than spinning forever.
+    let fnTimeoutTimer: ReturnType<typeof setTimeout> | undefined
+    const fnTimeoutPromise = new Promise<never>((_, reject) => {
+      fnTimeoutTimer = setTimeout(() => {
+        console.error(`[supabase:mutex] lock "${name}" fn() TIMED OUT after ${MUTEX_FN_TIMEOUT_MS}ms — force-releasing lock`)
+        reject(new Error(`supabase mutex fn() timed out for lock "${name}"`))
+      }, MUTEX_FN_TIMEOUT_MS)
+    })
+
     try {
-      return await fn()
+      return await Promise.race([fn(), fnTimeoutPromise])
     } finally {
       clearTimeout(fnWatchdog)
+      clearTimeout(fnTimeoutTimer)
     }
   } finally {
     release()
