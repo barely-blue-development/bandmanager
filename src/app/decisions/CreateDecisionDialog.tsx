@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { Calendar, Film, FileText, HardDrive, Image, Smartphone, ToggleLeft, X } from 'lucide-react'
+import { Calendar, Film, FileText, HardDrive, Image, Music, Plus, Smartphone, ToggleLeft, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -25,6 +25,8 @@ const TEMPLATE_ICONS: Record<DecisionTemplateType, React.ElementType> = {
 
 const TEMPLATES = Object.entries(TEMPLATE_CONFIG) as [DecisionTemplateType, (typeof TEMPLATE_CONFIG)[DecisionTemplateType]][]
 
+const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
+
 export interface DecisionDraft {
   title: string
   description: string
@@ -39,6 +41,11 @@ export interface DecisionDraft {
     drive_file_id: string
     drive_file_name: string
     drive_mime_type: string
+    publication_date: string
+    content_urls: { url: string; type: 'photo' | 'video' }[]
+    content_text: string
+    music: string
+    tags: string
   }
 }
 
@@ -61,9 +68,15 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
   const [vDriveUrl, setVDriveUrl] = useState('')
   const [vDate, setVDate] = useState('')
   const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
+  const [vPublicationDate, setVPublicationDate] = useState('')
+  const [vContentUrls, setVContentUrls] = useState<{ url: string; type: 'photo' | 'video' }[]>([])
+  const [vContentText, setVContentText] = useState('')
+  const [vMusic, setVMusic] = useState('')
+  const [vTags, setVTags] = useState('')
 
   const { openPicker } = useGoogleDrivePicker()
   const pickerActiveRef = useRef(false)
+  const [dialogModal, setDialogModal] = useState(true)
 
   const reset = () => {
     setStep(1)
@@ -77,6 +90,11 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
     setVDriveUrl('')
     setVDate('')
     setDriveFile(null)
+    setVPublicationDate('')
+    setVContentUrls([])
+    setVContentText('')
+    setVMusic('')
+    setVTags('')
   }
 
   const handleOpenChange = (v: boolean) => {
@@ -87,19 +105,25 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
 
   const handlePickerClick = () => {
     pickerActiveRef.current = true
-    onOpenChange(false)
+    setDialogModal(false)
     openPicker(
       (file) => {
         setDriveFile(file)
         pickerActiveRef.current = false
-        onOpenChange(true)
+        setDialogModal(true)
       },
       () => {
         pickerActiveRef.current = false
-        onOpenChange(true)
+        setDialogModal(true)
       },
     )
   }
+
+  const addContentUrl = () => setVContentUrls((prev) => [...prev, { url: '', type: 'photo' }])
+  const updateContentUrl = (i: number, field: 'url' | 'type', value: string) => {
+    setVContentUrls((prev) => prev.map((item, idx) => idx === i ? { ...item, [field]: value } : item))
+  }
+  const removeContentUrl = (i: number) => setVContentUrls((prev) => prev.filter((_, idx) => idx !== i))
 
   const handleSubmit = async () => {
     if (!template || !title.trim()) return
@@ -117,13 +141,18 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
         drive_file_id: driveFile?.id ?? '',
         drive_file_name: driveFile?.name ?? '',
         drive_mime_type: driveFile?.mimeType ?? '',
+        publication_date: vPublicationDate,
+        content_urls: vContentUrls.filter((c) => c.url.trim()),
+        content_text: vContentText.trim(),
+        music: vMusic.trim(),
+        tags: vTags.trim(),
       },
     })
     reset()
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} modal={dialogModal} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg border-zinc-800 bg-zinc-950">
         <DialogHeader>
           <DialogTitle>
@@ -248,6 +277,93 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                     className="border-zinc-800 bg-zinc-900/50"
                   />
                 </div>
+              )}
+
+              {/* Social-specific fields (story / post / reel) */}
+              {isSocial(template) && (
+                <>
+                  <div className="space-y-2">
+                    <Label>Date de publication</Label>
+                    <Input
+                      type="datetime-local"
+                      value={vPublicationDate}
+                      onChange={(e) => setVPublicationDate(e.target.value)}
+                      className="border-zinc-800 bg-zinc-900/50"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Liste de contenus</Label>
+                    {vContentUrls.map((item, i) => (
+                      <div key={i} className="flex items-center gap-2">
+                        <Input
+                          value={item.url}
+                          onChange={(e) => updateContentUrl(i, 'url', e.target.value)}
+                          placeholder="https://…"
+                          className="flex-1 border-zinc-800 bg-zinc-900/50"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => updateContentUrl(i, 'type', item.type === 'photo' ? 'video' : 'photo')}
+                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                        >
+                          {item.type === 'photo' ? 'Photo' : 'Vidéo'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeContentUrl(i)}
+                          className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                      onClick={addContentUrl}
+                    >
+                      <Plus className="mr-1.5 h-3.5 w-3.5" />
+                      Ajouter un média
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Texte / légende</Label>
+                    <Textarea
+                      value={vContentText}
+                      onChange={(e) => setVContentText(e.target.value)}
+                      placeholder="Texte de la publication…"
+                      rows={3}
+                      className="border-zinc-800 bg-zinc-900/50"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Musique</Label>
+                    <div className="relative">
+                      <Music className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                      <Input
+                        value={vMusic}
+                        onChange={(e) => setVMusic(e.target.value)}
+                        placeholder="Artiste — Titre"
+                        className="border-zinc-800 bg-zinc-900/50 pl-9"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Tags</Label>
+                    <Input
+                      value={vTags}
+                      onChange={(e) => setVTags(e.target.value)}
+                      placeholder="rock, live, studio, …"
+                      className="border-zinc-800 bg-zinc-900/50"
+                    />
+                  </div>
+                </>
               )}
 
               {/* Drive picker — all templates except date */}

@@ -125,6 +125,11 @@ export default function DecisionsPage() {
         drive_file_id: draft.version.drive_file_id || null,
         drive_file_name: draft.version.drive_file_name || null,
         drive_mime_type: draft.version.drive_mime_type || null,
+        publication_date: draft.version.publication_date || null,
+        content_urls: draft.version.content_urls.length ? draft.version.content_urls : null,
+        content_text: draft.version.content_text || null,
+        music: draft.version.music || null,
+        tags: draft.version.tags ? draft.version.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
         is_active: true,
         created_by: user.id,
       })

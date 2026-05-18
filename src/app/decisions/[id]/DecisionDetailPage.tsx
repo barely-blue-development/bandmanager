@@ -11,6 +11,7 @@ import {
   Lock,
   MessageSquare,
   MinusCircle,
+  Music,
   Plus,
   Smartphone,
   ToggleLeft,
@@ -152,6 +153,62 @@ function VersionContent({ version, templateType }: { version: DecisionVersion; t
             <ExternalLink className="h-4 w-4" />
             Ouvrir le média
           </a>
+        </div>
+      )}
+
+      {isMedia && version.content_urls && version.content_urls.length > 0 && (
+        <div className="space-y-2">
+          {version.content_urls.map((item, i) => (
+            <div key={i} className="overflow-hidden rounded-xl border border-zinc-800">
+              {item.type === 'photo' ? (
+                <img
+                  src={item.url}
+                  alt={`Contenu ${i + 1}`}
+                  className="max-h-96 w-full object-contain bg-zinc-900"
+                  onError={(e) => {
+                    const el = e.currentTarget
+                    el.style.display = 'none'
+                    el.nextElementSibling?.removeAttribute('hidden')
+                  }}
+                />
+              ) : null}
+              <a
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+                className={item.type === 'video' ? 'flex items-center gap-2 p-3 text-sm text-primary hover:underline' : 'hidden flex items-center gap-2 p-3 text-sm text-primary hover:underline'}
+              >
+                <ExternalLink className="h-4 w-4" />
+                {item.type === 'video' ? 'Voir la vidéo' : 'Ouvrir la photo'}
+              </a>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isMedia && version.publication_date && (
+        <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+          <Calendar className="h-4 w-4 text-primary shrink-0" />
+          <span className="text-sm text-zinc-300">Publication : <strong>{fmtDate(version.publication_date)}</strong></span>
+        </div>
+      )}
+
+      {isMedia && version.content_text && (
+        <p className="whitespace-pre-wrap text-sm text-zinc-300 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">{version.content_text}</p>
+      )}
+
+      {isMedia && version.music && (
+        <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
+          <Music className="h-4 w-4 text-primary shrink-0" />
+          <span className="text-sm text-zinc-300">{version.music}</span>
+        </div>
+      )}
+
+      {isMedia && version.tags && version.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {version.tags.map((tag) => (
+            <Badge key={tag} variant="secondary" className="text-xs">{tag}</Badge>
+          ))}
         </div>
       )}
 
@@ -348,6 +405,11 @@ export default function DecisionDetailPage() {
         drive_file_id: draft.drive_file_id || null,
         drive_file_name: draft.drive_file_name || null,
         drive_mime_type: draft.drive_mime_type || null,
+        publication_date: draft.publication_date || null,
+        content_urls: draft.content_urls.length ? draft.content_urls : null,
+        content_text: draft.content_text || null,
+        music: draft.music || null,
+        tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
         is_active: false,
         created_by: user.id,
       })

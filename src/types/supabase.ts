@@ -797,41 +797,65 @@ export type Database = {
       }
       decision_versions: {
         Row: {
+          content_text: string | null
+          content_urls: Json | null
           created_at: string
           created_by: string | null
           date_option: string | null
           decision_id: string
           description: string | null
+          drive_file_id: string | null
+          drive_file_name: string | null
+          drive_mime_type: string | null
           google_drive_url: string | null
           id: string
           is_active: boolean
           media_url: string | null
+          music: string | null
+          publication_date: string | null
+          tags: string[] | null
           title: string | null
           version_number: number
         }
         Insert: {
+          content_text?: string | null
+          content_urls?: Json | null
           created_at?: string
           created_by?: string | null
           date_option?: string | null
           decision_id: string
           description?: string | null
+          drive_file_id?: string | null
+          drive_file_name?: string | null
+          drive_mime_type?: string | null
           google_drive_url?: string | null
           id?: string
           is_active?: boolean
           media_url?: string | null
+          music?: string | null
+          publication_date?: string | null
+          tags?: string[] | null
           title?: string | null
           version_number: number
         }
         Update: {
+          content_text?: string | null
+          content_urls?: Json | null
           created_at?: string
           created_by?: string | null
           date_option?: string | null
           decision_id?: string
           description?: string | null
+          drive_file_id?: string | null
+          drive_file_name?: string | null
+          drive_mime_type?: string | null
           google_drive_url?: string | null
           id?: string
           is_active?: boolean
           media_url?: string | null
+          music?: string | null
+          publication_date?: string | null
+          tags?: string[] | null
           title?: string | null
           version_number?: number
         }

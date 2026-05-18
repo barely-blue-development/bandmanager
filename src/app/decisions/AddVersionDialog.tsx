@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { HardDrive, X } from 'lucide-react'
+import { HardDrive, Music, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -17,6 +17,11 @@ export interface VersionDraft {
   drive_file_id: string
   drive_file_name: string
   drive_mime_type: string
+  publication_date: string
+  content_urls: { url: string; type: 'photo' | 'video' }[]
+  content_text: string
+  music: string
+  tags: string
 }
 
 interface Props {
@@ -27,6 +32,8 @@ interface Props {
   onSubmit: (draft: VersionDraft) => Promise<void>
   isSubmitting: boolean
 }
+
+const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
 
 export function AddVersionDialog({
   open,
@@ -42,9 +49,15 @@ export function AddVersionDialog({
   const [driveUrl, setDriveUrl] = useState('')
   const [date, setDate] = useState('')
   const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
+  const [publicationDate, setPublicationDate] = useState('')
+  const [contentUrls, setContentUrls] = useState<{ url: string; type: 'photo' | 'video' }[]>([])
+  const [contentText, setContentText] = useState('')
+  const [music, setMusic] = useState('')
+  const [tags, setTags] = useState('')
 
   const { openPicker } = useGoogleDrivePicker()
   const pickerActiveRef = useRef(false)
+  const [dialogModal, setDialogModal] = useState(true)
 
   const reset = () => {
     setTitle('')
@@ -53,29 +66,40 @@ export function AddVersionDialog({
     setDriveUrl('')
     setDate('')
     setDriveFile(null)
+    setPublicationDate('')
+    setContentUrls([])
+    setContentText('')
+    setMusic('')
+    setTags('')
   }
 
   const handleOpenChange = (v: boolean) => {
-    if (!v && pickerActiveRef.current) return // keep state while picker is open
+    if (!v && pickerActiveRef.current) return // keep dialog open while picker is active
     if (!v) reset()
     onOpenChange(v)
   }
 
   const handlePickerClick = () => {
     pickerActiveRef.current = true
-    onOpenChange(false)
+    setDialogModal(false) // disable Radix focus trap so picker can receive interactions
     openPicker(
       (file) => {
         setDriveFile(file)
         pickerActiveRef.current = false
-        onOpenChange(true)
+        setDialogModal(true)
       },
       () => {
         pickerActiveRef.current = false
-        onOpenChange(true)
+        setDialogModal(true)
       },
     )
   }
+
+  const addContentUrl = () => setContentUrls((prev) => [...prev, { url: '', type: 'photo' }])
+  const updateContentUrl = (i: number, field: 'url' | 'type', value: string) => {
+    setContentUrls((prev) => prev.map((item, idx) => idx === i ? { ...item, [field]: value } : item))
+  }
+  const removeContentUrl = (i: number) => setContentUrls((prev) => prev.filter((_, idx) => idx !== i))
 
   const handleSubmit = async () => {
     await onSubmit({
@@ -87,12 +111,17 @@ export function AddVersionDialog({
       drive_file_id: driveFile?.id ?? '',
       drive_file_name: driveFile?.name ?? '',
       drive_mime_type: driveFile?.mimeType ?? '',
+      publication_date: publicationDate,
+      content_urls: contentUrls.filter((c) => c.url.trim()),
+      content_text: contentText.trim(),
+      music: music.trim(),
+      tags: tags.trim(),
     })
     reset()
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} modal={dialogModal} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg border-zinc-800 bg-zinc-950">
         <DialogHeader>
           <DialogTitle>
@@ -145,6 +174,93 @@ export function AddVersionDialog({
                 className="border-zinc-800 bg-zinc-900/50"
               />
             </div>
+          )}
+
+          {/* Social-specific fields (story / post / reel) */}
+          {isSocial(templateType) && (
+            <>
+              <div className="space-y-2">
+                <Label>Date de publication</Label>
+                <Input
+                  type="datetime-local"
+                  value={publicationDate}
+                  onChange={(e) => setPublicationDate(e.target.value)}
+                  className="border-zinc-800 bg-zinc-900/50"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Liste de contenus</Label>
+                {contentUrls.map((item, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <Input
+                      value={item.url}
+                      onChange={(e) => updateContentUrl(i, 'url', e.target.value)}
+                      placeholder="https://…"
+                      className="flex-1 border-zinc-800 bg-zinc-900/50"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => updateContentUrl(i, 'type', item.type === 'photo' ? 'video' : 'photo')}
+                      className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
+                    >
+                      {item.type === 'photo' ? 'Photo' : 'Vidéo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeContentUrl(i)}
+                      className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                  onClick={addContentUrl}
+                >
+                  <Plus className="mr-1.5 h-3.5 w-3.5" />
+                  Ajouter un média
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Texte / légende</Label>
+                <Textarea
+                  value={contentText}
+                  onChange={(e) => setContentText(e.target.value)}
+                  placeholder="Texte de la publication…"
+                  rows={3}
+                  className="border-zinc-800 bg-zinc-900/50"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label>Musique</Label>
+                <div className="relative">
+                  <Music className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                  <Input
+                    value={music}
+                    onChange={(e) => setMusic(e.target.value)}
+                    placeholder="Artiste — Titre"
+                    className="border-zinc-800 bg-zinc-900/50 pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Tags</Label>
+                <Input
+                  value={tags}
+                  onChange={(e) => setTags(e.target.value)}
+                  placeholder="rock, live, studio, …"
+                  className="border-zinc-800 bg-zinc-900/50"
+                />
+              </div>
+            </>
           )}
 
           {/* Drive file picker — available on all templates */}
