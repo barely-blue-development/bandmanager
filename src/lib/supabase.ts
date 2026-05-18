@@ -30,7 +30,19 @@ async function asyncMutexLock<R>(
   _lockChains.set(name, ours)
 
   try {
+    let waited = false
+    const waitStart = Date.now()
+    const slowWarnTimer = setTimeout(() => {
+      waited = true
+      console.warn(`[supabase:mutex] lock "${name}" waiting for previous op — ${Date.now() - waitStart}ms elapsed`)
+    }, 1_000)
+
     await prev.catch(() => { })
+    clearTimeout(slowWarnTimer)
+    if (waited) {
+      console.warn(`[supabase:mutex] lock "${name}" acquired after ${Date.now() - waitStart}ms`)
+    }
+
     return await fn()
   } finally {
     release()
@@ -51,6 +63,7 @@ const FETCH_TIMEOUT_MS = 20_000 // 20 s
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const controller = new AbortController()
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
 
   // Forward any existing abort signal
   const existing = init?.signal
@@ -65,6 +78,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): P
   }
 
   const timer = setTimeout(() => {
+    console.error(`[supabase:fetch] TIMEOUT after ${FETCH_TIMEOUT_MS}ms —`, url)
     controller.abort(new Error(`Supabase fetch timeout after ${FETCH_TIMEOUT_MS}ms`))
   }, FETCH_TIMEOUT_MS)
 
@@ -147,6 +161,7 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
   const key = url
   const pending = pendingGets.get(key)
   if (pending) {
+    console.debug(`[supabase:dedup] waiting for in-flight GET`, key)
     try {
       const cached = await pending
       return new Response(cached.body.slice(0), {
