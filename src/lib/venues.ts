@@ -39,7 +39,9 @@ export async function listVenues(params?: { search?: string; type?: VenueType | 
     query = query.or(`name.ilike.%${search}%,city.ilike.%${search}%`)
   }
 
+  console.debug('[venues] listVenues: calling supabase')
   const { data, error } = await query
+  console.debug('[venues] listVenues: supabase returned')
   if (error) throw error
   return data as Venue[]
 }

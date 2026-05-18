@@ -43,7 +43,15 @@ async function asyncMutexLock<R>(
       console.warn(`[supabase:mutex] lock "${name}" acquired after ${Date.now() - waitStart}ms`)
     }
 
-    return await fn()
+    const fnStart = Date.now()
+    const fnWatchdog = setTimeout(() => {
+      console.error(`[supabase:mutex] lock "${name}" fn() running for ${Date.now() - fnStart}ms — auth op likely hung inside`)
+    }, 5_000)
+    try {
+      return await fn()
+    } finally {
+      clearTimeout(fnWatchdog)
+    }
   } finally {
     release()
     if (_lockChains.get(name) === ours) {

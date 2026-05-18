@@ -185,7 +185,9 @@ export async function listConcerts() {
     return rows.sort((a, b) => (a.date_start < b.date_start ? 1 : -1))
   }
 
+  console.debug('[concerts] listConcerts: calling supabase')
   const { data, error } = await supabase.from('concerts').select('*').order('date_start', { ascending: false })
+  console.debug('[concerts] listConcerts: supabase returned')
   if (error) throw error
   return (data ?? []) as Concert[]
 }
