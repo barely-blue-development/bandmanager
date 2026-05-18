@@ -1,8 +1,8 @@
 import { NavLink } from 'react-router-dom'
 import {
-  BarChart3,
   Calendar,
   ClipboardCheck,
+  Coins,
   MapPin,
   Music,
   Settings,
@@ -20,7 +20,7 @@ const navItems = [
   { to: '/calendar',  icon: Calendar,       label: 'Calendrier' },
   { to: '/emails',    icon: Mail,           label: 'Emails' },
   { to: '/map',       icon: MapPin,         label: 'Carte' },
-  { to: '/stats',     icon: BarChart3,      label: 'Stats' },
+  { to: '/stats',     icon: Coins,          label: 'Finances' },
   { to: '/contacts',  icon: Users,          label: 'Contacts' },
   { to: '/venues',    icon: Building2,      label: 'Lieux' },
   { to: '/settings',  icon: Settings,       label: 'Paramètres' },
