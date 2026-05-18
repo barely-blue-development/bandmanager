@@ -28,7 +28,6 @@ import { toast } from '@/hooks/use-toast'
 import type { Contact } from '@/lib/contacts'
 import { listContacts } from '@/lib/contacts'
 import { geocodeAddress } from '@/lib/google-maps'
-import { listAppUsers, type AppUser } from '@/lib/app-users'
 import {
   computePreparationStatus,
   getConcertPreparation,
@@ -69,8 +68,7 @@ import {
   type CaptationType,
   type Concert,
   type ConcertCaptation,
-  type ConcertExpense,
-  type ConcertIncome,
+  type ConcertTransaction,
   type ConcertLineup,
   type ConcertStatus,
 } from '@/lib/concerts'
@@ -141,9 +139,8 @@ export default function ConcertDetailPage() {
   const [concert, setConcert] = useState<Concert | null>(null)
   const [venues, setVenues] = useState<Venue[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
-  const [users, setUsers] = useState<AppUser[]>([])
-  const [expenses, setExpenses] = useState<ConcertExpense[]>([])
-  const [incomes, setIncomes] = useState<ConcertIncome[]>([])
+  const [expenses, setExpenses] = useState<ConcertTransaction[]>([])
+  const [incomes, setIncomes] = useState<ConcertTransaction[]>([])
   const [parking, setParking] = useState<Awaited<ReturnType<typeof getParking>>>(null)
   const [captations, setCaptations] = useState<ConcertCaptation[]>([])
   const [lineup, setLineup] = useState<ConcertLineup[]>([])
@@ -154,11 +151,11 @@ export default function ConcertDetailPage() {
   const [isEditingConcert, setIsEditingConcert] = useState(false)
 
   const [isExpenseOpen, setIsExpenseOpen] = useState(false)
-  const [editingExpense, setEditingExpense] = useState<ConcertExpense | null>(null)
+  const [editingExpense, setEditingExpense] = useState<ConcertTransaction | null>(null)
   const [isSavingExpense, setIsSavingExpense] = useState(false)
 
   const [isIncomeOpen, setIsIncomeOpen] = useState(false)
-  const [editingIncome, setEditingIncome] = useState<ConcertIncome | null>(null)
+  const [editingIncome, setEditingIncome] = useState<ConcertTransaction | null>(null)
   const [isSavingIncome, setIsSavingIncome] = useState(false)
 
   const [isParkingOpen, setIsParkingOpen] = useState(false)
@@ -180,11 +177,10 @@ export default function ConcertDetailPage() {
     if (!id) return
     try {
       if (!silent) setIsLoading(true)
-      const [c, v, ct, u, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
+      const [c, v, ct, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
         getConcert(id),
         listVenues(),
         listContacts(),
-        listAppUsers(),
         listExpenses(id),
         listIncomes(id),
         getParking(id),
@@ -197,7 +193,6 @@ export default function ConcertDetailPage() {
       setConcert(c)
       setVenues(v)
       setContacts(ct)
-      setUsers(u)
       setExpenses(e)
       setIncomes(i)
       setParking(p)
@@ -219,11 +214,10 @@ export default function ConcertDetailPage() {
       if (!id) return
       try {
         if (!cancelled) setIsLoading(true)
-        const [c, v, ct, u, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
+        const [c, v, ct, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
           getConcert(id),
           listVenues(),
           listContacts(),
-          listAppUsers(),
           listExpenses(id),
           listIncomes(id),
           getParking(id),
@@ -237,7 +231,6 @@ export default function ConcertDetailPage() {
         setConcert(c)
         setVenues(v)
         setContacts(ct)
-        setUsers(u)
         setExpenses(e)
         setIncomes(i)
         setParking(p)
@@ -313,22 +306,18 @@ export default function ConcertDetailPage() {
     try {
       if (editingExpense?.id) {
         await updateExpense(editingExpense.id, {
-          category: values.category,
           description: values.description,
           amount: values.amount,
-          paid_by: values.paid_by,
+          reimbursable: values.reimbursable,
         })
         toast({ title: 'Dépense mise à jour' })
         setEditingExpense(null)
       } else {
         await createExpense({
           concert_id: id,
-          category: values.category,
           description: values.description,
           amount: values.amount,
-          paid_by: values.paid_by,
-          source_table: null,
-          source_id: null,
+          reimbursable: values.reimbursable,
         })
         toast({ title: 'Dépense ajoutée' })
         setIsExpenseOpen(false)
@@ -347,20 +336,16 @@ export default function ConcertDetailPage() {
     try {
       if (editingIncome?.id) {
         await updateIncome(editingIncome.id, {
-          category: values.category,
           description: values.description,
           amount: values.amount,
-          collected_by: values.collected_by,
         })
         toast({ title: 'Revenu mis à jour' })
         setEditingIncome(null)
       } else {
         await createIncome({
           concert_id: id,
-          category: values.category,
           description: values.description,
           amount: values.amount,
-          collected_by: values.collected_by,
         })
         toast({ title: 'Revenu ajouté' })
         setIsIncomeOpen(false)
@@ -373,7 +358,7 @@ export default function ConcertDetailPage() {
     }
   }
 
-  const onDeleteExpense = async (expense: ConcertExpense) => {
+  const onDeleteExpense = async (expense: ConcertTransaction) => {
     if (expense.source_table) {
       toast({
         title: 'Suppression impossible',
@@ -392,7 +377,7 @@ export default function ConcertDetailPage() {
     }
   }
 
-  const onDeleteIncome = async (income: ConcertIncome) => {
+  const onDeleteIncome = async (income: ConcertTransaction) => {
     if (!window.confirm('Supprimer ce revenu ?')) return
     try {
       await deleteIncome(income.id)
@@ -779,7 +764,7 @@ export default function ConcertDetailPage() {
                               <Badge variant="secondary">{c.type}</Badge>
                               {c.is_paid ? <Badge variant="default">Payé</Badge> : <Badge variant="muted">Non payé</Badge>}
                               {c.is_paid ? <span className="font-medium">{formatMoney(c.amount ?? 0)}</span> : null}
-                              {c.expense_id ? <Badge variant="outline">Synchro dépense</Badge> : null}
+                              {c.transaction_id ? <Badge variant="outline">Synchro transaction</Badge> : null}
                             </div>
                             {who ? <p className="mt-1 text-sm text-muted-foreground">{who}</p> : null}
                             {c.notes ? <p className="mt-1 text-sm text-muted-foreground whitespace-pre-wrap">{c.notes}</p> : null}
@@ -893,24 +878,13 @@ export default function ConcertDetailPage() {
                 ) : (
                   <div className="space-y-2">
                     {incomes.map((i) => {
-                      const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Le groupe' : 'Le groupe'
-                      const collectorDisplay = i.collected_by === 'band' ? bandName : i.collected_by
-
-                      const subtitle = [
-                        i.description?.trim() ? i.description : null,
-                        i.collected_by?.trim() ? `Récolté par: ${collectorDisplay}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-
                       return (
                         <div key={i.id} className="flex items-start justify-between gap-3 rounded-md border p-3 border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-950/20" data-testid="income-row">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary" className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 hover:bg-green-200">{String(i.category)}</Badge>
                               <span className="font-medium text-green-700 dark:text-green-400">{formatMoney(i.amount ?? 0)}</span>
                             </div>
-                            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
+                            {i.description ? <p className="mt-1 text-sm text-muted-foreground">{i.description}</p> : null}
                           </div>
 
                           <div className="flex shrink-0 items-center gap-2">
@@ -959,22 +933,15 @@ export default function ConcertDetailPage() {
                   <div className="space-y-2">
                     {expenses.map((e) => {
                       const isSynced = Boolean(e.source_table)
-                      const subtitle = [
-                        e.description?.trim() ? e.description : null,
-                        e.paid_by?.trim() ? `Payé par: ${e.paid_by}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
 
                       return (
                         <div key={e.id} className="flex items-start justify-between gap-3 rounded-md border p-3 border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20" data-testid="expense-row">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary" className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 hover:bg-red-200">{String(e.category)}</Badge>
-
                               <span className="font-medium text-red-700 dark:text-red-400">{formatMoney(e.amount ?? 0)}</span>
+                              {e.reimbursable ? <Badge variant="outline">À rembourser</Badge> : null}
                             </div>
-                            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
+                            {e.description ? <p className="mt-1 text-sm text-muted-foreground">{e.description}</p> : null}
                             {e.source_table === 'concert_parking' ? (
                               <p className="mt-1 text-xs text-muted-foreground">Lié au parking (modifiez via la section Parking).</p>
                             ) : null}
@@ -1143,7 +1110,6 @@ export default function ConcertDetailPage() {
           }
         }}
         initial={editingExpense ?? undefined}
-        users={users}
         onSubmit={submitExpense}
         isSubmitting={isSavingExpense}
       />
@@ -1159,7 +1125,6 @@ export default function ConcertDetailPage() {
           }
         }}
         initial={editingIncome ?? undefined}
-        users={users}
         onSubmit={submitIncome}
         isSubmitting={isSavingIncome}
       />

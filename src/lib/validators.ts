@@ -38,17 +38,14 @@ export const concertSchema = z.object({
 })
 
 export const concertExpenseSchema = z.object({
-  category: z.enum(['transport', 'hebergement', 'repas', 'materiel', 'captation', 'parking', 'autre']),
-  description: z.string().optional().nullable(),
+  description: z.string().min(1, 'Description requise'),
   amount: z.coerce.number().nonnegative('Montant invalide'),
-  paid_by: z.string().email('Email invalide').optional().nullable().or(z.literal('')),
+  reimbursable: z.boolean().default(false),
 })
 
 export const concertIncomeSchema = z.object({
-  category: z.enum(['merch', 'billets', 'bar', 'subvention', 'cachet', 'autre']),
-  description: z.string().optional().nullable(),
+  description: z.string().min(1, 'Description requise'),
   amount: z.coerce.number().nonnegative('Montant invalide'),
-  collected_by: z.string().optional().nullable().or(z.literal('')),
 })
 
 export const concertParkingSchema = z.object({

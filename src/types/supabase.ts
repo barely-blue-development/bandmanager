@@ -104,10 +104,10 @@ export type Database = {
           contact_phone: string | null
           created_at: string | null
           created_by: string | null
-          expense_id: string | null
           id: string
           is_paid: boolean | null
           notes: string | null
+          transaction_id: string | null
           type: Database["public"]["Enums"]["captation_type"]
           updated_at: string | null
         }
@@ -120,10 +120,10 @@ export type Database = {
           contact_phone?: string | null
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           id?: string
           is_paid?: boolean | null
           notes?: string | null
+          transaction_id?: string | null
           type: Database["public"]["Enums"]["captation_type"]
           updated_at?: string | null
         }
@@ -136,10 +136,10 @@ export type Database = {
           contact_phone?: string | null
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           id?: string
           is_paid?: boolean | null
           notes?: string | null
+          transaction_id?: string | null
           type?: Database["public"]["Enums"]["captation_type"]
           updated_at?: string | null
         }
@@ -166,10 +166,10 @@ export type Database = {
             referencedColumns: ["email"]
           },
           {
-            foreignKeyName: "concert_captation_expense_id_fkey"
-            columns: ["expense_id"]
+            foreignKeyName: "concert_captation_transaction_id_fkey"
+            columns: ["transaction_id"]
             isOneToOne: false
-            referencedRelation: "concert_expenses"
+            referencedRelation: "concert_transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -274,107 +274,6 @@ export type Database = {
           },
         ]
       }
-      concert_expenses: {
-        Row: {
-          amount: number
-          category: Database["public"]["Enums"]["expense_category"]
-          concert_id: string
-          created_at: string | null
-          created_by: string | null
-          description: string | null
-          id: string
-          paid_by: string | null
-          source_id: string | null
-          source_table: string | null
-          updated_at: string
-        }
-        Insert: {
-          amount: number
-          category: Database["public"]["Enums"]["expense_category"]
-          concert_id: string
-          created_at?: string | null
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          paid_by?: string | null
-          source_id?: string | null
-          source_table?: string | null
-          updated_at?: string
-        }
-        Update: {
-          amount?: number
-          category?: Database["public"]["Enums"]["expense_category"]
-          concert_id?: string
-          created_at?: string | null
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          paid_by?: string | null
-          source_id?: string | null
-          source_table?: string | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "concert_expenses_concert_id_fkey"
-            columns: ["concert_id"]
-            isOneToOne: false
-            referencedRelation: "concerts"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "concert_expenses_paid_by_fkey"
-            columns: ["paid_by"]
-            isOneToOne: false
-            referencedRelation: "app_users"
-            referencedColumns: ["email"]
-          },
-        ]
-      }
-      concert_incomes: {
-        Row: {
-          amount: number
-          category: Database["public"]["Enums"]["concert_income_category"]
-          collected_by: string | null
-          concert_id: string
-          created_at: string
-          created_by: string | null
-          description: string | null
-          id: string
-          updated_at: string
-        }
-        Insert: {
-          amount?: number
-          category: Database["public"]["Enums"]["concert_income_category"]
-          collected_by?: string | null
-          concert_id: string
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          updated_at?: string
-        }
-        Update: {
-          amount?: number
-          category?: Database["public"]["Enums"]["concert_income_category"]
-          collected_by?: string | null
-          concert_id?: string
-          created_at?: string
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "concert_incomes_concert_id_fkey"
-            columns: ["concert_id"]
-            isOneToOne: false
-            referencedRelation: "concerts"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       concert_lineup: {
         Row: {
           artist_name: string
@@ -454,7 +353,6 @@ export type Database = {
           concert_id: string
           created_at: string | null
           created_by: string | null
-          expense_id: string | null
           google_maps_url: string | null
           id: string
           lat: number | null
@@ -462,6 +360,7 @@ export type Database = {
           notes: string | null
           price: number | null
           status: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id: string | null
           updated_at: string | null
         }
         Insert: {
@@ -470,7 +369,6 @@ export type Database = {
           concert_id: string
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           google_maps_url?: string | null
           id?: string
           lat?: number | null
@@ -478,6 +376,7 @@ export type Database = {
           notes?: string | null
           price?: number | null
           status?: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -486,7 +385,6 @@ export type Database = {
           concert_id?: string
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           google_maps_url?: string | null
           id?: string
           lat?: number | null
@@ -494,6 +392,7 @@ export type Database = {
           notes?: string | null
           price?: number | null
           status?: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -512,10 +411,10 @@ export type Database = {
             referencedColumns: ["email"]
           },
           {
-            foreignKeyName: "concert_parking_expense_id_fkey"
-            columns: ["expense_id"]
+            foreignKeyName: "concert_parking_transaction_id_fkey"
+            columns: ["transaction_id"]
             isOneToOne: false
-            referencedRelation: "concert_expenses"
+            referencedRelation: "concert_transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -556,6 +455,65 @@ export type Database = {
             foreignKeyName: "concert_preparation_concert_id_fkey"
             columns: ["concert_id"]
             isOneToOne: true
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      concert_transactions: {
+        Row: {
+          amount: number
+          beneficiary: string
+          beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id: string
+          created_at: string | null
+          created_by: string | null
+          description: string | null
+          id: string
+          payer: string
+          payer_type: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable: boolean
+          source_id: string | null
+          source_table: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          amount?: number
+          beneficiary: string
+          beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id: string
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          payer: string
+          payer_type: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          amount?: number
+          beneficiary?: string
+          beneficiary_type?: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id?: string
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          payer?: string
+          payer_type?: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_transactions_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
             referencedRelation: "concerts"
             referencedColumns: ["id"]
           },
@@ -1576,13 +1534,6 @@ export type Database = {
     Enums: {
       captation_type: "photo" | "video" | "audio"
       comment_element_type: "description" | "hashtags" | "media" | "general"
-      concert_income_category:
-        | "merch"
-        | "billets"
-        | "bar"
-        | "subvention"
-        | "autre"
-        | "cachet"
       concert_preparation_status:
         | "not_started"
         | "in_progress"
@@ -1615,14 +1566,6 @@ export type Database = {
         | "pedale"
       equipment_check_status: "pending" | "ready" | "missing" | "issue"
       equipment_owner_type: "personal" | "shared"
-      expense_category:
-        | "transport"
-        | "hebergement"
-        | "repas"
-        | "materiel"
-        | "captation"
-        | "parking"
-        | "autre"
       media_source: "google_drive" | "spotify" | "upload"
       media_type: "photo" | "video" | "audio"
       parking_status: "reserved" | "to_book" | "not_needed" | "free_parking"
@@ -1639,6 +1582,7 @@ export type Database = {
         | "refused"
         | "published"
       publication_type: "post" | "story" | "reel"
+      transaction_party_type: "band" | "member" | "external"
       user_role: "admin" | "member"
       venue_type: "salle" | "festival" | "bar" | "autre" | "restaurant"
       version_status: "in_review" | "approved" | "refused"
@@ -1771,14 +1715,6 @@ export const Constants = {
     Enums: {
       captation_type: ["photo", "video", "audio"],
       comment_element_type: ["description", "hashtags", "media", "general"],
-      concert_income_category: [
-        "merch",
-        "billets",
-        "bar",
-        "subvention",
-        "autre",
-        "cachet",
-      ],
       concert_preparation_status: [
         "not_started",
         "in_progress",
@@ -1815,15 +1751,6 @@ export const Constants = {
       ],
       equipment_check_status: ["pending", "ready", "missing", "issue"],
       equipment_owner_type: ["personal", "shared"],
-      expense_category: [
-        "transport",
-        "hebergement",
-        "repas",
-        "materiel",
-        "captation",
-        "parking",
-        "autre",
-      ],
       media_source: ["google_drive", "spotify", "upload"],
       media_type: ["photo", "video", "audio"],
       parking_status: ["reserved", "to_book", "not_needed", "free_parking"],
@@ -1842,6 +1769,7 @@ export const Constants = {
         "published",
       ],
       publication_type: ["post", "story", "reel"],
+      transaction_party_type: ["band", "member", "external"],
       user_role: ["admin", "member"],
       venue_type: ["salle", "festival", "bar", "autre", "restaurant"],
       version_status: ["in_review", "approved", "refused"],

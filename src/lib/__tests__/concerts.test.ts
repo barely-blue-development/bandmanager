@@ -65,7 +65,7 @@ describe('concerts sync (E2E mode)', () => {
     window.history.pushState({}, '', '/?__e2e')
   })
 
-  it('syncs parking price with an expense', async () => {
+  it('syncs parking price with a transaction', async () => {
     const concert = await createConcert({
       date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
       date_end: null,
@@ -82,23 +82,23 @@ describe('concerts sync (E2E mode)', () => {
     await upsertParkingWithExpense(concert.id, { status: 'reserved', price: 10, address: 'Parking test' })
 
     const parking = await getParking(concert.id)
-    expect(parking?.expense_id).toBeTruthy()
+    expect(parking?.transaction_id).toBeTruthy()
 
     const expenses = await listExpenses(concert.id)
-    const parkingExpense = expenses.find((e) => e.category === 'parking')
+    const parkingExpense = expenses.find((e) => e.source_table === 'concert_parking')
     expect(parkingExpense?.amount).toBe(10)
     expect(parkingExpense?.source_table).toBe('concert_parking')
 
     await upsertParkingWithExpense(concert.id, { price: 0 })
 
     const parkingAfter = await getParking(concert.id)
-    expect(parkingAfter?.expense_id).toBeNull()
+    expect(parkingAfter?.transaction_id).toBeNull()
 
     const expensesAfter = await listExpenses(concert.id)
-    expect(expensesAfter.find((e) => e.category === 'parking')).toBeUndefined()
+    expect(expensesAfter.find((e) => e.source_table === 'concert_parking')).toBeUndefined()
   })
 
-  it('syncs paid captation with an expense and removes it when unpaid', async () => {
+  it('syncs paid captation with a transaction and removes it when unpaid', async () => {
     const concert = await createConcert({
       date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
       date_end: null,
@@ -124,19 +124,19 @@ describe('concerts sync (E2E mode)', () => {
       notes: null,
     })
 
-    expect(captation.expense_id).toBeTruthy()
+    expect(captation.transaction_id).toBeTruthy()
     let expenses = await listExpenses(concert.id)
-    expect(expenses.find((e) => e.category === 'captation')?.amount).toBe(50)
+    expect(expenses.find((e) => e.source_table === 'concert_captation')?.amount).toBe(50)
 
     await updateCaptationWithExpense(captation.id, { amount: 70 })
     expenses = await listExpenses(concert.id)
-    expect(expenses.find((e) => e.category === 'captation')?.amount).toBe(70)
+    expect(expenses.find((e) => e.source_table === 'concert_captation')?.amount).toBe(70)
 
     await updateCaptationWithExpense(captation.id, { is_paid: false })
     expenses = await listExpenses(concert.id)
-    expect(expenses.find((e) => e.category === 'captation')).toBeUndefined()
+    expect(expenses.find((e) => e.source_table === 'concert_captation')).toBeUndefined()
 
     const capAfter = await getCaptation(captation.id)
-    expect(capAfter?.expense_id).toBeNull()
+    expect(capAfter?.transaction_id).toBeNull()
   })
 })
