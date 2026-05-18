@@ -166,7 +166,7 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                 return (
                   <button
                     key={type}
-                    onClick={() => setTemplate(type)}
+                    onClick={() => { setTemplate(type); setStep(2) }}
                     className={cn(
                       'flex flex-col items-start gap-2 rounded-xl border p-4 text-left transition-all',
                       template === type
@@ -184,11 +184,6 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                   </button>
                 )
               })}
-            </div>
-            <div className="flex justify-end">
-              <Button disabled={!template} onClick={() => setStep(2)}>
-                Suivant
-              </Button>
             </div>
           </div>
         )}
