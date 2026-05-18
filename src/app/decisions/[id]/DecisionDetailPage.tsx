@@ -157,31 +157,14 @@ function VersionContent({ version, templateType }: { version: DecisionVersion; t
       )}
 
       {isMedia && version.content_urls && version.content_urls.length > 0 && (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {version.content_urls.map((item, i) => (
-            <div key={i} className="overflow-hidden rounded-xl border border-zinc-800">
-              {item.type === 'photo' ? (
-                <img
-                  src={item.url}
-                  alt={`Contenu ${i + 1}`}
-                  className="max-h-96 w-full object-contain bg-zinc-900"
-                  onError={(e) => {
-                    const el = e.currentTarget
-                    el.style.display = 'none'
-                    el.nextElementSibling?.removeAttribute('hidden')
-                  }}
-                />
-              ) : null}
-              <a
-                href={item.url}
-                target="_blank"
-                rel="noreferrer"
-                className={item.type === 'video' ? 'flex items-center gap-2 p-3 text-sm text-primary hover:underline' : 'hidden flex items-center gap-2 p-3 text-sm text-primary hover:underline'}
-              >
-                <ExternalLink className="h-4 w-4" />
-                {item.type === 'video' ? 'Voir la vidéo' : 'Ouvrir la photo'}
-              </a>
-            </div>
+            <DriveEmbed
+              key={i}
+              fileId={item.drive_file_id}
+              fileName={item.drive_file_name}
+              mimeType={item.drive_mime_type}
+            />
           ))}
         </div>
       )}
@@ -406,7 +389,9 @@ export default function DecisionDetailPage() {
         drive_file_name: draft.drive_file_name || null,
         drive_mime_type: draft.drive_mime_type || null,
         publication_date: draft.publication_date || null,
-        content_urls: draft.content_urls.length ? draft.content_urls : null,
+        content_urls: draft.content_files.length
+          ? draft.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
+          : null,
         content_text: draft.content_text || null,
         music: draft.music || null,
         tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,

@@ -42,7 +42,7 @@ export interface DecisionDraft {
     drive_file_name: string
     drive_mime_type: string
     publication_date: string
-    content_urls: { url: string; type: 'photo' | 'video' }[]
+    content_files: DriveFile[]
     content_text: string
     music: string
     tags: string
@@ -69,7 +69,7 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
   const [vDate, setVDate] = useState('')
   const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
   const [vPublicationDate, setVPublicationDate] = useState('')
-  const [vContentUrls, setVContentUrls] = useState<{ url: string; type: 'photo' | 'video' }[]>([])
+  const [vContentFiles, setVContentFiles] = useState<DriveFile[]>([])
   const [vContentText, setVContentText] = useState('')
   const [vMusic, setVMusic] = useState('')
   const [vTags, setVTags] = useState('')
@@ -91,7 +91,7 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
     setVDate('')
     setDriveFile(null)
     setVPublicationDate('')
-    setVContentUrls([])
+    setVContentFiles([])
     setVContentText('')
     setVMusic('')
     setVTags('')
@@ -103,12 +103,12 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
     onOpenChange(v)
   }
 
-  const handlePickerClick = () => {
+  const openFilePicker = (onPick: (file: DriveFile) => void) => {
     pickerActiveRef.current = true
     setDialogModal(false)
     openPicker(
       (file) => {
-        setDriveFile(file)
+        onPick(file)
         pickerActiveRef.current = false
         setDialogModal(true)
       },
@@ -119,11 +119,9 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
     )
   }
 
-  const addContentUrl = () => setVContentUrls((prev) => [...prev, { url: '', type: 'photo' }])
-  const updateContentUrl = (i: number, field: 'url' | 'type', value: string) => {
-    setVContentUrls((prev) => prev.map((item, idx) => idx === i ? { ...item, [field]: value } : item))
-  }
-  const removeContentUrl = (i: number) => setVContentUrls((prev) => prev.filter((_, idx) => idx !== i))
+  const handlePickerClick = () => openFilePicker((file) => setDriveFile(file))
+  const addContentFile = () => openFilePicker((file) => setVContentFiles((prev) => [...prev, file]))
+  const removeContentFile = (i: number) => setVContentFiles((prev) => prev.filter((_, idx) => idx !== i))
 
   const handleSubmit = async () => {
     if (!template || !title.trim()) return
@@ -142,7 +140,7 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
         drive_file_name: driveFile?.name ?? '',
         drive_mime_type: driveFile?.mimeType ?? '',
         publication_date: vPublicationDate,
-        content_urls: vContentUrls.filter((c) => c.url.trim()),
+        content_files: vContentFiles,
         content_text: vContentText.trim(),
         music: vMusic.trim(),
         tags: vTags.trim(),
@@ -294,25 +292,15 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
 
                   <div className="space-y-2">
                     <Label>Liste de contenus</Label>
-                    {vContentUrls.map((item, i) => (
-                      <div key={i} className="flex items-center gap-2">
-                        <Input
-                          value={item.url}
-                          onChange={(e) => updateContentUrl(i, 'url', e.target.value)}
-                          placeholder="https://…"
-                          className="flex-1 border-zinc-800 bg-zinc-900/50"
-                        />
+                    {vContentFiles.map((file, i) => (
+                      <div key={i} className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+                        <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
+                        <span className="flex-1 truncate text-sm text-zinc-200">{file.name}</span>
                         <button
                           type="button"
-                          onClick={() => updateContentUrl(i, 'type', item.type === 'photo' ? 'video' : 'photo')}
-                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
-                        >
-                          {item.type === 'photo' ? 'Photo' : 'Vidéo'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => removeContentUrl(i)}
+                          onClick={() => removeContentFile(i)}
                           className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                          aria-label="Retirer le fichier"
                         >
                           <X className="h-4 w-4" />
                         </button>
@@ -322,11 +310,11 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
                       type="button"
                       variant="outline"
                       size="sm"
-                      className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
-                      onClick={addContentUrl}
+                      className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                      onClick={addContentFile}
                     >
-                      <Plus className="mr-1.5 h-3.5 w-3.5" />
-                      Ajouter un média
+                      <Plus className="mr-1.5 h-3.5 w-3.5 text-[#4285F4]" />
+                      Ajouter un fichier Drive
                     </Button>
                   </div>
 

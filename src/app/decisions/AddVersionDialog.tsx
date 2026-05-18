@@ -18,7 +18,7 @@ export interface VersionDraft {
   drive_file_name: string
   drive_mime_type: string
   publication_date: string
-  content_urls: { url: string; type: 'photo' | 'video' }[]
+  content_files: DriveFile[]
   content_text: string
   music: string
   tags: string
@@ -50,7 +50,7 @@ export function AddVersionDialog({
   const [date, setDate] = useState('')
   const [driveFile, setDriveFile] = useState<DriveFile | null>(null)
   const [publicationDate, setPublicationDate] = useState('')
-  const [contentUrls, setContentUrls] = useState<{ url: string; type: 'photo' | 'video' }[]>([])
+  const [contentFiles, setContentFiles] = useState<DriveFile[]>([])
   const [contentText, setContentText] = useState('')
   const [music, setMusic] = useState('')
   const [tags, setTags] = useState('')
@@ -67,24 +67,24 @@ export function AddVersionDialog({
     setDate('')
     setDriveFile(null)
     setPublicationDate('')
-    setContentUrls([])
+    setContentFiles([])
     setContentText('')
     setMusic('')
     setTags('')
   }
 
   const handleOpenChange = (v: boolean) => {
-    if (!v && pickerActiveRef.current) return // keep dialog open while picker is active
+    if (!v && pickerActiveRef.current) return
     if (!v) reset()
     onOpenChange(v)
   }
 
-  const handlePickerClick = () => {
+  const openFilePicker = (onPick: (file: DriveFile) => void) => {
     pickerActiveRef.current = true
-    setDialogModal(false) // disable Radix focus trap so picker can receive interactions
+    setDialogModal(false)
     openPicker(
       (file) => {
-        setDriveFile(file)
+        onPick(file)
         pickerActiveRef.current = false
         setDialogModal(true)
       },
@@ -95,11 +95,9 @@ export function AddVersionDialog({
     )
   }
 
-  const addContentUrl = () => setContentUrls((prev) => [...prev, { url: '', type: 'photo' }])
-  const updateContentUrl = (i: number, field: 'url' | 'type', value: string) => {
-    setContentUrls((prev) => prev.map((item, idx) => idx === i ? { ...item, [field]: value } : item))
-  }
-  const removeContentUrl = (i: number) => setContentUrls((prev) => prev.filter((_, idx) => idx !== i))
+  const handlePickerClick = () => openFilePicker((file) => setDriveFile(file))
+  const addContentFile = () => openFilePicker((file) => setContentFiles((prev) => [...prev, file]))
+  const removeContentFile = (i: number) => setContentFiles((prev) => prev.filter((_, idx) => idx !== i))
 
   const handleSubmit = async () => {
     await onSubmit({
@@ -112,7 +110,7 @@ export function AddVersionDialog({
       drive_file_name: driveFile?.name ?? '',
       drive_mime_type: driveFile?.mimeType ?? '',
       publication_date: publicationDate,
-      content_urls: contentUrls.filter((c) => c.url.trim()),
+      content_files: contentFiles,
       content_text: contentText.trim(),
       music: music.trim(),
       tags: tags.trim(),
@@ -191,25 +189,15 @@ export function AddVersionDialog({
 
               <div className="space-y-2">
                 <Label>Liste de contenus</Label>
-                {contentUrls.map((item, i) => (
-                  <div key={i} className="flex items-center gap-2">
-                    <Input
-                      value={item.url}
-                      onChange={(e) => updateContentUrl(i, 'url', e.target.value)}
-                      placeholder="https://…"
-                      className="flex-1 border-zinc-800 bg-zinc-900/50"
-                    />
+                {contentFiles.map((file, i) => (
+                  <div key={i} className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+                    <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
+                    <span className="flex-1 truncate text-sm text-zinc-200">{file.name}</span>
                     <button
                       type="button"
-                      onClick={() => updateContentUrl(i, 'type', item.type === 'photo' ? 'video' : 'photo')}
-                      className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800"
-                    >
-                      {item.type === 'photo' ? 'Photo' : 'Vidéo'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => removeContentUrl(i)}
+                      onClick={() => removeContentFile(i)}
                       className="shrink-0 text-zinc-400 hover:text-zinc-200"
+                      aria-label="Retirer le fichier"
                     >
                       <X className="h-4 w-4" />
                     </button>
@@ -219,11 +207,11 @@ export function AddVersionDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
-                  onClick={addContentUrl}
+                  className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                  onClick={addContentFile}
                 >
-                  <Plus className="mr-1.5 h-3.5 w-3.5" />
-                  Ajouter un média
+                  <Plus className="mr-1.5 h-3.5 w-3.5 text-[#4285F4]" />
+                  Ajouter un fichier Drive
                 </Button>
               </div>
 

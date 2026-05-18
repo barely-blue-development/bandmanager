@@ -30,7 +30,7 @@ export interface DecisionVersion {
   drive_file_name: string | null
   drive_mime_type: string | null
   publication_date: string | null
-  content_urls: { url: string; type: 'photo' | 'video' }[] | null
+  content_urls: { drive_file_id: string; drive_file_name: string; drive_mime_type: string }[] | null
   content_text: string | null
   music: string | null
   tags: string[] | null
