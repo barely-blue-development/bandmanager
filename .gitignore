@@ -64,3 +64,5 @@ next-env.d.ts
 /public/uploads
 
 /debug
+supabase/.temp/
+.playwright-mcp/
