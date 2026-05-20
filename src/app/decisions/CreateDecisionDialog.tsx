@@ -159,7 +159,7 @@ export function CreateDecisionDialog({ open, onOpenChange, onSubmit, isSubmittin
         </DialogHeader>
 
         {step === 1 && (
-          <div className="space-y-4">
+          <div className="mt-2 space-y-4">
             <div className="grid grid-cols-2 gap-3">
               {TEMPLATES.map(([type, config]) => {
                 const Icon = TEMPLATE_ICONS[type]
