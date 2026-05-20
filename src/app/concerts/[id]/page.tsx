@@ -932,11 +932,11 @@ export default function ConcertDetailPage() {
                     Transactions
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Button size="sm" variant="outline" onClick={() => openCreateTransaction('income')} data-testid="income-add">
+                    <Button size="sm" variant="outline" className="border-green-600 text-green-700 hover:bg-green-50 hover:text-green-800 dark:border-green-700 dark:text-green-400 dark:hover:bg-green-950/40" onClick={() => openCreateTransaction('income')} data-testid="income-add">
                       <Plus className="mr-2 h-4 w-4" />
                       Entrée
                     </Button>
-                    <Button size="sm" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
+                    <Button size="sm" className="bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
                       <Plus className="mr-2 h-4 w-4" />
                       Sortie
                     </Button>
@@ -951,14 +951,19 @@ export default function ConcertDetailPage() {
                     {transactions.map((transaction) => {
                       const direction = getTransactionDirection(transaction)
                       const isSynced = Boolean(transaction.source_table)
+                      const isReimbursable = transaction.reimbursable
                       const rowClassName =
-                        direction === 'income'
+                        isReimbursable
+                          ? 'border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30'
+                          : direction === 'income'
                           ? 'border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-950/20'
                           : direction === 'expense'
                             ? 'border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20'
                             : 'border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20'
                       const amountClassName =
-                        direction === 'income'
+                        isReimbursable
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : direction === 'income'
                           ? 'text-green-700 dark:text-green-400'
                           : direction === 'expense'
                             ? 'text-red-700 dark:text-red-400'
@@ -970,10 +975,10 @@ export default function ConcertDetailPage() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className={cn('font-medium', amountClassName)}>{formatMoney(transaction.amount ?? 0)}</span>
-                              <Badge variant="outline">{getTransactionPartiesLabel(transaction, bandName)}</Badge>
-                              {transaction.reimbursable ? <Badge variant="outline">À rembourser</Badge> : null}
+                              {transaction.reimbursable ? <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">À rembourser</Badge> : null}
                             </div>
                             {transaction.description ? <p className="mt-1 text-sm text-muted-foreground">{transaction.description}</p> : null}
+                            <p className="mt-1 text-sm text-muted-foreground">{getTransactionPartiesLabel(transaction, bandName)}</p>
                             {transaction.source_table === 'concert_parking' ? (
                               <p className="mt-1 text-xs text-muted-foreground">Lié au parking (modifiez via la section Parking).</p>
                             ) : null}

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -103,11 +104,15 @@ export function TransactionFormDialog({
 }) {
   const [values, setValues] = useState<ConcertTransactionFormValues>(() => getInitialValues({ initial, preset, bandName }))
   const [errors, setErrors] = useState<Record<string, string>>({})
+  const [isPayerExpanded, setIsPayerExpanded] = useState(true)
+  const [isBeneficiaryExpanded, setIsBeneficiaryExpanded] = useState(true)
 
   useEffect(() => {
     if (!open) return
     setValues(getInitialValues({ initial, preset, bandName }))
     setErrors({})
+    setIsPayerExpanded(true)
+    setIsBeneficiaryExpanded(true)
   }, [open, initial, preset, bandName])
 
   const title = initial?.id ? 'Modifier la transaction' : 'Ajouter une transaction'
@@ -126,7 +131,6 @@ export function TransactionFormDialog({
       setErrors({})
       return true
     }
-
     const next: Record<string, string> = {}
     for (const issue of parsed.error.issues) {
       const key = issue.path.join('.')
@@ -247,48 +251,83 @@ export function TransactionFormDialog({
         </DialogHeader>
 
         <div className="grid gap-4 py-4">
-          <div className="grid gap-2">
-            <Label htmlFor="transaction-desc">Description *</Label>
-            <Input
-              id="transaction-desc"
-              value={values.description}
-              onChange={(event) => setValues((current) => ({ ...current, description: event.target.value }))}
-              placeholder="Ex: Billetterie cash, location, merch..."
-            />
-            {errors.description ? <p className="text-sm text-destructive">{errors.description}</p> : null}
-          </div>
-
-          <div className="grid gap-2">
-            <Label htmlFor="transaction-amount">Montant</Label>
-            <Input
-              id="transaction-amount"
-              type="number"
-              inputMode="decimal"
-              value={values.amount ?? 0}
-              onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value === '' ? 0 : Number(event.target.value) }))}
-            />
-            {errors.amount ? <p className="text-sm text-destructive">{errors.amount}</p> : null}
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="grid gap-2">
-              <Label>Payeur</Label>
-              {renderPartyField('payer')}
+          <section className="grid gap-4 rounded-lg border p-4">
+            <div>
+              <h3 className="font-medium">Description + montant</h3>
+              <p className="text-sm text-muted-foreground">Décrivez la transaction et son montant.</p>
             </div>
-            <div className="grid gap-2">
-              <Label>Bénéficiaire</Label>
-              {renderPartyField('beneficiary')}
-            </div>
-          </div>
 
-          <div className="flex items-center gap-2">
-            <Switch
-              id="transaction-reimbursable"
-              checked={values.reimbursable}
-              onCheckedChange={(checked) => setValues((current) => ({ ...current, reimbursable: checked }))}
-            />
-            <Label htmlFor="transaction-reimbursable">Remboursable par le groupe</Label>
-          </div>
+            <div className="grid gap-2">
+              <Label htmlFor="transaction-desc">Description *</Label>
+              <Input
+                id="transaction-desc"
+                value={values.description}
+                onChange={(event) => setValues((current) => ({ ...current, description: event.target.value }))}
+                placeholder="Ex: Billetterie cash, location, merch..."
+              />
+              {errors.description ? <p className="text-sm text-destructive">{errors.description}</p> : null}
+            </div>
+
+            <div className="grid gap-2">
+              <Label htmlFor="transaction-amount">Montant</Label>
+              <Input
+                id="transaction-amount"
+                type="number"
+                inputMode="decimal"
+                value={values.amount ?? 0}
+                onChange={(event) => setValues((current) => ({ ...current, amount: event.target.value === '' ? 0 : Number(event.target.value) }))}
+              />
+              {errors.amount ? <p className="text-sm text-destructive">{errors.amount}</p> : null}
+            </div>
+          </section>
+
+          <section className="grid gap-3 rounded-lg border p-4">
+            <button
+              type="button"
+              className="flex items-center justify-between gap-3 text-left"
+              onClick={() => setIsPayerExpanded((current) => !current)}
+            >
+              <div>
+                <h3 className="font-medium">Payeur</h3>
+                <p className="text-sm text-muted-foreground">Qui a payé cette transaction.</p>
+              </div>
+              {isPayerExpanded ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+            </button>
+
+            {isPayerExpanded ? renderPartyField('payer') : null}
+          </section>
+
+          <section className="grid gap-3 rounded-lg border p-4">
+            <button
+              type="button"
+              className="flex items-center justify-between gap-3 text-left"
+              onClick={() => setIsBeneficiaryExpanded((current) => !current)}
+            >
+              <div>
+                <h3 className="font-medium">Bénéficiaire</h3>
+                <p className="text-sm text-muted-foreground">Qui reçoit la transaction.</p>
+              </div>
+              {isBeneficiaryExpanded ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
+            </button>
+
+            {isBeneficiaryExpanded ? renderPartyField('beneficiary') : null}
+          </section>
+
+          <section className="grid gap-3 rounded-lg border p-4">
+            <div>
+              <h3 className="font-medium">Remboursable</h3>
+              <p className="text-sm text-muted-foreground">Indique si le groupe doit rembourser cette dépense.</p>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Switch
+                id="transaction-reimbursable"
+                checked={values.reimbursable}
+                onCheckedChange={(checked) => setValues((current) => ({ ...current, reimbursable: checked }))}
+              />
+              <Label htmlFor="transaction-reimbursable">Remboursable par le groupe</Label>
+            </div>
+          </section>
         </div>
 
         <DialogFooter>
