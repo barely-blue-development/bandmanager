@@ -104,15 +104,15 @@ export function TransactionFormDialog({
 }) {
   const [values, setValues] = useState<ConcertTransactionFormValues>(() => getInitialValues({ initial, preset, bandName }))
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [isPayerExpanded, setIsPayerExpanded] = useState(true)
-  const [isBeneficiaryExpanded, setIsBeneficiaryExpanded] = useState(true)
+  const [isPayerExpanded, setIsPayerExpanded] = useState(false)
+  const [isBeneficiaryExpanded, setIsBeneficiaryExpanded] = useState(false)
 
   useEffect(() => {
     if (!open) return
     setValues(getInitialValues({ initial, preset, bandName }))
     setErrors({})
-    setIsPayerExpanded(true)
-    setIsBeneficiaryExpanded(true)
+    setIsPayerExpanded(false)
+    setIsBeneficiaryExpanded(false)
   }, [open, initial, preset, bandName])
 
   const title = initial?.id ? 'Modifier la transaction' : 'Ajouter une transaction'
@@ -253,7 +253,7 @@ export function TransactionFormDialog({
         <div className="grid gap-4 py-4">
           <section className="grid gap-4 rounded-lg border p-4">
             <div>
-              <h3 className="font-medium">Description + montant</h3>
+              <h3 className="font-medium">Infos</h3>
               <p className="text-sm text-muted-foreground">Décrivez la transaction et son montant.</p>
             </div>
 
@@ -285,7 +285,13 @@ export function TransactionFormDialog({
             <button
               type="button"
               className="flex items-center justify-between gap-3 text-left"
-              onClick={() => setIsPayerExpanded((current) => !current)}
+              onClick={() => {
+                setIsPayerExpanded((current) => {
+                  const next = !current
+                  if (next) setIsBeneficiaryExpanded(false)
+                  return next
+                })
+              }}
             >
               <div>
                 <h3 className="font-medium">Payeur</h3>
@@ -301,7 +307,13 @@ export function TransactionFormDialog({
             <button
               type="button"
               className="flex items-center justify-between gap-3 text-left"
-              onClick={() => setIsBeneficiaryExpanded((current) => !current)}
+              onClick={() => {
+                setIsBeneficiaryExpanded((current) => {
+                  const next = !current
+                  if (next) setIsPayerExpanded(false)
+                  return next
+                })
+              }}
             >
               <div>
                 <h3 className="font-medium">Bénéficiaire</h3>
