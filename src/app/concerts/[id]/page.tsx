@@ -937,7 +937,7 @@ export default function ConcertDetailPage() {
                       <Plus className="mr-2 h-4 w-4" />
                       Entrée
                     </Button>
-                    <Button size="sm" className="bg-red-600 text-white hover:bg-red-700 dark:bg-red-700 dark:hover:bg-red-800" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
+                    <Button size="sm" variant="outline" className="border-red-600 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/40" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
                       <Plus className="mr-2 h-4 w-4" />
                       Sortie
                     </Button>
