@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import type { ConcertTransaction, TransactionPartyType } from '@/lib/concerts'
 import { concertTransactionSchema, type ConcertTransactionFormValues } from '@/lib/validators'
@@ -17,13 +16,10 @@ export type TransactionPartyPreset = {
   value: string
   type: TransactionPartyType
   group: string
+  isOther?: boolean
 }
 
-const partyTypeOptions: Array<{ value: TransactionPartyType; label: string }> = [
-  { value: 'band', label: 'Groupe' },
-  { value: 'member', label: 'Membre' },
-  { value: 'external', label: 'Tiers' },
-]
+const presetColumns = ['Rapide', 'Groupe', 'Salle', 'Contacts', 'Line-up', 'Membres', 'Autre'] as const
 
 function getInitialValues(params: {
   initial?: Partial<ConcertTransaction>
@@ -77,6 +73,16 @@ function partyPlaceholder(type: TransactionPartyType) {
   }
 }
 
+function findMatchingPreset(params: {
+  presets: TransactionPartyPreset[]
+  type: TransactionPartyType
+  value: string
+  bandName: string
+}) {
+  const normalizedValue = params.type === 'band' ? params.bandName : params.value.trim()
+  return params.presets.find((preset) => preset.type === params.type && !preset.isOther && preset.value === normalizedValue) ?? null
+}
+
 export function TransactionFormDialog({
   open,
   onOpenChange,
@@ -84,7 +90,6 @@ export function TransactionFormDialog({
   onSubmit,
   isSubmitting,
   bandName,
-  memberSuggestions,
   payerPresets,
   beneficiaryPresets,
   preset,
@@ -96,7 +101,6 @@ export function TransactionFormDialog({
   onSubmit: (values: ConcertTransactionFormValues) => Promise<void>
   isSubmitting?: boolean
   bandName: string
-  memberSuggestions: string[]
   payerPresets: TransactionPartyPreset[]
   beneficiaryPresets: TransactionPartyPreset[]
   preset: 'expense' | 'income'
@@ -106,18 +110,27 @@ export function TransactionFormDialog({
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [isPayerExpanded, setIsPayerExpanded] = useState(false)
   const [isBeneficiaryExpanded, setIsBeneficiaryExpanded] = useState(false)
+  const [selectedPayerPresetKey, setSelectedPayerPresetKey] = useState<string | null>(null)
+  const [selectedBeneficiaryPresetKey, setSelectedBeneficiaryPresetKey] = useState<string | null>(null)
+
+  const otherPayerPreset = useMemo(() => payerPresets.find((presetItem) => presetItem.isOther) ?? null, [payerPresets])
+  const otherBeneficiaryPreset = useMemo(() => beneficiaryPresets.find((presetItem) => presetItem.isOther) ?? null, [beneficiaryPresets])
 
   useEffect(() => {
     if (!open) return
-    setValues(getInitialValues({ initial, preset, bandName }))
+    const nextValues = getInitialValues({ initial, preset, bandName })
+    const matchingPayerPreset = findMatchingPreset({ presets: payerPresets, type: nextValues.payer_type, value: nextValues.payer, bandName })
+    const matchingBeneficiaryPreset = findMatchingPreset({ presets: beneficiaryPresets, type: nextValues.beneficiary_type, value: nextValues.beneficiary, bandName })
+
+    setValues(nextValues)
     setErrors({})
     setIsPayerExpanded(false)
     setIsBeneficiaryExpanded(false)
-  }, [open, initial, preset, bandName])
+    setSelectedPayerPresetKey(matchingPayerPreset?.key ?? otherPayerPreset?.key ?? null)
+    setSelectedBeneficiaryPresetKey(matchingBeneficiaryPreset?.key ?? otherBeneficiaryPreset?.key ?? null)
+  }, [open, initial, preset, bandName, payerPresets, beneficiaryPresets, otherPayerPreset?.key, otherBeneficiaryPreset?.key])
 
   const title = initial?.id ? 'Modifier la transaction' : 'Ajouter une transaction'
-  const payerSuggestionsId = useMemo(() => `payer-suggestions-${preset}`, [preset])
-  const beneficiarySuggestionsId = useMemo(() => `beneficiary-suggestions-${preset}`, [preset])
 
   const validate = () => {
     const normalized = {
@@ -152,90 +165,83 @@ export function TransactionFormDialog({
   const renderPartyField = (party: 'payer' | 'beneficiary') => {
     const typeKey = `${party}_type` as const
     const valueKey = party
-    const type = values[typeKey]
-    const suggestionId = party === 'payer' ? payerSuggestionsId : beneficiarySuggestionsId
     const presets = party === 'payer' ? payerPresets : beneficiaryPresets
-    const presetsByGroup = presets.reduce<Record<string, TransactionPartyPreset[]>>((acc, item) => {
-      acc[item.group] = [...(acc[item.group] ?? []), item]
-      return acc
-    }, {})
+    const selectedPresetKey = party === 'payer' ? selectedPayerPresetKey : selectedBeneficiaryPresetKey
+    const selectedPreset = presets.find((presetItem) => presetItem.key === selectedPresetKey) ?? null
+    const isOtherSelected = Boolean(selectedPreset?.isOther)
+    const presetsByGroup = presetColumns.map((column) => ({
+      column,
+      items: presets.filter((item) => item.group === column),
+    }))
+
+    const setSelectedPreset = (presetItem: TransactionPartyPreset) => {
+      setValues((current) => ({
+        ...current,
+        [typeKey]: presetItem.type,
+        [valueKey]: presetItem.isOther ? current[valueKey] : presetItem.type === 'band' ? bandName : presetItem.value,
+      }))
+
+      if (party === 'payer') {
+        setSelectedPayerPresetKey(presetItem.key)
+      } else {
+        setSelectedBeneficiaryPresetKey(presetItem.key)
+      }
+    }
 
     return (
       <div className="grid gap-2">
-        <Label>Type</Label>
-        <Select
-          value={type}
-          onValueChange={(nextType) => {
-            setValues((current) => ({
-              ...current,
-              [typeKey]: nextType as TransactionPartyType,
-              [valueKey]: nextType === 'band' ? bandName : current[valueKey],
-            }))
-          }}
-        >
-          <SelectTrigger>
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {partyTypeOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
-        <Label htmlFor={`${party}-name`}>{party === 'payer' ? 'Nom du payeur' : 'Nom du bénéficiaire'}</Label>
-        <Input
-          id={`${party}-name`}
-          value={type === 'band' ? bandName : values[valueKey]}
-          onChange={(event) => setValues((current) => ({ ...current, [valueKey]: event.target.value }))}
-          placeholder={partyPlaceholder(type)}
-          list={type === 'member' ? suggestionId : undefined}
-          disabled={type === 'band'}
-        />
-        {type === 'member' ? (
-          <datalist id={suggestionId}>
-            {memberSuggestions.map((member) => (
-              <option key={member} value={member} />
-            ))}
-          </datalist>
-        ) : null}
-        {errors[valueKey] ? <p className="text-sm text-destructive">{errors[valueKey]}</p> : null}
-
-        {presets.length > 0 ? (
-          <div className="grid gap-2 pt-1">
-            <Label className="text-xs uppercase tracking-wide text-muted-foreground">Presets rapides</Label>
-            {Object.entries(presetsByGroup).map(([group, items]) => (
-              <div key={group} className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">{group}</p>
-                <div className="flex flex-wrap gap-2">
-                  {items.map((item) => {
-                    const isActive = values[typeKey] === item.type && (item.type === 'band' || values[valueKey] === item.value)
-                    return (
-                      <button
-                        key={item.key}
-                        type="button"
-                        className="text-left"
-                        onClick={() => {
-                          setValues((current) => ({
-                            ...current,
-                            [typeKey]: item.type,
-                            [valueKey]: item.type === 'band' ? bandName : item.value,
-                          }))
-                        }}
-                      >
-                        <Badge variant={isActive ? 'default' : 'outline'} className="cursor-pointer hover:bg-muted">
+        <Label>{party === 'payer' ? 'Sélection du payeur' : 'Sélection du bénéficiaire'}</Label>
+        <div className="overflow-x-auto overflow-y-auto rounded-md border">
+          <div className="grid min-w-[900px] grid-cols-7 gap-px bg-border">
+            {presetsByGroup.map(({ column, items }) => (
+              <div key={column} className="grid auto-rows-min gap-px bg-border">
+                <div className="bg-muted px-3 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {column}
+                </div>
+                <div className="flex max-h-56 min-h-24 flex-col gap-px overflow-y-auto bg-border">
+                  {items.length === 0 ? (
+                    <div className="flex-1 bg-background px-3 py-2 text-xs text-muted-foreground">Aucun</div>
+                  ) : (
+                    items.map((item) => {
+                      const isActive = selectedPresetKey === item.key
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          className={isActive ? 'bg-primary px-3 py-2 text-left text-sm text-primary-foreground' : 'bg-background px-3 py-2 text-left text-sm hover:bg-muted'}
+                          onClick={() => setSelectedPreset(item)}
+                        >
                           {item.label}
-                        </Badge>
-                      </button>
-                    )
-                  })}
+                        </button>
+                      )
+                    })
+                  )}
                 </div>
               </div>
             ))}
           </div>
+        </div>
+
+        {selectedPreset ? (
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <Badge variant="outline">{selectedPreset.group}</Badge>
+            <Badge variant="secondary">{selectedPreset.type === 'band' ? 'Groupe' : selectedPreset.type === 'member' ? 'Membre' : 'Tiers'}</Badge>
+          </div>
         ) : null}
+
+        {isOtherSelected ? (
+          <div className="grid gap-2">
+            <Label htmlFor={`${party}-name`}>{party === 'payer' ? 'Nom du payeur' : 'Nom du bénéficiaire'}</Label>
+            <Input
+              id={`${party}-name`}
+              value={values[valueKey]}
+              onChange={(event) => setValues((current) => ({ ...current, [valueKey]: event.target.value }))}
+              placeholder={partyPlaceholder(selectedPreset?.type ?? 'external')}
+            />
+          </div>
+        ) : null}
+
+        {errors[valueKey] ? <p className="text-sm text-destructive">{errors[valueKey]}</p> : null}
       </div>
     )
   }

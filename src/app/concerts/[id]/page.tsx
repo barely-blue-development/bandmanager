@@ -280,9 +280,10 @@ export default function ConcertDetailPage() {
       { key: 'public', label: 'Public', value: 'Public', type: 'external', group: 'Rapide' },
       { key: 'band', label: bandName, value: bandName, type: 'band', group: 'Groupe' },
       ...(venue?.name ? [{ key: `venue:${venue.name}`, label: venue.name, value: venue.name, type: 'external' as const, group: 'Salle' }] : []),
-      ...concertContactNames.map((name) => ({ key: `contact:${name}`, label: name, value: name, type: 'external' as const, group: 'Contacts liés' })),
+      ...concertContactNames.map((name) => ({ key: `contact:${name}`, label: name, value: name, type: 'external' as const, group: 'Contacts' })),
       ...lineUpGroupNames.map((name) => ({ key: `lineup:${name}`, label: name, value: name, type: 'external' as const, group: 'Line-up' })),
       ...memberSuggestions.map((name) => ({ key: `member:${name}`, label: name, value: name, type: 'member' as const, group: 'Membres' })),
+      { key: 'other', label: 'Autre', value: '', type: 'external', group: 'Autre', isOther: true },
     ])
   }, [bandName, venue?.name, concertContactNames, lineUpGroupNames, memberSuggestions])
 
@@ -1151,7 +1152,6 @@ export default function ConcertDetailPage() {
         onSubmit={submitTransaction}
         isSubmitting={isSavingTransaction}
         bandName={bandName}
-        memberSuggestions={memberSuggestions}
         payerPresets={payerPresets}
         beneficiaryPresets={beneficiaryPresets}
         preset={transactionPreset}
