@@ -6,6 +6,7 @@ import { LoginPage } from './app/login/LoginPage'
 import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
 import ConcertsPage from './app/concerts/page'
 import CalendarPage from './app/calendar/page'
+import FinancesPage from './app/finances/page'
 import MapPage from './app/map/page'
 import StatsPage from './app/stats/page'
 import { UsersPage } from './app/settings/users/UsersPage'
@@ -52,6 +53,7 @@ export function App() {
             <Route path="concerts/*" element={<ConcertsPage />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="map" element={<MapPage />} />
+            <Route path="finances" element={<FinancesPage />} />
             <Route path="stats" element={<StatsPage />} />
             <Route path="contacts/*" element={<ContactsPage />} />
             <Route path="venues/*" element={<VenuesPage />} />

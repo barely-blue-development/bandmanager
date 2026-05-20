@@ -48,6 +48,16 @@ export const concertIncomeSchema = z.object({
   amount: z.coerce.number().nonnegative('Montant invalide'),
 })
 
+export const concertTransactionSchema = z.object({
+  description: z.string().min(1, 'Description requise'),
+  amount: z.coerce.number().nonnegative('Montant invalide'),
+  payer: z.string().min(1, 'Payeur requis'),
+  payer_type: z.enum(['band', 'member', 'external']),
+  beneficiary: z.string().min(1, 'Bénéficiaire requis'),
+  beneficiary_type: z.enum(['band', 'member', 'external']),
+  reimbursable: z.boolean().default(false),
+})
+
 export const concertParkingSchema = z.object({
   status: z.enum(['reserved', 'to_book', 'not_needed', 'free_parking']),
   address: z.string().optional().nullable(),
@@ -110,6 +120,7 @@ export type ContactFormValues = z.infer<typeof contactSchema>
 export type ConcertFormValues = z.infer<typeof concertSchema>
 export type ConcertExpenseFormValues = z.infer<typeof concertExpenseSchema>
 export type ConcertIncomeFormValues = z.infer<typeof concertIncomeSchema>
+export type ConcertTransactionFormValues = z.infer<typeof concertTransactionSchema>
 export type ConcertParkingFormValues = z.infer<typeof concertParkingSchema>
 export type ConcertCaptationFormValues = z.infer<typeof concertCaptationSchema>
 export type ConcertLineupFormValues = z.infer<typeof concertLineupSchema>
