@@ -3,7 +3,8 @@ import { Link } from 'react-router-dom'
 import { Coins, Receipt, User } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { summarizeTransactions, getBandDisplayName } from '@/lib/finances'
+import { summarizeTransactions } from '@/lib/finances'
+import { getBandDisplayName } from '@/lib/group-settings'
 import { formatDateTime, formatMoney, listAllTransactions, listConcerts, type Concert, type ConcertTransaction } from '@/lib/concerts'
 import { listVenues, type Venue } from '@/lib/venues'
 

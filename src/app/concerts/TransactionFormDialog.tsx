@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -8,6 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch'
 import type { ConcertTransaction, TransactionPartyType } from '@/lib/concerts'
 import { concertTransactionSchema, type ConcertTransactionFormValues } from '@/lib/validators'
+
+export type TransactionPartyPreset = {
+  key: string
+  label: string
+  value: string
+  type: TransactionPartyType
+  group: string
+}
 
 const partyTypeOptions: Array<{ value: TransactionPartyType; label: string }> = [
   { value: 'band', label: 'Groupe' },
@@ -75,6 +84,8 @@ export function TransactionFormDialog({
   isSubmitting,
   bandName,
   memberSuggestions,
+  payerPresets,
+  beneficiaryPresets,
   preset,
   submitTestId,
 }: {
@@ -85,6 +96,8 @@ export function TransactionFormDialog({
   isSubmitting?: boolean
   bandName: string
   memberSuggestions: string[]
+  payerPresets: TransactionPartyPreset[]
+  beneficiaryPresets: TransactionPartyPreset[]
   preset: 'expense' | 'income'
   submitTestId?: string
 }) {
@@ -137,10 +150,15 @@ export function TransactionFormDialog({
     const valueKey = party
     const type = values[typeKey]
     const suggestionId = party === 'payer' ? payerSuggestionsId : beneficiarySuggestionsId
+    const presets = party === 'payer' ? payerPresets : beneficiaryPresets
+    const presetsByGroup = presets.reduce<Record<string, TransactionPartyPreset[]>>((acc, item) => {
+      acc[item.group] = [...(acc[item.group] ?? []), item]
+      return acc
+    }, {})
 
     return (
       <div className="grid gap-2">
-        <Label>{party === 'payer' ? 'Type' : 'Type'}</Label>
+        <Label>Type</Label>
         <Select
           value={type}
           onValueChange={(nextType) => {
@@ -180,6 +198,40 @@ export function TransactionFormDialog({
           </datalist>
         ) : null}
         {errors[valueKey] ? <p className="text-sm text-destructive">{errors[valueKey]}</p> : null}
+
+        {presets.length > 0 ? (
+          <div className="grid gap-2 pt-1">
+            <Label className="text-xs uppercase tracking-wide text-muted-foreground">Presets rapides</Label>
+            {Object.entries(presetsByGroup).map(([group, items]) => (
+              <div key={group} className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">{group}</p>
+                <div className="flex flex-wrap gap-2">
+                  {items.map((item) => {
+                    const isActive = values[typeKey] === item.type && (item.type === 'band' || values[valueKey] === item.value)
+                    return (
+                      <button
+                        key={item.key}
+                        type="button"
+                        className="text-left"
+                        onClick={() => {
+                          setValues((current) => ({
+                            ...current,
+                            [typeKey]: item.type,
+                            [valueKey]: item.type === 'band' ? bandName : item.value,
+                          }))
+                        }}
+                      >
+                        <Badge variant={isActive ? 'default' : 'outline'} className="cursor-pointer hover:bg-muted">
+                          {item.label}
+                        </Badge>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
     )
   }

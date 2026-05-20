@@ -3,6 +3,7 @@ import { fr } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
 import { e2eStorageGet, e2eStorageSet, e2eUuid, isE2EMode } from '@/lib/e2e'
 import { setConcertContacts } from '@/lib/concert-contacts'
+import { getBandDisplayName } from '@/lib/group-settings'
 import type { Database } from '@/types/supabase'
 
 export type Concert = Database['public']['Tables']['concerts']['Row']
@@ -229,7 +230,7 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
     e2eStorageSet(E2E_CONCERTS_KEY, [concert, ...rows])
     await setConcertContacts(concert.id, contactIds)
 
-    const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Notre groupe' : 'Notre groupe'
+    const bandName = getBandDisplayName()
 
     // Auto-create lineup entry for our band
     await addLineupItem({
@@ -250,7 +251,7 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
 
   await setConcertContacts((data as Concert).id, contactIds)
 
-  const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Notre groupe' : 'Notre groupe'
+  const bandName = getBandDisplayName()
 
   // Auto-create lineup entry for our band
   await addLineupItem({

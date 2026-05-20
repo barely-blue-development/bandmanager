@@ -27,7 +27,8 @@ import { toast } from '@/hooks/use-toast'
 import { listAppUsers, type AppUser } from '@/lib/app-users'
 import type { Contact } from '@/lib/contacts'
 import { listContacts } from '@/lib/contacts'
-import { summarizeTransactions, getBandDisplayName, getTransactionDirection, getTransactionPartiesLabel } from '@/lib/finances'
+import { summarizeTransactions, getTransactionDirection, getTransactionPartiesLabel } from '@/lib/finances'
+import { getBandDisplayName, getBandMemberNames } from '@/lib/group-settings'
 import { geocodeAddress } from '@/lib/google-maps'
 import {
   computePreparationStatus,
@@ -72,7 +73,7 @@ import { ConcertFormDialog, type ConcertDraft } from '../ConcertFormDialog'
 import { ParkingFormDialog, type ParkingDraft } from '../ParkingFormDialog'
 import { CaptationFormDialog, type CaptationDraft } from '../CaptationFormDialog'
 import { LineupItemFormDialog, type LineupDraft } from '../LineupItemFormDialog'
-import { TransactionFormDialog } from '../TransactionFormDialog'
+import { TransactionFormDialog, type TransactionPartyPreset } from '../TransactionFormDialog'
 
 const statusOptions: Array<{ value: ConcertStatus; label: string }> = [
   { value: 'contacted', label: 'Contacté' },
@@ -122,6 +123,10 @@ function preparationBadge(status: ConcertPreparationStatus) {
 
 function contactLabel(c: Contact) {
   return [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
+}
+
+function uniqueByKey<T extends { key: string }>(items: T[]) {
+  return [...new Map(items.map((item) => [item.key, item])).values()]
 }
 
 export default function ConcertDetailPage() {
@@ -251,10 +256,37 @@ export default function ConcertDetailPage() {
   const contact = useMemo(() => (concert?.contact_id ? contactById.get(concert.contact_id) ?? null : null), [concert?.contact_id, contactById])
 
   const financeSummary = useMemo(() => summarizeTransactions(transactions, bandName), [transactions, bandName])
+  const configuredBandMembers = useMemo(() => getBandMemberNames(), [])
   const memberSuggestions = useMemo(
-    () => members.filter((member) => member.is_active !== false).map((member) => member.name?.trim() || member.email).filter(Boolean),
-    [members]
+    () => {
+      const appUserMembers = members.filter((member) => member.is_active !== false).map((member) => member.name?.trim() || member.email).filter(Boolean)
+      return [...new Set([...configuredBandMembers, ...appUserMembers])]
+    },
+    [configuredBandMembers, members]
   )
+
+  const lineUpGroupNames = useMemo(
+    () => [...new Set(lineup.filter((item) => !item.is_our_band).map((item) => item.artist_name?.trim()).filter(Boolean))],
+    [lineup]
+  )
+
+  const concertContactNames = useMemo(
+    () => concertContacts.map((item) => contactById.get(item.contact_id)).filter(Boolean).map((item) => contactLabel(item as Contact)),
+    [concertContacts, contactById]
+  )
+
+  const payerPresets = useMemo<TransactionPartyPreset[]>(() => {
+    return uniqueByKey([
+      { key: 'public', label: 'Public', value: 'Public', type: 'external', group: 'Rapide' },
+      { key: 'band', label: bandName, value: bandName, type: 'band', group: 'Groupe' },
+      ...(venue?.name ? [{ key: `venue:${venue.name}`, label: venue.name, value: venue.name, type: 'external' as const, group: 'Salle' }] : []),
+      ...concertContactNames.map((name) => ({ key: `contact:${name}`, label: name, value: name, type: 'external' as const, group: 'Contacts liés' })),
+      ...lineUpGroupNames.map((name) => ({ key: `lineup:${name}`, label: name, value: name, type: 'external' as const, group: 'Line-up' })),
+      ...memberSuggestions.map((name) => ({ key: `member:${name}`, label: name, value: name, type: 'member' as const, group: 'Membres' })),
+    ])
+  }, [bandName, venue?.name, concertContactNames, lineUpGroupNames, memberSuggestions])
+
+  const beneficiaryPresets = useMemo<TransactionPartyPreset[]>(() => payerPresets, [payerPresets])
 
 
 
@@ -1115,6 +1147,8 @@ export default function ConcertDetailPage() {
         isSubmitting={isSavingTransaction}
         bandName={bandName}
         memberSuggestions={memberSuggestions}
+        payerPresets={payerPresets}
+        beneficiaryPresets={beneficiaryPresets}
         preset={transactionPreset}
         submitTestId={transactionPreset === 'income' ? 'income-submit' : 'expense-submit'}
       />

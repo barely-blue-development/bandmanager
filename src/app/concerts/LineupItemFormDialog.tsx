@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { ConcertLineup } from '@/lib/concerts'
+import { getBandDisplayName } from '@/lib/group-settings'
 import { concertLineupSchema, type ConcertLineupFormValues } from '@/lib/validators'
 
 export type LineupDraft = {
@@ -27,7 +28,7 @@ export function LineupItemFormDialog({
   onSubmit: (draft: LineupDraft) => Promise<void>
   isSubmitting?: boolean
 }) {
-  const bandName = useMemo(() => localStorage.getItem('band_name') || '', [])
+  const bandName = useMemo(() => getBandDisplayName(), [])
 
   const [values, setValues] = useState<ConcertLineupFormValues>(() => ({
     artist_name: initial?.id ? (initial.artist_name ?? '') : (initial?.artist_name || bandName),

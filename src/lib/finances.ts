@@ -1,4 +1,5 @@
 import type { ConcertTransaction, TransactionPartyType } from '@/lib/concerts'
+import { getBandDisplayName } from '@/lib/group-settings'
 
 export type FinanceFlowRow = {
   key: string
@@ -36,11 +37,6 @@ function normalizePartyName(name: string | null | undefined, type: TransactionPa
   if (trimmed) return trimmed
   if (type === 'member') return 'Membre'
   return 'Tiers'
-}
-
-export function getBandDisplayName() {
-  if (typeof window === 'undefined') return 'Notre groupe'
-  return localStorage.getItem('band_name') || 'Notre groupe'
 }
 
 function toExternalInternalFlow(transaction: ConcertTransaction, bandName: string): FinanceFlowRow | null {
