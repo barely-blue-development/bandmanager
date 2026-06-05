@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Coins, Receipt, User } from 'lucide-react'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { summarizeTransactions } from '@/lib/finances'
 import { getBandDisplayName } from '@/lib/group-settings'
 import { formatDateTime, formatMoney, listAllTransactions, listConcerts, type Concert, type ConcertTransaction } from '@/lib/concerts'
@@ -83,36 +83,46 @@ export default function FinancesPage() {
 
       {!isLoading && !error ? (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Recettes</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-green-600 dark:text-green-500">{formatMoney(financeSummary.revenueTotal)}</div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Dépenses</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="text-2xl font-bold text-destructive">{formatMoney(financeSummary.expensesTotal)}</div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm font-medium text-muted-foreground">Balance</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className={financeSummary.balance >= 0 ? 'text-2xl font-bold text-green-600 dark:text-green-500' : 'text-2xl font-bold text-destructive'}>
-                  {financeSummary.balance > 0 ? '+' : ''}{formatMoney(financeSummary.balance)}
+          <Card>
+            <CardContent className="pt-6">
+              <div className="space-y-3 bg-muted/20 p-4 rounded-lg border">
+                <div className="flex justify-between items-end text-sm font-medium">
+                  <div className="flex flex-col">
+                    <span className="text-muted-foreground text-xs uppercase tracking-wider">Recettes</span>
+                    <span className="text-green-600 dark:text-green-500 font-semibold">{formatMoney(financeSummary.revenueTotal)}</span>
+                  </div>
+                  <div className="flex flex-col items-center">
+                    <span className="text-muted-foreground text-xs uppercase tracking-wider">Balance</span>
+                    <span className={`text-lg font-bold ${financeSummary.balance >= 0 ? 'text-green-600 dark:text-green-500' : 'text-destructive'}`}>
+                      {financeSummary.balance > 0 ? '+' : ''}{formatMoney(financeSummary.balance)}
+                    </span>
+                  </div>
+                  <div className="flex flex-col text-right">
+                    <span className="text-muted-foreground text-xs uppercase tracking-wider">Dépenses</span>
+                    <span className="text-destructive font-semibold">{formatMoney(financeSummary.expensesTotal)}</span>
+                  </div>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
+
+                <div className="relative h-6 w-full rounded-md overflow-hidden flex bg-muted/50 border shadow-inner">
+                  <div className="absolute left-1/2 top-0 bottom-0 w-[2px] bg-foreground/50 z-10" />
+                  {financeSummary.revenueTotal === 0 && financeSummary.expensesTotal === 0 ? (
+                    <div className="w-full h-full bg-muted" />
+                  ) : (
+                    <>
+                      <div
+                        className="bg-green-500/80 dark:bg-green-600/80 h-full transition-all"
+                        style={{ width: `${(financeSummary.revenueTotal / (financeSummary.revenueTotal + financeSummary.expensesTotal)) * 100}%` }}
+                      />
+                      <div
+                        className="bg-destructive/80 h-full transition-all"
+                        style={{ width: `${(financeSummary.expensesTotal / (financeSummary.revenueTotal + financeSummary.expensesTotal)) * 100}%` }}
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
 
           <div className="grid gap-3 lg:grid-cols-[1.1fr_0.9fr]">
             <Card>
@@ -157,11 +167,15 @@ export default function FinancesPage() {
                   financeSummary.consolidatedFlows.map((flow) => (
                     <div key={flow.key} className="flex items-center justify-between gap-3 rounded-md border p-3">
                       <div>
-                        <p className="font-medium">{flow.leftParty} / {flow.rightParty}</p>
+                        <p className="font-medium">
+                          {flow.amount >= 0 ? flow.leftParty : flow.rightParty}
+                          {' → '}
+                          {flow.amount >= 0 ? flow.rightParty : flow.leftParty}
+                        </p>
                         <p className="text-sm text-muted-foreground">Flux net consolidé</p>
                       </div>
                       <span className={flow.amount >= 0 ? 'font-semibold text-green-600 dark:text-green-500' : 'font-semibold text-destructive'}>
-                        {flow.amount > 0 ? '+' : ''}{formatMoney(flow.amount)}
+                        {formatMoney(Math.abs(flow.amount))}
                       </span>
                     </div>
                   ))
