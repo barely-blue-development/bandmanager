@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Coins, Receipt, User } from 'lucide-react'
 
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { summarizeTransactions } from '@/lib/finances'
 import { getBandDisplayName } from '@/lib/group-settings'
 import { formatDateTime, formatMoney, listAllTransactions, listConcerts, type Concert, type ConcertTransaction } from '@/lib/concerts'
