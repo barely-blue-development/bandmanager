@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js'
 import { asyncMutexLock } from './supabase-lock'
 import type { Database } from '../types/supabase'
 
@@ -71,7 +71,11 @@ if (!supabaseAnonKey) {
   throw new Error('Missing VITE_SUPABASE_ANON_KEY environment variable')
 }
 
-type SupabaseClientType = ReturnType<typeof createClient<Database>>
+type SchemaName = 'public'
+type SupabaseClientType = SupabaseClient<Database, SchemaName>
+type SupabaseAuthOptionsWithLockTimeout = NonNullable<SupabaseClientOptions<SchemaName>['auth']> & {
+  lockAcquireTimeout: number
+}
 
 declare global {
   var __bandmanager_supabase__: SupabaseClientType | undefined
@@ -167,19 +171,23 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 
+const authOptions: SupabaseAuthOptionsWithLockTimeout = {
+  autoRefreshToken: true,
+  persistSession: true,
+  detectSessionInUrl: true,
+  lock: asyncMutexLock,
+  lockAcquireTimeout: LOCK_ACQUIRE_TIMEOUT_MS,
+}
+
+const clientOptions: SupabaseClientOptions<SchemaName> = {
+  auth: authOptions,
+  global: {
+    fetch: deduplicatedFetch,
+  },
+}
+
 const createSupabaseClient = (): SupabaseClientType =>
-  createClient<Database>(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
-      lock: asyncMutexLock,
-      lockAcquireTimeout: LOCK_ACQUIRE_TIMEOUT_MS,
-    },
-    global: {
-      fetch: deduplicatedFetch,
-    },
-  })
+  createClient<Database, SchemaName>(supabaseUrl, supabaseAnonKey, clientOptions)
 
 export const supabase: SupabaseClientType =
   globalThis.__bandmanager_supabase__ ?? createSupabaseClient()
