@@ -125,6 +125,7 @@ describe('AuthContext', () => {
     })
 
     expect(callbackSettled).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('loading')).toHaveTextContent('true')
     await waitFor(() => {
       expect(screen.getByTestId('authenticated')).toHaveTextContent('true')
     })
@@ -135,6 +136,10 @@ describe('AuthContext', () => {
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('false')
     })
   })
 })

@@ -38,10 +38,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [appUser, setAppUser] = useState<AppUser | null>(null)
-  const [isLoading, setIsLoading] = useState(true)
+  const [isAuthLoading, setIsAuthLoading] = useState(true)
+  const [isAppUserResolved, setIsAppUserResolved] = useState(false)
 
   const safeSetIsLoading = useCallback((value: boolean) => {
-    setIsLoading(value)
+    setIsAuthLoading(value)
   }, [])
 
   const fetchAppUser = useCallback(async (email: string): Promise<AppUser | null> => {
@@ -83,6 +84,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const email = currentUser?.email ?? null
       if (!currentUser || !email) {
         if (!cancelled) setAppUser(null)
+        if (!cancelled) setIsAppUserResolved(true)
         return
       }
 
@@ -111,12 +113,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const userData = await fetchAppUser(email)
-        if (!cancelled) setAppUser(userData)
+        if (!cancelled) {
+          setAppUser(userData)
+          setIsAppUserResolved(true)
+        }
 
         console.debug(`[AuthContext] syncSessionDependencies complete (${reason}) in ${Date.now() - startedAt}ms`)
       } catch (error) {
         console.error(`[AuthContext] syncSessionDependencies failed (${reason})`, error)
-        if (!cancelled) setAppUser(null)
+        if (!cancelled) {
+          setAppUser(null)
+          setIsAppUserResolved(true)
+        }
       }
     }
 
@@ -125,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession({ user: e2eUser } as unknown as Session)
       setUser(e2eUser)
       setAppUser(getE2EAppUser())
+      setIsAppUserResolved(true)
       safeSetIsLoading(false)
       return
     }
@@ -161,7 +170,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(session?.user ?? null)
 
         if (session?.user?.email) {
+          setIsAppUserResolved(false)
           await syncSessionDependencies('initial-session', session, { upsertIdentity: true })
+        } else {
+          setIsAppUserResolved(true)
         }
       } catch (error) {
         if (isAbortError(error)) {
@@ -176,6 +188,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(null)
             setUser(null)
             setAppUser(null)
+            setIsAppUserResolved(true)
           }
         }
       } finally {
@@ -197,17 +210,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         setSession(session)
         setUser(session?.user ?? null)
-        safeSetIsLoading(false)
 
         if (!session?.user?.email) {
           setAppUser(null)
+          setIsAppUserResolved(true)
           return
         }
 
         const shouldRefreshAppUser = event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED'
         if (!shouldRefreshAppUser) {
+          setIsAppUserResolved(true)
           return
         }
+
+        setIsAppUserResolved(false)
 
         queueMicrotask(() => {
           void syncSessionDependencies(`auth-change:${event}`, session, {
@@ -278,6 +294,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
+  const isLoading = isAuthLoading || (!!user?.email && !isAppUserResolved)
   const isActive = !!appUser?.is_active
   const isAdmin = appUser?.role === 'admin'
 
