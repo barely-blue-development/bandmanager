@@ -3,6 +3,7 @@ import { fr } from 'date-fns/locale'
 import { supabase } from '@/lib/supabase'
 import { e2eStorageGet, e2eStorageSet, e2eUuid, isE2EMode } from '@/lib/e2e'
 import { setConcertContacts } from '@/lib/concert-contacts'
+import { notifyConcertCreated } from '@/lib/concert-notifications'
 import { getBandDisplayName } from '@/lib/group-settings'
 import type { Database } from '@/types/supabase'
 
@@ -243,6 +244,10 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
       notes: null,
     })
 
+    void notifyConcertCreated({ concertId: concert.id }).catch((error) => {
+      console.error('Failed to send concert creation notification:', error)
+    })
+
     return concert
   }
 
@@ -262,6 +267,10 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
     slot_start: null,
     slot_end: null,
     notes: null,
+  })
+
+  void notifyConcertCreated({ concertId: (data as Concert).id }).catch((error) => {
+    console.error('Failed to send concert creation notification:', error)
   })
 
   return data as Concert

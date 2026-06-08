@@ -59,7 +59,7 @@ export function SettingsNotificationsPage() {
             <div>
                 <h2 className="text-xl font-semibold">Notifications</h2>
                 <p className="text-sm text-muted-foreground">
-                    Activez les notifications push pour rappeler aux membres de remplir leur checklist de préparation.
+                    Activez les notifications push pour être prévenu lors de la création d'un concert et pour les rappels de checklist de préparation.
                 </p>
             </div>
 
@@ -70,7 +70,7 @@ export function SettingsNotificationsPage() {
                         Rappels checklist de préparation
                     </CardTitle>
                     <CardDescription>
-                        Un rappel push est envoyé à chaque membre n’ayant pas validé sa checklist à J-14, J-7 et J-1 avant le concert.
+                        L'application envoie des notifications push lors de la création d'un concert ainsi que des rappels de checklist à J-14, J-7 et J-1.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
