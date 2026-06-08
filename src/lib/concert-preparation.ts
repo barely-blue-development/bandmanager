@@ -13,12 +13,29 @@ export type ConcertPreparation = Database['public']['Tables']['concert_preparati
 export type ConcertPreparationInsert = Database['public']['Tables']['concert_preparation']['Insert']
 export type ConcertPreparationUpdate = Database['public']['Tables']['concert_preparation']['Update']
 export type ConcertPreparationStatus = Database['public']['Enums']['concert_preparation_status']
+export const PREPARATION_REMINDER_OFFSETS_DAYS = [14, 7, 1] as const
+export type PreparationReminderOffsetDays = (typeof PREPARATION_REMINDER_OFFSETS_DAYS)[number]
 
 const E2E_CONCERT_EQUIPMENT_KEY = 'bm_e2e_concert_equipment'
 const E2E_CONCERT_PREPARATION_KEY = 'bm_e2e_concert_preparation'
 
 function nowIso() {
   return new Date().toISOString()
+}
+
+export function getPreparationReminderOffsetDays(params: {
+  concertDate: string
+  now?: Date
+}): PreparationReminderOffsetDays | null {
+  const concertDay = parseISO(params.concertDate)
+  const now = params.now ?? new Date()
+  const diff = differenceInCalendarDays(concertDay, now)
+
+  if (PREPARATION_REMINDER_OFFSETS_DAYS.includes(diff as PreparationReminderOffsetDays)) {
+    return diff as PreparationReminderOffsetDays
+  }
+
+  return null
 }
 
 export function buildPreparationSummary(rows: ConcertEquipment[]) {

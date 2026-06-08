@@ -1,13 +1,23 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import webpush from "npm:web-push@3.6.7";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const SLACK_WEBHOOK_URL = Deno.env.get("SLACK_WEBHOOK_URL") ?? "";
+const WEB_PUSH_PUBLIC_KEY = Deno.env.get("WEB_PUSH_PUBLIC_KEY") ?? "";
+const WEB_PUSH_PRIVATE_KEY = Deno.env.get("WEB_PUSH_PRIVATE_KEY") ?? "";
+const WEB_PUSH_SUBJECT = Deno.env.get("WEB_PUSH_SUBJECT") ?? "mailto:admin@example.com";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
+
+const REMINDER_OFFSETS_DAYS = [14, 7, 1] as const;
+
+if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
+  webpush.setVapidDetails(WEB_PUSH_SUBJECT, WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY);
+}
 
 function toDateOnly(date: Date) {
   return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -32,16 +42,114 @@ function formatDate(date: Date) {
   return date.toISOString().slice(0, 10);
 }
 
+function getReminderOffsetDays(daysToConcert: number) {
+  return REMINDER_OFFSETS_DAYS.includes(daysToConcert as (typeof REMINDER_OFFSETS_DAYS)[number])
+    ? (daysToConcert as (typeof REMINDER_OFFSETS_DAYS)[number])
+    : null;
+}
+
+function reminderColumnName(offsetDays: 14 | 7 | 1) {
+  switch (offsetDays) {
+    case 14:
+      return "reminder_sent_14_days_at";
+    case 7:
+      return "reminder_sent_7_days_at";
+    default:
+      return "reminder_sent_1_day_at";
+  }
+}
+
+function buildReminderPayload(params: { concertId: string; concertDate: Date; offsetDays: 14 | 7 | 1 }) {
+  const { concertId, concertDate, offsetDays } = params;
+  const whenLabel = offsetDays === 14 ? "dans 2 semaines" : offsetDays === 7 ? "dans 1 semaine" : "demain";
+  const body =
+    offsetDays === 1
+      ? `Concert ${whenLabel}. Pense a valider ta checklist de preparation avant le depart.`
+      : `Concert ${whenLabel}. Pense a remplir ta checklist de preparation.`;
+
+  return {
+    title: "Checklist de preparation a completer",
+    body,
+    tag: `concert-preparation-${concertId}-${offsetDays}`,
+    data: {
+      concertId,
+      url: `/concerts/${concertId}/preparation`,
+      concertDate: formatDate(concertDate),
+      reminderOffsetDays: offsetDays,
+    },
+  };
+}
+
+async function markSubscriptionSuccess(subscriptionId: string) {
+  await supabase
+    .from("push_subscriptions")
+    .update({
+      last_success_at: new Date().toISOString(),
+      last_failure_at: null,
+      last_failure_reason: null,
+    })
+    .eq("id", subscriptionId);
+}
+
+async function markSubscriptionFailure(subscriptionId: string, errorMessage: string) {
+  await supabase
+    .from("push_subscriptions")
+    .update({
+      last_failure_at: new Date().toISOString(),
+      last_failure_reason: errorMessage.slice(0, 500),
+    })
+    .eq("id", subscriptionId);
+}
+
+async function deleteSubscription(subscriptionId: string) {
+  await supabase.from("push_subscriptions").delete().eq("id", subscriptionId);
+}
+
+async function markReminderSent(params: { concertId: string; memberEmail: string; offsetDays: 14 | 7 | 1 }) {
+  const columnName = reminderColumnName(params.offsetDays);
+  await supabase.from("concert_preparation_member_statuses").upsert(
+    {
+      concert_id: params.concertId,
+      member_email: params.memberEmail,
+      [columnName]: new Date().toISOString(),
+    },
+    { onConflict: "concert_id,member_email" },
+  );
+}
+
+async function sendPushNotification(subscription: {
+  endpoint: string;
+  expiration_time: string | null;
+  p256dh: string;
+  auth: string;
+}, payload: Record<string, unknown>) {
+  await webpush.sendNotification(
+    {
+      endpoint: subscription.endpoint,
+      expirationTime: subscription.expiration_time ? new Date(subscription.expiration_time).getTime() : null,
+      keys: {
+        p256dh: subscription.p256dh,
+        auth: subscription.auth,
+      },
+    },
+    JSON.stringify(payload),
+  );
+}
+
 Deno.serve(async () => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     return new Response(JSON.stringify({ error: "Missing Supabase env" }), { status: 500 });
+  }
+
+  if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
+    return new Response(JSON.stringify({ error: "Missing web push env" }), { status: 500 });
   }
 
   const now = new Date();
   const windowStart = new Date(now);
   windowStart.setUTCDate(windowStart.getUTCDate() - 1);
   const windowEnd = new Date(now);
-  windowEnd.setUTCDate(windowEnd.getUTCDate() + 3);
+  windowEnd.setUTCDate(windowEnd.getUTCDate() + 14);
 
   const { data: concerts, error } = await supabase
     .from("concerts")
@@ -56,6 +164,7 @@ Deno.serve(async () => {
   for (const concert of concerts ?? []) {
     const concertDate = new Date(concert.date_start);
     const daysToConcert = diffDays(now, concertDate);
+    const reminderOffsetDays = getReminderOffsetDays(daysToConcert);
 
     const { data: preparation } = await supabase
       .from("concert_preparation")
@@ -70,40 +179,96 @@ Deno.serve(async () => {
       });
     }
 
-    if (daysToConcert === 3 && !(preparation?.reminder_sent_3_days ?? false)) {
-      await supabase
-        .from("concert_preparation")
-        .upsert({
-          concert_id: concert.id,
-          status: preparation?.status === "not_started" ? "in_progress" : preparation?.status,
-          reminder_sent_3_days: true,
-        }, { onConflict: "concert_id" });
+    if (reminderOffsetDays) {
+      const [{ data: members, error: membersError }, { data: memberStatuses, error: statusesError }] = await Promise.all([
+        supabase
+          .from("app_users")
+          .select("email,name")
+          .eq("is_active", true),
+        supabase
+          .from("concert_preparation_member_statuses")
+          .select("member_email,completed_at,reminder_sent_14_days_at,reminder_sent_7_days_at,reminder_sent_1_day_at")
+          .eq("concert_id", concert.id),
+      ]);
 
-      await postSlack(
-        `🎸 Préparation J-3: concert le ${formatDate(concertDate)}. Pensez à valider votre matériel.`
-      );
-    }
+      if (membersError || statusesError) {
+        const message = membersError?.message ?? statusesError?.message ?? "Failed to load reminder targets";
+        return new Response(JSON.stringify({ error: message }), { status: 500 });
+      }
 
-    if (daysToConcert === 1 && !(preparation?.reminder_sent_1_day ?? false)) {
-      const { data: equipmentRows } = await supabase
-        .from("concert_equipment")
-        .select("status,equipment(name)")
-        .eq("concert_id", concert.id);
+      const statusesByEmail = new Map((memberStatuses ?? []).map((row) => [row.member_email, row]));
+      const reminderColumn = reminderColumnName(reminderOffsetDays);
+      const pendingMembers = (members ?? []).filter((member) => {
+        const memberStatus = statusesByEmail.get(member.email);
+        return !memberStatus?.completed_at && !memberStatus?.[reminderColumn];
+      });
 
-      const missingCount = (equipmentRows ?? []).filter((row) => row.status === "missing").length;
-      const issueCount = (equipmentRows ?? []).filter((row) => row.status === "issue").length;
+      if (pendingMembers.length > 0) {
+        const targetEmails = pendingMembers.map((member) => member.email);
+        const { data: subscriptions, error: subscriptionsError } = await supabase
+          .from("push_subscriptions")
+          .select("id,app_user_email,endpoint,expiration_time,p256dh,auth")
+          .in("app_user_email", targetEmails);
 
-      await supabase
-        .from("concert_preparation")
-        .upsert({
-          concert_id: concert.id,
-          reminder_sent_1_day: true,
-        }, { onConflict: "concert_id" });
+        if (subscriptionsError) {
+          return new Response(JSON.stringify({ error: subscriptionsError.message }), { status: 500 });
+        }
 
-      await postSlack(
-        `⏰ Préparation J-1: concert le ${formatDate(concertDate)}. ` +
-          `Manquants: ${missingCount}, problèmes: ${issueCount}.`
-      );
+        const subscriptionsByEmail = new Map<string, typeof subscriptions>();
+        for (const subscription of subscriptions ?? []) {
+          const list = subscriptionsByEmail.get(subscription.app_user_email) ?? [];
+          list.push(subscription);
+          subscriptionsByEmail.set(subscription.app_user_email, list);
+        }
+
+        let deliveredMembers = 0;
+        for (const member of pendingMembers) {
+          const memberSubscriptions = subscriptionsByEmail.get(member.email) ?? [];
+          if (memberSubscriptions.length === 0) {
+            continue;
+          }
+
+          const payload = buildReminderPayload({
+            concertId: concert.id,
+            concertDate,
+            offsetDays: reminderOffsetDays,
+          });
+
+          let delivered = false;
+          for (const subscription of memberSubscriptions) {
+            try {
+              await sendPushNotification(subscription, payload);
+              delivered = true;
+              await markSubscriptionSuccess(subscription.id);
+            } catch (error) {
+              const statusCode = (error as { statusCode?: number }).statusCode;
+              const message = (error as Error).message;
+
+              if (statusCode === 404 || statusCode === 410) {
+                await deleteSubscription(subscription.id);
+              } else {
+                await markSubscriptionFailure(subscription.id, message);
+              }
+            }
+          }
+
+          if (delivered) {
+            deliveredMembers += 1;
+            await markReminderSent({
+              concertId: concert.id,
+              memberEmail: member.email,
+              offsetDays: reminderOffsetDays,
+            });
+          }
+        }
+
+        if (deliveredMembers > 0) {
+          const label = reminderOffsetDays === 14 ? "J-14" : reminderOffsetDays === 7 ? "J-7" : "J-1";
+          await postSlack(
+            `🎸 Rappel checklist ${label}: ${deliveredMembers} membre(s) notifié(s) pour le concert du ${formatDate(concertDate)}.`,
+          );
+        }
+      }
     }
 
     if (daysToConcert <= 1 && preparation?.status !== "completed") {
