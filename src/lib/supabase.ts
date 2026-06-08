@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { asyncMutexLock } from './supabase-lock'
 import type { Database } from '../types/supabase'
 
 // ─── Async mutex (per lock name) ─────────────────────────────────────────────
@@ -11,75 +12,9 @@ import type { Database } from '../types/supabase'
 // This mutex serialises per-name operations like navigator.locks would,
 // without relying on the Web Locks API (AbortError-prone in HMR/PWA).
 //
-// FN_TIMEOUT_MS: if fn() never resolves (e.g. a network fetch that slips past
-// fetchWithTimeout, or a GoTrueClient internal await that never settles), we
-// force-release the lock so queued callers are not blocked forever.
-// The timed-out fn() may still be running in the background — this is accepted
-// because the alternative (infinite spinner / blank page) is worse.
-
-const MUTEX_FN_TIMEOUT_MS = 15_000
-
-const _lockChains = new Map<string, Promise<void>>()
-
-async function asyncMutexLock<R>(
-  name: string,
-  _acquireTimeout: number,
-  fn: () => Promise<R>,
-): Promise<R> {
-  const prev = _lockChains.get(name) ?? Promise.resolve()
-
-  let release!: () => void
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-
-  // Our entry in the queue: wait for prev to finish, then hold until we release.
-  const ours = prev.catch(() => { }).then(() => held)
-  _lockChains.set(name, ours)
-
-  try {
-    let waited = false
-    const waitStart = Date.now()
-    const slowWarnTimer = setTimeout(() => {
-      waited = true
-      console.warn(`[supabase:mutex] lock "${name}" waiting for previous op — ${Date.now() - waitStart}ms elapsed`)
-    }, 1_000)
-
-    await prev.catch(() => { })
-    clearTimeout(slowWarnTimer)
-    if (waited) {
-      console.warn(`[supabase:mutex] lock "${name}" acquired after ${Date.now() - waitStart}ms`)
-    }
-
-    const fnStart = Date.now()
-    const fnWatchdog = setTimeout(() => {
-      console.error(`[supabase:mutex] lock "${name}" fn() running for ${Date.now() - fnStart}ms — auth op likely hung inside`)
-    }, 5_000)
-
-    // Safety net: if fn() never settles (network hang that bypasses fetchWithTimeout,
-    // or a GoTrueClient internal await), force-release the lock after MUTEX_FN_TIMEOUT_MS
-    // so all queued callers are unblocked rather than spinning forever.
-    let fnTimeoutTimer: ReturnType<typeof setTimeout> | undefined
-    const fnTimeoutPromise = new Promise<never>((_, reject) => {
-      fnTimeoutTimer = setTimeout(() => {
-        console.error(`[supabase:mutex] lock "${name}" fn() TIMED OUT after ${MUTEX_FN_TIMEOUT_MS}ms — force-releasing lock`)
-        reject(new Error(`supabase mutex fn() timed out for lock "${name}"`))
-      }, MUTEX_FN_TIMEOUT_MS)
-    })
-
-    try {
-      return await Promise.race([fn(), fnTimeoutPromise])
-    } finally {
-      clearTimeout(fnWatchdog)
-      clearTimeout(fnTimeoutTimer)
-    }
-  } finally {
-    release()
-    if (_lockChains.get(name) === ours) {
-      _lockChains.delete(name)
-    }
-  }
-}
+// Important: Supabase expects lock timeouts to apply to ACQUISITION only.
+// Timing out the callback itself breaks visibility-change session recovery by
+// rejecting inside GoTrueClient's critical section.
 
 // ─── Fetch with timeout ───────────────────────────────────────────────────────
 //
@@ -89,6 +24,7 @@ async function asyncMutexLock<R>(
 // Without this, a stalled auth refresh blocks ALL subsequent requests.
 
 const FETCH_TIMEOUT_MS = 20_000 // 20 s
+const LOCK_ACQUIRE_TIMEOUT_MS = FETCH_TIMEOUT_MS + 5_000
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const controller = new AbortController()
@@ -238,6 +174,7 @@ const createSupabaseClient = (): SupabaseClientType =>
       persistSession: true,
       detectSessionInUrl: true,
       lock: asyncMutexLock,
+      lockAcquireTimeout: LOCK_ACQUIRE_TIMEOUT_MS,
     },
     global: {
       fetch: deduplicatedFetch,
