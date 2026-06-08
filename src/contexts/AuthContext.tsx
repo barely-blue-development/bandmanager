@@ -74,6 +74,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
 
+    const syncSessionDependencies = async (
+      reason: string,
+      session: Session | null,
+      options?: { upsertIdentity?: boolean },
+    ) => {
+      const currentUser = session?.user ?? null
+      const email = currentUser?.email ?? null
+      if (!currentUser || !email) {
+        if (!cancelled) setAppUser(null)
+        return
+      }
+
+      const startedAt = Date.now()
+      console.debug(`[AuthContext] syncSessionDependencies start (${reason})`, {
+        event: reason,
+        email,
+        upsertIdentity: options?.upsertIdentity ?? false,
+      })
+
+      try {
+        if (options?.upsertIdentity) {
+          const { error: identityError } = await supabase.from('app_user_identities').upsert(
+            {
+              auth_uid: currentUser.id,
+              email,
+              last_login_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'auth_uid' }
+          )
+
+          if (identityError) {
+            console.error(`[AuthContext] identity upsert failed (${reason})`, identityError)
+          }
+        }
+
+        const userData = await fetchAppUser(email)
+        if (!cancelled) setAppUser(userData)
+
+        console.debug(`[AuthContext] syncSessionDependencies complete (${reason}) in ${Date.now() - startedAt}ms`)
+      } catch (error) {
+        console.error(`[AuthContext] syncSessionDependencies failed (${reason})`, error)
+        if (!cancelled) setAppUser(null)
+      }
+    }
+
     if (typeof window !== 'undefined' && isE2EMode()) {
       const e2eUser = getE2EUser()
       setSession({ user: e2eUser } as unknown as Session)
@@ -115,23 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(session?.user ?? null)
 
         if (session?.user?.email) {
-          // Update or create identity (needed for app_users RLS)
-          const { error: identityError } = await supabase.from('app_user_identities').upsert(
-            {
-              auth_uid: session.user.id,
-              email: session.user.email,
-              last_login_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'auth_uid' }
-          )
-
-          if (identityError) {
-            console.error('Error upserting app_user_identity:', identityError)
-          }
-
-          const userData = await fetchAppUser(session.user.email)
-          if (!cancelled) setAppUser(userData)
+          await syncSessionDependencies('initial-session', session, { upsertIdentity: true })
         }
       } catch (error) {
         if (isAbortError(error)) {
@@ -160,31 +190,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         if (cancelled) return
 
+        console.debug(`[AuthContext] onAuthStateChange ${event}`, {
+          hasSession: !!session,
+          email: session?.user?.email ?? null,
+        })
+
         setSession(session)
         setUser(session?.user ?? null)
+        safeSetIsLoading(false)
 
-        if (session?.user?.email) {
-          if (event === 'SIGNED_IN') {
-            const { error: identityError } = await supabase.from('app_user_identities').upsert(
-              {
-                auth_uid: session.user.id,
-                email: session.user.email,
-                last_login_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-              },
-              { onConflict: 'auth_uid' }
-            )
-
-            if (identityError) {
-              console.error('Error upserting app_user_identity on SIGNED_IN:', identityError)
-            }
-          }
-
-          const userData = await fetchAppUser(session.user.email)
-          if (!cancelled) setAppUser(userData)
-        } else {
+        if (!session?.user?.email) {
           setAppUser(null)
+          return
         }
+
+        const shouldRefreshAppUser = event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED'
+        if (!shouldRefreshAppUser) {
+          return
+        }
+
+        queueMicrotask(() => {
+          void syncSessionDependencies(`auth-change:${event}`, session, {
+            upsertIdentity: event === 'SIGNED_IN',
+          })
+        })
       } catch (error) {
         console.error('Auth state change handler failed:', error)
         if (!cancelled) {
