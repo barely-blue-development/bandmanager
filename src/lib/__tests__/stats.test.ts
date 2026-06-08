@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Concert, ConcertExpense, ConcertIncome } from '@/lib/concerts'
+import type { Concert, ConcertTransaction } from '@/lib/concerts'
 import { computeStatsDashboard } from '@/lib/stats'
 
 function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start' | 'status'>): Concert {
@@ -25,14 +25,17 @@ function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start
   }
 }
 
-function makeExpense(params: Partial<ConcertExpense> & Pick<ConcertExpense, 'id' | 'concert_id' | 'category' | 'amount'>): ConcertExpense {
+function makeExpense(params: Partial<ConcertTransaction> & Pick<ConcertTransaction, 'id' | 'concert_id' | 'amount'>): ConcertTransaction {
   return {
     id: params.id,
     concert_id: params.concert_id,
-    category: params.category,
+    payer: 'band',
+    payer_type: 'band',
+    beneficiary: params.description ?? 'Dépense',
+    beneficiary_type: 'external',
     amount: params.amount,
+    reimbursable: false,
     description: params.description ?? null,
-    paid_by: null,
     source_table: params.source_table ?? null,
     source_id: params.source_id ?? null,
     created_at: '2030-01-01T00:00:00Z',
@@ -41,14 +44,19 @@ function makeExpense(params: Partial<ConcertExpense> & Pick<ConcertExpense, 'id'
   }
 }
 
-function makeIncome(params: Partial<ConcertIncome> & Pick<ConcertIncome, 'id' | 'concert_id' | 'category' | 'amount'>): ConcertIncome {
+function makeIncome(params: Partial<ConcertTransaction> & Pick<ConcertTransaction, 'id' | 'concert_id' | 'amount'>): ConcertTransaction {
   return {
     id: params.id,
     concert_id: params.concert_id,
-    category: params.category,
+    payer: params.description ?? 'Revenu',
+    payer_type: 'external',
+    beneficiary: 'band',
+    beneficiary_type: 'band',
     amount: params.amount,
+    reimbursable: false,
     description: params.description ?? null,
-    collected_by: null,
+    source_table: null,
+    source_id: null,
     created_at: '2030-01-01T00:00:00Z',
     updated_at: '2030-01-01T00:00:00Z',
     created_by: null,
@@ -64,14 +72,14 @@ describe('stats calculations', () => {
       makeConcert({ id: 'c2', date_start: '2030-04-11T20:00:00Z', status: 'completed', cachet: 0 }),
     ]
 
-    const expenses: ConcertExpense[] = [
-      makeExpense({ id: 'e1', concert_id: 'c1', category: 'transport', amount: 20 }),
-      makeExpense({ id: 'e2', concert_id: 'c1', category: 'parking', amount: 10, source_table: 'concert_parking', source_id: 'p1' }),
-      makeExpense({ id: 'e3', concert_id: 'c1', category: 'captation', amount: 50, source_table: 'concert_captation', source_id: 'cap1' }),
+    const expenses: ConcertTransaction[] = [
+      makeExpense({ id: 'e1', concert_id: 'c1', amount: 20, description: 'Transport' }),
+      makeExpense({ id: 'e2', concert_id: 'c1', amount: 10, description: 'Parking', source_table: 'concert_parking', source_id: 'p1' }),
+      makeExpense({ id: 'e3', concert_id: 'c1', amount: 50, description: 'Captation', source_table: 'concert_captation', source_id: 'cap1' }),
     ]
 
-    const incomes: ConcertIncome[] = [
-      makeIncome({ id: 'i1', concert_id: 'c1', category: 'cachet', amount: 100 }),
+    const incomes: ConcertTransaction[] = [
+      makeIncome({ id: 'i1', concert_id: 'c1', amount: 100, description: 'Cachet' }),
     ]
 
     const res = computeStatsDashboard({ concerts, expenses, incomes, period: 'all', now })
@@ -94,16 +102,16 @@ describe('stats calculations', () => {
       makeConcert({ id: 'old', date_start: '2028-12-01T20:00:00Z', status: 'accepted', cachet: 999 }),
     ]
 
-    const expenses: ConcertExpense[] = [
-      makeExpense({ id: 'x1', concert_id: 'm1', category: 'autre', amount: 10 }),
-      makeExpense({ id: 'x2', concert_id: 'm2', category: 'autre', amount: 5 }),
-      makeExpense({ id: 'x3', concert_id: 'old', category: 'autre', amount: 123 }),
+    const expenses: ConcertTransaction[] = [
+      makeExpense({ id: 'x1', concert_id: 'm1', amount: 10, description: 'Autre' }),
+      makeExpense({ id: 'x2', concert_id: 'm2', amount: 5, description: 'Autre' }),
+      makeExpense({ id: 'x3', concert_id: 'old', amount: 123, description: 'Autre' }),
     ]
 
-    const incomes: ConcertIncome[] = [
-      makeIncome({ id: 'y1', concert_id: 'm1', category: 'cachet', amount: 100 }),
-      makeIncome({ id: 'y2', concert_id: 'm2', category: 'cachet', amount: 50 }),
-      makeIncome({ id: 'y3', concert_id: 'old', category: 'cachet', amount: 999 }),
+    const incomes: ConcertTransaction[] = [
+      makeIncome({ id: 'y1', concert_id: 'm1', amount: 100, description: 'Cachet' }),
+      makeIncome({ id: 'y2', concert_id: 'm2', amount: 50, description: 'Cachet' }),
+      makeIncome({ id: 'y3', concert_id: 'old', amount: 999, description: 'Cachet' }),
     ]
 
     const resYear = computeStatsDashboard({ concerts, expenses, incomes, period: 'year', now })

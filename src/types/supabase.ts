@@ -12,6 +12,31 @@ export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "14.1"
   }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
   public: {
     Tables: {
       app_settings: {
@@ -104,10 +129,10 @@ export type Database = {
           contact_phone: string | null
           created_at: string | null
           created_by: string | null
-          expense_id: string | null
           id: string
           is_paid: boolean | null
           notes: string | null
+          transaction_id: string | null
           type: Database["public"]["Enums"]["captation_type"]
           updated_at: string | null
         }
@@ -120,10 +145,10 @@ export type Database = {
           contact_phone?: string | null
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           id?: string
           is_paid?: boolean | null
           notes?: string | null
+          transaction_id?: string | null
           type: Database["public"]["Enums"]["captation_type"]
           updated_at?: string | null
         }
@@ -136,10 +161,10 @@ export type Database = {
           contact_phone?: string | null
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           id?: string
           is_paid?: boolean | null
           notes?: string | null
+          transaction_id?: string | null
           type?: Database["public"]["Enums"]["captation_type"]
           updated_at?: string | null
         }
@@ -166,10 +191,10 @@ export type Database = {
             referencedColumns: ["email"]
           },
           {
-            foreignKeyName: "concert_captation_expense_id_fkey"
-            columns: ["expense_id"]
+            foreignKeyName: "concert_captation_transaction_id_fkey"
+            columns: ["transaction_id"]
             isOneToOne: false
-            referencedRelation: "concert_expenses"
+            referencedRelation: "concert_transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -271,63 +296,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "equipment"
             referencedColumns: ["id"]
-          },
-        ]
-      }
-      concert_expenses: {
-        Row: {
-          amount: number
-          category: Database["public"]["Enums"]["expense_category"]
-          concert_id: string
-          created_at: string | null
-          created_by: string | null
-          description: string | null
-          id: string
-          paid_by: string | null
-          source_id: string | null
-          source_table: string | null
-          updated_at: string
-        }
-        Insert: {
-          amount: number
-          category: Database["public"]["Enums"]["expense_category"]
-          concert_id: string
-          created_at?: string | null
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          paid_by?: string | null
-          source_id?: string | null
-          source_table?: string | null
-          updated_at?: string
-        }
-        Update: {
-          amount?: number
-          category?: Database["public"]["Enums"]["expense_category"]
-          concert_id?: string
-          created_at?: string | null
-          created_by?: string | null
-          description?: string | null
-          id?: string
-          paid_by?: string | null
-          source_id?: string | null
-          source_table?: string | null
-          updated_at?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "concert_expenses_concert_id_fkey"
-            columns: ["concert_id"]
-            isOneToOne: false
-            referencedRelation: "concerts"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "concert_expenses_paid_by_fkey"
-            columns: ["paid_by"]
-            isOneToOne: false
-            referencedRelation: "app_users"
-            referencedColumns: ["email"]
           },
         ]
       }
@@ -461,7 +429,6 @@ export type Database = {
           concert_id: string
           created_at: string | null
           created_by: string | null
-          expense_id: string | null
           google_maps_url: string | null
           id: string
           lat: number | null
@@ -469,6 +436,7 @@ export type Database = {
           notes: string | null
           price: number | null
           status: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id: string | null
           updated_at: string | null
         }
         Insert: {
@@ -477,7 +445,6 @@ export type Database = {
           concert_id: string
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           google_maps_url?: string | null
           id?: string
           lat?: number | null
@@ -485,6 +452,7 @@ export type Database = {
           notes?: string | null
           price?: number | null
           status?: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -493,7 +461,6 @@ export type Database = {
           concert_id?: string
           created_at?: string | null
           created_by?: string | null
-          expense_id?: string | null
           google_maps_url?: string | null
           id?: string
           lat?: number | null
@@ -501,6 +468,7 @@ export type Database = {
           notes?: string | null
           price?: number | null
           status?: Database["public"]["Enums"]["parking_status"] | null
+          transaction_id?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -519,10 +487,10 @@ export type Database = {
             referencedColumns: ["email"]
           },
           {
-            foreignKeyName: "concert_parking_expense_id_fkey"
-            columns: ["expense_id"]
+            foreignKeyName: "concert_parking_transaction_id_fkey"
+            columns: ["transaction_id"]
             isOneToOne: false
-            referencedRelation: "concert_expenses"
+            referencedRelation: "concert_transactions"
             referencedColumns: ["id"]
           },
         ]
@@ -563,6 +531,116 @@ export type Database = {
             foreignKeyName: "concert_preparation_concert_id_fkey"
             columns: ["concert_id"]
             isOneToOne: true
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      concert_preparation_member_statuses: {
+        Row: {
+          completed_at: string | null
+          concert_id: string
+          created_at: string
+          id: string
+          member_email: string
+          reminder_sent_1_day_at: string | null
+          reminder_sent_14_days_at: string | null
+          reminder_sent_7_days_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          completed_at?: string | null
+          concert_id: string
+          created_at?: string
+          id?: string
+          member_email: string
+          reminder_sent_1_day_at?: string | null
+          reminder_sent_14_days_at?: string | null
+          reminder_sent_7_days_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          completed_at?: string | null
+          concert_id?: string
+          created_at?: string
+          id?: string
+          member_email?: string
+          reminder_sent_1_day_at?: string | null
+          reminder_sent_14_days_at?: string | null
+          reminder_sent_7_days_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_preparation_member_statuses_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "concert_preparation_member_statuses_member_email_fkey"
+            columns: ["member_email"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          },
+        ]
+      }
+      concert_transactions: {
+        Row: {
+          amount: number
+          beneficiary: string
+          beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id: string
+          created_at: string | null
+          created_by: string | null
+          description: string | null
+          id: string
+          payer: string
+          payer_type: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable: boolean
+          source_id: string | null
+          source_table: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          amount?: number
+          beneficiary: string
+          beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id: string
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          payer: string
+          payer_type: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          amount?: number
+          beneficiary?: string
+          beneficiary_type?: Database["public"]["Enums"]["transaction_party_type"]
+          concert_id?: string
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          payer?: string
+          payer_type?: Database["public"]["Enums"]["transaction_party_type"]
+          reimbursable?: boolean
+          source_id?: string | null
+          source_table?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "concert_transactions_concert_id_fkey"
+            columns: ["concert_id"]
+            isOneToOne: false
             referencedRelation: "concerts"
             referencedColumns: ["id"]
           },
@@ -757,6 +835,206 @@ export type Database = {
           },
         ]
       }
+      decision_comments: {
+        Row: {
+          content: string
+          created_at: string
+          decision_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          version_id: string | null
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          decision_id: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          version_id?: string | null
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          decision_id?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          version_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_comments_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_comments_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_versions: {
+        Row: {
+          content_text: string | null
+          content_urls: Json | null
+          created_at: string
+          created_by: string | null
+          date_option: string | null
+          decision_id: string
+          description: string | null
+          drive_file_id: string | null
+          drive_file_name: string | null
+          drive_mime_type: string | null
+          google_drive_url: string | null
+          id: string
+          is_active: boolean
+          media_url: string | null
+          music: string | null
+          publication_date: string | null
+          tags: string[] | null
+          title: string | null
+          version_number: number
+        }
+        Insert: {
+          content_text?: string | null
+          content_urls?: Json | null
+          created_at?: string
+          created_by?: string | null
+          date_option?: string | null
+          decision_id: string
+          description?: string | null
+          drive_file_id?: string | null
+          drive_file_name?: string | null
+          drive_mime_type?: string | null
+          google_drive_url?: string | null
+          id?: string
+          is_active?: boolean
+          media_url?: string | null
+          music?: string | null
+          publication_date?: string | null
+          tags?: string[] | null
+          title?: string | null
+          version_number: number
+        }
+        Update: {
+          content_text?: string | null
+          content_urls?: Json | null
+          created_at?: string
+          created_by?: string | null
+          date_option?: string | null
+          decision_id?: string
+          description?: string | null
+          drive_file_id?: string | null
+          drive_file_name?: string | null
+          drive_mime_type?: string | null
+          google_drive_url?: string | null
+          id?: string
+          is_active?: boolean
+          media_url?: string | null
+          music?: string | null
+          publication_date?: string | null
+          tags?: string[] | null
+          title?: string | null
+          version_number?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_versions_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_votes: {
+        Row: {
+          created_at: string
+          decision_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          version_id: string | null
+          vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Insert: {
+          created_at?: string
+          decision_id: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          version_id?: string | null
+          vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Update: {
+          created_at?: string
+          decision_id?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          version_id?: string | null
+          vote?: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_votes_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decisions: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          deadline: string | null
+          description: string | null
+          id: string
+          status: Database["public"]["Enums"]["decision_status"]
+          template_type: Database["public"]["Enums"]["decision_template_type"]
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          deadline?: string | null
+          description?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["decision_status"]
+          template_type: Database["public"]["Enums"]["decision_template_type"]
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          deadline?: string | null
+          description?: string | null
+          id?: string
+          status?: Database["public"]["Enums"]["decision_status"]
+          template_type?: Database["public"]["Enums"]["decision_template_type"]
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       equipment: {
         Row: {
           category: Database["public"]["Enums"]["equipment_category"] | null
@@ -786,8 +1064,8 @@ export type Database = {
           notes?: string | null
           owner_id?: string | null
           owner_type?:
-          | Database["public"]["Enums"]["equipment_owner_type"]
-          | null
+            | Database["public"]["Enums"]["equipment_owner_type"]
+            | null
           photo_url?: string | null
           serial_number?: string | null
           sort_order?: number | null
@@ -805,8 +1083,8 @@ export type Database = {
           notes?: string | null
           owner_id?: string | null
           owner_type?:
-          | Database["public"]["Enums"]["equipment_owner_type"]
-          | null
+            | Database["public"]["Enums"]["equipment_owner_type"]
+            | null
           photo_url?: string | null
           serial_number?: string | null
           sort_order?: number | null
@@ -1160,6 +1438,59 @@ export type Database = {
           },
         ]
       }
+      push_subscriptions: {
+        Row: {
+          app_user_email: string
+          auth: string
+          created_at: string
+          endpoint: string
+          expiration_time: string | null
+          id: string
+          last_failure_at: string | null
+          last_failure_reason: string | null
+          last_success_at: string | null
+          p256dh: string
+          updated_at: string
+          user_agent: string | null
+        }
+        Insert: {
+          app_user_email: string
+          auth: string
+          created_at?: string
+          endpoint: string
+          expiration_time?: string | null
+          id?: string
+          last_failure_at?: string | null
+          last_failure_reason?: string | null
+          last_success_at?: string | null
+          p256dh: string
+          updated_at?: string
+          user_agent?: string | null
+        }
+        Update: {
+          app_user_email?: string
+          auth?: string
+          created_at?: string
+          endpoint?: string
+          expiration_time?: string | null
+          id?: string
+          last_failure_at?: string | null
+          last_failure_reason?: string | null
+          last_success_at?: string | null
+          p256dh?: string
+          updated_at?: string
+          user_agent?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_subscriptions_app_user_email_fkey"
+            columns: ["app_user_email"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email"]
+          },
+        ]
+      }
       setlist_songs: {
         Row: {
           id: string
@@ -1384,61 +1715,63 @@ export type Database = {
       captation_type: "photo" | "video" | "audio"
       comment_element_type: "description" | "hashtags" | "media" | "general"
       concert_income_category:
-      | "merch"
-      | "billets"
-      | "bar"
-      | "subvention"
-      | "autre"
-      | "cachet"
+        | "merch"
+        | "billets"
+        | "bar"
+        | "subvention"
+        | "autre"
+        | "cachet"
       concert_preparation_status:
-      | "not_started"
-      | "in_progress"
-      | "completed"
-      | "overdue"
+        | "not_started"
+        | "in_progress"
+        | "completed"
+        | "overdue"
       concert_status:
-      | "contacted"
-      | "negotiating"
-      | "accepted"
-      | "refused"
-      | "completed"
-      | "cancelled"
+        | "contacted"
+        | "negotiating"
+        | "accepted"
+        | "refused"
+        | "completed"
+        | "cancelled"
+      decision_status: "open" | "closed"
+      decision_template_type:
+        | "story"
+        | "post"
+        | "reel"
+        | "date"
+        | "binary"
+        | "google_drive"
+      decision_vote_value: "approve" | "reject" | "abstain"
       equipment_category:
-      | "instrument"
-      | "amplification"
-      | "cable"
-      | "accessoire"
-      | "pedale"
-      | "in-ears"
-      | "technique"
-      | "autre"
+        | "instrument"
+        | "amplification"
+        | "cable"
+        | "accessoire"
+        | "in-ears"
+        | "technique"
+        | "autre"
+        | "pedale"
       equipment_check_status: "pending" | "ready" | "missing" | "issue"
       equipment_owner_type: "personal" | "shared"
-      expense_category:
-      | "transport"
-      | "hebergement"
-      | "repas"
-      | "materiel"
-      | "captation"
-      | "parking"
-      | "autre"
       media_source: "google_drive" | "spotify" | "upload"
       media_type: "photo" | "video" | "audio"
       parking_status: "reserved" | "to_book" | "not_needed" | "free_parking"
       platform_type: "instagram" | "facebook" | "tiktok" | "youtube"
       preparation_status:
-      | "not_started"
-      | "in_progress"
-      | "completed"
-      | "overdue"
+        | "not_started"
+        | "in_progress"
+        | "completed"
+        | "overdue"
       publication_status:
-      | "draft"
-      | "in_review"
-      | "approved"
-      | "refused"
-      | "published"
+        | "draft"
+        | "in_review"
+        | "approved"
+        | "refused"
+        | "published"
       publication_type: "post" | "story" | "reel"
+      transaction_party_type: "band" | "member" | "external"
       user_role: "admin" | "member"
-      venue_type: "salle" | "festival" | "bar" | "restaurant" | "autre"
+      venue_type: "salle" | "festival" | "bar" | "autre" | "restaurant"
       version_status: "in_review" | "approved" | "refused"
     }
     CompositeTypes: {
@@ -1453,118 +1786,121 @@ type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
 
 export type Tables<
   DefaultSchemaTableNameOrOptions extends
-  | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-    DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-  : never = never,
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
-    DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
       Row: infer R
     }
-  ? R
-  : never
+    ? R
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
-    DefaultSchema["Views"])
-  ? (DefaultSchema["Tables"] &
-    DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
-      Row: infer R
-    }
-  ? R
-  : never
-  : never
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-  | keyof DefaultSchema["Tables"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-    Insert: infer I
-  }
-  ? I
-  : never
+      Insert: infer I
+    }
+    ? I
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-    Insert: infer I
-  }
-  ? I
-  : never
-  : never
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-  | keyof DefaultSchema["Tables"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
   TableName extends DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
-    Update: infer U
-  }
-  ? U
-  : never
+      Update: infer U
+    }
+    ? U
+    : never
   : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
-  ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
-    Update: infer U
-  }
-  ? U
-  : never
-  : never
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-  | keyof DefaultSchema["Enums"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
   EnumName extends DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
   : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
-  ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
-  : never
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
 
 export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
-  | keyof DefaultSchema["CompositeTypes"]
-  | { schema: keyof DatabaseWithoutInternals },
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
   CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
-  ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-  : never = never,
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
   ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
   : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
-  ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
-  : never
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       captation_type: ["photo", "video", "audio"],
@@ -1591,27 +1927,28 @@ export const Constants = {
         "completed",
         "cancelled",
       ],
+      decision_status: ["open", "closed"],
+      decision_template_type: [
+        "story",
+        "post",
+        "reel",
+        "date",
+        "binary",
+        "google_drive",
+      ],
+      decision_vote_value: ["approve", "reject", "abstain"],
       equipment_category: [
         "instrument",
         "amplification",
         "cable",
         "accessoire",
-        "pedale",
         "in-ears",
         "technique",
         "autre",
+        "pedale",
       ],
       equipment_check_status: ["pending", "ready", "missing", "issue"],
       equipment_owner_type: ["personal", "shared"],
-      expense_category: [
-        "transport",
-        "hebergement",
-        "repas",
-        "materiel",
-        "captation",
-        "parking",
-        "autre",
-      ],
       media_source: ["google_drive", "spotify", "upload"],
       media_type: ["photo", "video", "audio"],
       parking_status: ["reserved", "to_book", "not_needed", "free_parking"],
@@ -1630,12 +1967,10 @@ export const Constants = {
         "published",
       ],
       publication_type: ["post", "story", "reel"],
+      transaction_party_type: ["band", "member", "external"],
       user_role: ["admin", "member"],
-      venue_type: ["salle", "festival", "bar", "restaurant", "autre"],
+      venue_type: ["salle", "festival", "bar", "autre", "restaurant"],
       version_status: ["in_review", "approved", "refused"],
     },
   },
 } as const
-
-// Convenience type aliases used across the codebase
-export type AppUser = Database['public']['Tables']['app_users']['Row']

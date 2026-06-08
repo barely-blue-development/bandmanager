@@ -1,7 +1,7 @@
 import { addMonths, format, parseISO, startOfMonth } from 'date-fns'
 import { fr } from 'date-fns/locale'
 
-import type { Concert, ConcertExpense, ConcertIncome, ConcertStatus } from '@/lib/concerts'
+import type { Concert, ConcertTransaction, ConcertStatus } from '@/lib/concerts'
 
 export const statsPeriodOptions = [
   { value: 'all', label: 'Tout' },
@@ -121,8 +121,8 @@ function computeUpcoming30Days(concerts: Concert[], now: Date) {
 
 export function computeStatsDashboard(params: {
   concerts: Concert[]
-  expenses: ConcertExpense[]
-  incomes: ConcertIncome[]
+  expenses: ConcertTransaction[]
+  incomes: ConcertTransaction[]
   period: StatsPeriodFilter
   now: Date
 }): StatsDashboardData {

@@ -1,26 +1,49 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../AuthContext'
+
+const mockState = vi.hoisted(() => {
+  const getSessionMock = vi.fn().mockResolvedValue({ data: { session: null } })
+  const signInWithOAuthMock = vi.fn()
+  const signOutMock = vi.fn()
+  const singleMock = vi.fn().mockResolvedValue({ data: null, error: null })
+  const eqMock = vi.fn().mockReturnValue({ single: singleMock })
+  const selectMock = vi.fn().mockReturnValue({ eq: eqMock })
+  const upsertMock = vi.fn().mockResolvedValue({ error: null })
+  const fromMock = vi.fn().mockImplementation(() => ({
+    select: selectMock,
+    upsert: upsertMock,
+  }))
+
+  return {
+    getSessionMock,
+    signInWithOAuthMock,
+    signOutMock,
+    singleMock,
+    eqMock,
+    selectMock,
+    upsertMock,
+    fromMock,
+    authStateChangeCallback: undefined as ((event: string, session: unknown) => Promise<void>) | undefined,
+    onAuthStateChangeMock: vi.fn().mockImplementation((callback) => {
+      mockState.authStateChangeCallback = callback
+      return {
+        data: { subscription: { unsubscribe: vi.fn() } },
+      }
+    }),
+  }
+})
 
 // Mock Supabase
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     auth: {
-      getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
-      onAuthStateChange: vi.fn().mockReturnValue({
-        data: { subscription: { unsubscribe: vi.fn() } },
-      }),
-      signInWithOAuth: vi.fn(),
-      signOut: vi.fn(),
+      getSession: mockState.getSessionMock,
+      onAuthStateChange: mockState.onAuthStateChangeMock,
+      signInWithOAuth: mockState.signInWithOAuthMock,
+      signOut: mockState.signOutMock,
     },
-    from: vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        eq: vi.fn().mockReturnValue({
-          single: vi.fn().mockResolvedValue({ data: null, error: null }),
-        }),
-      }),
-      upsert: vi.fn().mockResolvedValue({ error: null }),
-    }),
+    from: mockState.fromMock,
   },
 }))
 
@@ -37,6 +60,10 @@ function TestComponent() {
 describe('AuthContext', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockState.authStateChangeCallback = undefined
+    mockState.getSessionMock.mockResolvedValue({ data: { session: null } })
+    mockState.singleMock.mockResolvedValue({ data: null, error: null })
+    mockState.upsertMock.mockResolvedValue({ error: null })
   })
 
   it('provides auth state', async () => {
@@ -61,5 +88,58 @@ describe('AuthContext', () => {
     }).toThrow('useAuth must be used within an AuthProvider')
 
     consoleError.mockRestore()
+  })
+
+  it('does not block auth state changes on follow-up Supabase sync work', async () => {
+    let resolveUpsert: ((value: { error: null }) => void) | undefined
+    const pendingUpsert = new Promise<{ error: null }>((resolve) => {
+      resolveUpsert = resolve
+    })
+    mockState.upsertMock.mockReturnValueOnce(pendingUpsert)
+
+    render(
+      <AuthProvider>
+        <TestComponent />
+      </AuthProvider>
+    )
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('false')
+    })
+
+    expect(mockState.authStateChangeCallback).toBeDefined()
+
+    const session = {
+      user: {
+        id: 'user-1',
+        email: 'artist@example.com',
+      },
+    }
+
+    const callbackSettled = vi.fn()
+
+    await act(async () => {
+      mockState.authStateChangeCallback?.('SIGNED_IN', session).then(callbackSettled)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(callbackSettled).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('loading')).toHaveTextContent('true')
+    await waitFor(() => {
+      expect(screen.getByTestId('authenticated')).toHaveTextContent('true')
+    })
+
+    expect(mockState.upsertMock).toHaveBeenCalledTimes(1)
+
+    resolveUpsert?.({ error: null })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    await waitFor(() => {
+      expect(screen.getByTestId('loading')).toHaveTextContent('false')
+    })
   })
 })

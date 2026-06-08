@@ -1,4 +1,5 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js'
+import { asyncMutexLock } from './supabase-lock'
 import type { Database } from '../types/supabase'
 
 // ─── Async mutex (per lock name) ─────────────────────────────────────────────
@@ -10,35 +11,10 @@ import type { Database } from '../types/supabase'
 //
 // This mutex serialises per-name operations like navigator.locks would,
 // without relying on the Web Locks API (AbortError-prone in HMR/PWA).
-
-const _lockChains = new Map<string, Promise<void>>()
-
-async function asyncMutexLock<R>(
-  name: string,
-  _acquireTimeout: number,
-  fn: () => Promise<R>,
-): Promise<R> {
-  const prev = _lockChains.get(name) ?? Promise.resolve()
-
-  let release!: () => void
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-
-  // Our entry in the queue: wait for prev to finish, then hold until we release.
-  const ours = prev.catch(() => { }).then(() => held)
-  _lockChains.set(name, ours)
-
-  try {
-    await prev.catch(() => { })
-    return await fn()
-  } finally {
-    release()
-    if (_lockChains.get(name) === ours) {
-      _lockChains.delete(name)
-    }
-  }
-}
+//
+// Important: Supabase expects lock timeouts to apply to ACQUISITION only.
+// Timing out the callback itself breaks visibility-change session recovery by
+// rejecting inside GoTrueClient's critical section.
 
 // ─── Fetch with timeout ───────────────────────────────────────────────────────
 //
@@ -48,9 +24,11 @@ async function asyncMutexLock<R>(
 // Without this, a stalled auth refresh blocks ALL subsequent requests.
 
 const FETCH_TIMEOUT_MS = 20_000 // 20 s
+const LOCK_ACQUIRE_TIMEOUT_MS = FETCH_TIMEOUT_MS + 5_000
 
 async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const controller = new AbortController()
+  const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
 
   // Forward any existing abort signal
   const existing = init?.signal
@@ -65,6 +43,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): P
   }
 
   const timer = setTimeout(() => {
+    console.error(`[supabase:fetch] TIMEOUT after ${FETCH_TIMEOUT_MS}ms —`, url)
     controller.abort(new Error(`Supabase fetch timeout after ${FETCH_TIMEOUT_MS}ms`))
   }, FETCH_TIMEOUT_MS)
 
@@ -92,7 +71,11 @@ if (!supabaseAnonKey) {
   throw new Error('Missing VITE_SUPABASE_ANON_KEY environment variable')
 }
 
-type SupabaseClientType = ReturnType<typeof createClient<Database>>
+type SchemaName = 'public'
+type SupabaseClientType = SupabaseClient<Database, SchemaName>
+type SupabaseAuthOptionsWithLockTimeout = NonNullable<SupabaseClientOptions<SchemaName>['auth']> & {
+  lockAcquireTimeout: number
+}
 
 declare global {
   var __bandmanager_supabase__: SupabaseClientType | undefined
@@ -147,6 +130,7 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
   const key = url
   const pending = pendingGets.get(key)
   if (pending) {
+    console.debug(`[supabase:dedup] waiting for in-flight GET`, key)
     try {
       const cached = await pending
       return new Response(cached.body.slice(0), {
@@ -187,18 +171,23 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 
+const authOptions: SupabaseAuthOptionsWithLockTimeout = {
+  autoRefreshToken: true,
+  persistSession: true,
+  detectSessionInUrl: true,
+  lock: asyncMutexLock,
+  lockAcquireTimeout: LOCK_ACQUIRE_TIMEOUT_MS,
+}
+
+const clientOptions: SupabaseClientOptions<SchemaName> = {
+  auth: authOptions,
+  global: {
+    fetch: deduplicatedFetch,
+  },
+}
+
 const createSupabaseClient = (): SupabaseClientType =>
-  createClient<Database>(supabaseUrl, supabaseAnonKey, {
-    auth: {
-      autoRefreshToken: true,
-      persistSession: true,
-      detectSessionInUrl: true,
-      lock: asyncMutexLock,
-    },
-    global: {
-      fetch: deduplicatedFetch,
-    },
-  })
+  createClient<Database, SchemaName>(supabaseUrl, supabaseAnonKey, clientOptions)
 
 export const supabase: SupabaseClientType =
   globalThis.__bandmanager_supabase__ ?? createSupabaseClient()

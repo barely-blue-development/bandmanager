@@ -84,15 +84,44 @@ export default function ConcertsPage() {
   useEffect(() => {
     let cancelled = false
     const loadEffect = async () => {
+      const t0 = Date.now()
+      console.debug('[ConcertsPage] load started')
       try {
         if (!cancelled) setIsLoading(true)
-        const [c, v, ct] = await Promise.all([listConcerts(), listVenues(), listContacts()])
+
+        // Watchdog: warn if still loading after 5 s, then again at 10 s
+        const watchdog5 = setTimeout(() => {
+          if (!cancelled) console.warn('[ConcertsPage] still loading after 5 s — check network / auth mutex')
+        }, 5_000)
+        const watchdog10 = setTimeout(() => {
+          if (!cancelled) console.error('[ConcertsPage] still loading after 10 s — spinner likely stuck')
+        }, 10_000)
+
+        const track = <T,>(label: string, p: Promise<T>): Promise<T> => {
+          const start = Date.now()
+          return p.then(
+            (v) => { console.debug(`[ConcertsPage] ${label} OK (${Date.now() - start}ms)`); return v },
+            (e) => { console.error(`[ConcertsPage] ${label} FAILED (${Date.now() - start}ms)`, e); throw e },
+          )
+        }
+
+        const [c, v, ct] = await Promise.all([
+          track('listConcerts', listConcerts()),
+          track('listVenues', listVenues()),
+          track('listContacts', listContacts()),
+        ])
+
+        clearTimeout(watchdog5)
+        clearTimeout(watchdog10)
+        console.debug(`[ConcertsPage] load complete (${Date.now() - t0}ms)`)
+
         if (cancelled) return
         setConcerts(c)
         setVenues(v)
         setContacts(ct)
       } catch (e) {
         if (!cancelled) {
+          console.error('[ConcertsPage] load error', e)
           toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
         }
       } finally {

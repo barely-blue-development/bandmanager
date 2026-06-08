@@ -33,7 +33,9 @@ export async function listContacts(params?: { search?: string }) {
     )
   }
 
+  console.debug('[contacts] listContacts: calling supabase')
   const { data, error } = await query
+  console.debug('[contacts] listContacts: supabase returned')
   if (error) throw error
   return data as Contact[]
 }

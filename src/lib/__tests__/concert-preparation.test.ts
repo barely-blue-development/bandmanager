@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { computePreparationStatus } from '@/lib/concert-preparation'
+import { computePreparationStatus, getPreparationReminderOffsetDays } from '@/lib/concert-preparation'
 
 const baseEquipment = (status: 'pending' | 'ready' | 'missing' | 'issue') => [
   {
@@ -55,5 +55,39 @@ describe('computePreparationStatus', () => {
     })
 
     expect(status).toBe('not_started')
+  })
+})
+
+describe('getPreparationReminderOffsetDays', () => {
+  it('returns J-14, J-7 and J-1 reminder offsets', () => {
+    expect(
+      getPreparationReminderOffsetDays({
+        concertDate: '2030-01-15T20:00:00.000Z',
+        now: new Date('2030-01-01T10:00:00.000Z'),
+      })
+    ).toBe(14)
+
+    expect(
+      getPreparationReminderOffsetDays({
+        concertDate: '2030-01-08T20:00:00.000Z',
+        now: new Date('2030-01-01T10:00:00.000Z'),
+      })
+    ).toBe(7)
+
+    expect(
+      getPreparationReminderOffsetDays({
+        concertDate: '2030-01-02T20:00:00.000Z',
+        now: new Date('2030-01-01T10:00:00.000Z'),
+      })
+    ).toBe(1)
+  })
+
+  it('returns null outside configured reminder windows', () => {
+    expect(
+      getPreparationReminderOffsetDays({
+        concertDate: '2030-01-03T20:00:00.000Z',
+        now: new Date('2030-01-01T10:00:00.000Z'),
+      })
+    ).toBeNull()
   })
 })

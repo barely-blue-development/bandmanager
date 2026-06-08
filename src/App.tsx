@@ -6,6 +6,7 @@ import { LoginPage } from './app/login/LoginPage'
 import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
 import ConcertsPage from './app/concerts/page'
 import CalendarPage from './app/calendar/page'
+import FinancesPage from './app/finances/page'
 import MapPage from './app/map/page'
 import StatsPage from './app/stats/page'
 import { UsersPage } from './app/settings/users/UsersPage'
@@ -13,6 +14,7 @@ import ContactsPage from './app/contacts/page'
 import EmailsPage from './app/emails/page'
 import VenuesPage from './app/venues/page'
 import EquipmentPage from './app/equipment/page'
+import DecisionsPage from './app/decisions/page'
 import { Toaster } from './components/ui/toaster'
 import { GmailCallback } from './components/features/settings/SettingsGmail'
 
@@ -51,10 +53,12 @@ export function App() {
             <Route path="concerts/*" element={<ConcertsPage />} />
             <Route path="calendar" element={<CalendarPage />} />
             <Route path="map" element={<MapPage />} />
+            <Route path="finances" element={<FinancesPage />} />
             <Route path="stats" element={<StatsPage />} />
             <Route path="contacts/*" element={<ContactsPage />} />
             <Route path="venues/*" element={<VenuesPage />} />
             <Route path="equipment/*" element={<EquipmentPage />} />
+            <Route path="decisions/*" element={<DecisionsPage />} />
             <Route path="emails" element={<EmailsPage />} />
 
             {/* Settings with nested layout */}

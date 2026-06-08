@@ -12,6 +12,11 @@ import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
 import { listAppUsers, type AppUser } from '@/lib/app-users'
+import {
+  listConcertPreparationMemberStatuses,
+  setConcertPreparationMemberChecklistStatus,
+  type ConcertPreparationMemberChecklistStatus,
+} from '@/lib/concert-preparation-members'
 import { getConcert, type Concert } from '@/lib/concerts'
 import { listAllEquipment, type Equipment } from '@/lib/equipment'
 import {
@@ -56,6 +61,16 @@ function formatDate(iso: string) {
   }
 }
 
+function formatChecklistDate(iso: string | null) {
+  if (!iso) return null
+
+  try {
+    return format(parseISO(iso), "d MMM 'à' HH:mm", { locale: fr })
+  } catch {
+    return iso
+  }
+}
+
 function ownerLabel(row: Equipment, usersByEmail: Map<string, AppUser>) {
   if (row.owner_type === 'shared') return 'Groupe'
   const ownerEmail = row.owner_id ?? ''
@@ -78,10 +93,12 @@ export default function ConcertPreparationPage() {
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [associations, setAssociations] = useState<ConcertEquipment[]>([])
   const [preparation, setPreparation] = useState<ConcertPreparation | null>(null)
+  const [memberStatuses, setMemberStatuses] = useState<ConcertPreparationMemberChecklistStatus[]>([])
   const [users, setUsers] = useState<AppUser[]>([])
 
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
+  const [isSavingChecklistStatus, setIsSavingChecklistStatus] = useState(false)
   const [selectedEquipmentId, setSelectedEquipmentId] = useState('')
   const [notes, setNotes] = useState<Record<string, string>>({})
 
@@ -108,11 +125,13 @@ export default function ConcertPreparationPage() {
           getConcertPreparation(id),
           listAppUsers(),
         ])
+        const statuses = await listConcertPreparationMemberStatuses(id)
         if (cancelled) return
         setConcert(c)
         setEquipment(items)
         setAssociations(rows)
         setPreparation(prep)
+        setMemberStatuses(statuses)
         setUsers(appUsers)
         setNotes((prev) => {
           const next = { ...prev }
@@ -136,10 +155,31 @@ export default function ConcertPreparationPage() {
   }, [id])
 
   const summary = useMemo(() => buildPreparationSummary(associations), [associations])
+  const currentMemberStatus = useMemo(
+    () => memberStatuses.find((status) => status.memberEmail === currentEmail) ?? null,
+    [currentEmail, memberStatuses]
+  )
+  const completedMembersCount = useMemo(
+    () => memberStatuses.filter((status) => status.isCompleted).length,
+    [memberStatuses]
+  )
   const derivedStatus = useMemo(() => {
     if (!concert) return 'not_started' as ConcertPreparationStatus
     return computePreparationStatus({ concertDate: concert.date_start, equipment: associations })
   }, [associations, concert])
+
+  const upsertMemberStatus = (nextStatus: ConcertPreparationMemberChecklistStatus) => {
+    setMemberStatuses((previous) => {
+      const existingIndex = previous.findIndex((item) => item.memberEmail === nextStatus.memberEmail)
+      if (existingIndex < 0) {
+        return [...previous, nextStatus]
+      }
+
+      const next = [...previous]
+      next[existingIndex] = nextStatus
+      return next
+    })
+  }
 
   const syncPreparationStatus = async (nextAssociations: ConcertEquipment[]) => {
     if (!concert || !id) return
@@ -236,6 +276,23 @@ export default function ConcertPreparationPage() {
     }
   }
 
+  const onSetChecklistCompleted = async (isCompleted: boolean) => {
+    if (!id) return
+
+    setIsSavingChecklistStatus(true)
+    try {
+      const nextStatus = await setConcertPreparationMemberChecklistStatus(id, isCompleted)
+      upsertMemberStatus(nextStatus)
+      toast({
+        title: isCompleted ? 'Checklist marquée comme remplie' : 'Checklist remise en attente',
+      })
+    } catch (e) {
+      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+    } finally {
+      setIsSavingChecklistStatus(false)
+    }
+  }
+
   if (isLoading) {
     return (
       <Card>
@@ -286,6 +343,69 @@ export default function ConcertPreparationPage() {
           <p className="text-muted-foreground">
             Chaque musicien valide son matériel personnel ou le matériel partagé qu'il a chez lui.
           </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Checklist des membres</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="rounded-md border px-2 py-1">Membres: {memberStatuses.length}</span>
+            <span className="rounded-md border px-2 py-1 text-emerald-600">Checklist validée: {completedMembersCount}</span>
+            <span className="rounded-md border px-2 py-1 text-amber-600">
+              En attente: {Math.max(memberStatuses.length - completedMembersCount, 0)}
+            </span>
+          </div>
+
+          {currentEmail ? (
+            <div className="rounded-lg border p-4">
+              <p className="font-medium">Votre validation</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Quand vous avez fini votre vérification, marquez votre checklist comme remplie pour arrêter les rappels push.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  onClick={() => void onSetChecklistCompleted(true)}
+                  disabled={isSavingChecklistStatus || currentMemberStatus?.isCompleted}
+                >
+                  J&apos;ai rempli ma checklist
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => void onSetChecklistCompleted(false)}
+                  disabled={isSavingChecklistStatus || !currentMemberStatus?.isCompleted}
+                >
+                  Remettre en attente
+                </Button>
+              </div>
+              {currentMemberStatus?.completedAt ? (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Validée le {formatChecklistDate(currentMemberStatus.completedAt)}.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="space-y-2">
+            {memberStatuses.map((status) => (
+              <div key={status.memberEmail} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{status.memberName || status.memberEmail}</p>
+                  <p className="truncate text-muted-foreground">{status.memberEmail}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {status.completedAt ? (
+                    <span className="hidden text-xs text-muted-foreground sm:inline">{formatChecklistDate(status.completedAt)}</span>
+                  ) : null}
+                  <Badge variant={status.isCompleted ? 'default' : 'secondary'} className={status.isCompleted ? 'bg-emerald-600 text-white' : ''}>
+                    {status.isCompleted ? 'Remplie' : 'En attente'}
+                  </Badge>
+                </div>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
 

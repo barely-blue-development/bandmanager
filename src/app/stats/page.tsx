@@ -14,7 +14,7 @@ import {
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { listAllExpenses, listAllIncomes, listConcerts, type Concert, type ConcertExpense, type ConcertIncome } from '@/lib/concerts'
+import { listAllExpenses, listAllIncomes, listConcerts, type Concert, type ConcertTransaction } from '@/lib/concerts'
 import { computeStatsDashboard, statsPeriodOptions, type StatsDashboardData, type StatsPeriodFilter } from '@/lib/stats'
 import { BarChart3 } from 'lucide-react'
 
@@ -26,8 +26,8 @@ function formatEUR(amount: number) {
 export default function StatsPage() {
   const [period, setPeriod] = useState<StatsPeriodFilter>('year')
   const [concerts, setConcerts] = useState<Concert[]>([])
-  const [expenses, setExpenses] = useState<ConcertExpense[]>([])
-  const [incomes, setIncomes] = useState<ConcertIncome[]>([])
+  const [expenses, setExpenses] = useState<ConcertTransaction[]>([])
+  const [incomes, setIncomes] = useState<ConcertTransaction[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 

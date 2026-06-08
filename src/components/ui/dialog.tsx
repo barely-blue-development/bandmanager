@@ -34,7 +34,7 @@ const DialogContent = React.forwardRef<
       ref={ref}
       aria-describedby={undefined}
       className={cn(
-        'fixed left-[50%] top-[50%] z-50 w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100vh-2rem)] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg border bg-background p-4 shadow-lg outline-none sm:p-6',
+        'fixed left-[50%] top-[50%] z-50 w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100svh-2rem)] translate-x-[-50%] translate-y-[-50%] overflow-y-auto rounded-lg border bg-background p-4 shadow-lg outline-none sm:p-6',
         className
       )}
       onInteractOutside={(e) => {

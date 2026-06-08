@@ -1,0 +1,187 @@
+import { e2eStorageGet, e2eStorageSet, isE2EMode } from '@/lib/e2e'
+import { supabase } from '@/lib/supabase'
+
+const E2E_PUSH_STATUS_KEY = 'bm_e2e_push_notifications'
+
+export interface PushNotificationStatus {
+  supported: boolean
+  subscribed: boolean
+  permission: NotificationPermission | 'unsupported'
+  reason?: string
+}
+
+function hasPushEnv() {
+  return Boolean(import.meta.env.VITE_WEB_PUSH_PUBLIC_KEY)
+}
+
+function isSecurePushContext() {
+  return window.isSecureContext || window.location.hostname === 'localhost'
+}
+
+function arePushApisAvailable() {
+  return typeof window !== 'undefined' && 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window
+}
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = window.atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+
+  for (let index = 0; index < rawData.length; index += 1) {
+    outputArray[index] = rawData.charCodeAt(index)
+  }
+
+  return outputArray
+}
+
+async function getServiceWorkerRegistration() {
+  const timeout = new Promise<never>((_, reject) => {
+    window.setTimeout(() => reject(new Error('Service worker indisponible. Rechargez la page en HTTPS.')), 10_000)
+  })
+
+  return (await Promise.race([navigator.serviceWorker.ready, timeout])) as ServiceWorkerRegistration
+}
+
+function unsupportedStatus(reason: string): PushNotificationStatus {
+  return {
+    supported: false,
+    subscribed: false,
+    permission: 'unsupported',
+    reason,
+  }
+}
+
+export async function getPushNotificationStatus(): Promise<PushNotificationStatus> {
+  if (isE2EMode()) {
+    return {
+      supported: true,
+      subscribed: e2eStorageGet<boolean>(E2E_PUSH_STATUS_KEY, false),
+      permission: 'granted',
+    }
+  }
+
+  if (!hasPushEnv()) {
+    return unsupportedStatus('Clé publique Web Push absente de la configuration front.')
+  }
+
+  if (!isSecurePushContext()) {
+    return unsupportedStatus('Les notifications push exigent HTTPS ou localhost.')
+  }
+
+  if (!arePushApisAvailable()) {
+    return unsupportedStatus('Ce navigateur ne prend pas en charge les notifications push.')
+  }
+
+  const permission = Notification.permission
+  const { data, error } = await supabase.functions.invoke('push-notifications', {
+    body: { action: 'status' },
+  })
+
+  if (error) throw error
+  if (data?.error) throw new Error(data.error)
+
+  let localSubscription = false
+  try {
+    const registration = await getServiceWorkerRegistration()
+    localSubscription = !!(await registration.pushManager.getSubscription())
+  } catch {
+    localSubscription = false
+  }
+
+  return {
+    supported: true,
+    subscribed: Boolean(data?.subscribed) && localSubscription,
+    permission,
+  }
+}
+
+export async function enablePushNotifications() {
+  if (isE2EMode()) {
+    e2eStorageSet(E2E_PUSH_STATUS_KEY, true)
+    return getPushNotificationStatus()
+  }
+
+  if (!hasPushEnv()) {
+    throw new Error('La clé publique Web Push n’est pas configurée.')
+  }
+
+  const vapidPublicKey = import.meta.env.VITE_WEB_PUSH_PUBLIC_KEY
+  if (!vapidPublicKey) {
+    throw new Error('La clé publique Web Push n’est pas configurée.')
+  }
+
+  if (!arePushApisAvailable() || !isSecurePushContext()) {
+    throw new Error('Les notifications push ne sont pas disponibles sur cet appareil.')
+  }
+
+  const permission = await Notification.requestPermission()
+  if (permission !== 'granted') {
+    throw new Error('Autorisation de notifications refusée.')
+  }
+
+  const registration = await getServiceWorkerRegistration()
+  const applicationServerKey = urlBase64ToUint8Array(vapidPublicKey)
+  const existingSubscription = await registration.pushManager.getSubscription()
+  const subscription =
+    existingSubscription ??
+    (await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey,
+    }))
+
+  const subscriptionJson = subscription.toJSON()
+  const p256dh = subscriptionJson.keys?.p256dh
+  const auth = subscriptionJson.keys?.auth
+
+  if (!p256dh || !auth) {
+    throw new Error('Abonnement push invalide: clés manquantes.')
+  }
+
+  const { data, error } = await supabase.functions.invoke('push-notifications', {
+    body: {
+      action: 'subscribe',
+      subscription: {
+        endpoint: subscription.endpoint,
+        expirationTime: subscription.expirationTime,
+        keys: { p256dh, auth },
+      },
+    },
+  })
+
+  if (error) throw error
+  if (data?.error) throw new Error(data.error)
+
+  return getPushNotificationStatus()
+}
+
+export async function disablePushNotifications() {
+  if (isE2EMode()) {
+    e2eStorageSet(E2E_PUSH_STATUS_KEY, false)
+    return getPushNotificationStatus()
+  }
+
+  if (!arePushApisAvailable()) {
+    return getPushNotificationStatus()
+  }
+
+  const registration = await getServiceWorkerRegistration()
+  const subscription = await registration.pushManager.getSubscription()
+  const endpoint = subscription?.endpoint
+
+  if (subscription) {
+    await subscription.unsubscribe()
+  }
+
+  const { data, error } = await supabase.functions.invoke('push-notifications', {
+    body: {
+      action: 'unsubscribe',
+      endpoint,
+    },
+  })
+
+  if (error) throw error
+  if (data?.error) throw new Error(data.error)
+
+  return getPushNotificationStatus()
+}

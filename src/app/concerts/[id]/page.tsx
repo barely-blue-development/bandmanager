@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
-  Banknote,
   Calendar,
   Camera,
   ChevronDown,
@@ -25,10 +24,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
+import { listAppUsers, type AppUser } from '@/lib/app-users'
 import type { Contact } from '@/lib/contacts'
 import { listContacts } from '@/lib/contacts'
+import { summarizeTransactions, getTransactionDirection, getTransactionPartiesLabel } from '@/lib/finances'
+import { getBandDisplayName, getBandMemberNames } from '@/lib/group-settings'
 import { geocodeAddress } from '@/lib/google-maps'
-import { listAppUsers, type AppUser } from '@/lib/app-users'
 import {
   computePreparationStatus,
   getConcertPreparation,
@@ -41,47 +42,38 @@ import { cn } from '@/lib/utils'
 import {
   addLineupItem,
   createCaptationWithExpense,
-  createExpense,
-  createIncome,
+  createTransaction,
   deleteCaptation,
   deleteConcert,
-  deleteExpense,
-  deleteIncome,
+  deleteTransaction,
   deleteLineupItem,
   formatMoney,
   getConcert,
-  getConcertBalance,
-  getConcertTotalExpenses,
-  getConcertTotalIncomes,
   getParking,
   listCaptations,
-  listExpenses,
-  listIncomes,
+  listTransactions,
   listLineup,
   moveLineupItem,
   formatDateTime,
   updateCaptationWithExpense,
   updateConcert,
-  updateExpense,
-  updateIncome,
+  updateTransaction,
   updateLineupItem,
   upsertParkingWithExpense,
   type CaptationType,
   type Concert,
   type ConcertCaptation,
-  type ConcertExpense,
-  type ConcertIncome,
+  type ConcertTransaction,
   type ConcertLineup,
   type ConcertStatus,
 } from '@/lib/concerts'
-import type { ConcertExpenseFormValues, ConcertIncomeFormValues } from '@/lib/validators'
+import type { ConcertTransactionFormValues } from '@/lib/validators'
 import { listVenues, type Venue } from '@/lib/venues'
 import { ConcertFormDialog, type ConcertDraft } from '../ConcertFormDialog'
-import { ExpenseFormDialog } from '../ExpenseFormDialog'
-import { IncomeFormDialog } from '../IncomeFormDialog'
 import { ParkingFormDialog, type ParkingDraft } from '../ParkingFormDialog'
 import { CaptationFormDialog, type CaptationDraft } from '../CaptationFormDialog'
 import { LineupItemFormDialog, type LineupDraft } from '../LineupItemFormDialog'
+import { TransactionFormDialog, type TransactionPartyPreset } from '../TransactionFormDialog'
 
 const statusOptions: Array<{ value: ConcertStatus; label: string }> = [
   { value: 'contacted', label: 'Contacté' },
@@ -133,6 +125,10 @@ function contactLabel(c: Contact) {
   return [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || 'Contact'
 }
 
+function uniqueByKey<T extends { key: string }>(items: T[]) {
+  return [...new Map(items.map((item) => [item.key, item])).values()]
+}
+
 export default function ConcertDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -141,9 +137,8 @@ export default function ConcertDetailPage() {
   const [concert, setConcert] = useState<Concert | null>(null)
   const [venues, setVenues] = useState<Venue[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
-  const [users, setUsers] = useState<AppUser[]>([])
-  const [expenses, setExpenses] = useState<ConcertExpense[]>([])
-  const [incomes, setIncomes] = useState<ConcertIncome[]>([])
+  const [transactions, setTransactions] = useState<ConcertTransaction[]>([])
+  const [members, setMembers] = useState<AppUser[]>([])
   const [parking, setParking] = useState<Awaited<ReturnType<typeof getParking>>>(null)
   const [captations, setCaptations] = useState<ConcertCaptation[]>([])
   const [lineup, setLineup] = useState<ConcertLineup[]>([])
@@ -153,13 +148,10 @@ export default function ConcertDetailPage() {
 
   const [isEditingConcert, setIsEditingConcert] = useState(false)
 
-  const [isExpenseOpen, setIsExpenseOpen] = useState(false)
-  const [editingExpense, setEditingExpense] = useState<ConcertExpense | null>(null)
-  const [isSavingExpense, setIsSavingExpense] = useState(false)
-
-  const [isIncomeOpen, setIsIncomeOpen] = useState(false)
-  const [editingIncome, setEditingIncome] = useState<ConcertIncome | null>(null)
-  const [isSavingIncome, setIsSavingIncome] = useState(false)
+  const [isTransactionOpen, setIsTransactionOpen] = useState(false)
+  const [editingTransaction, setEditingTransaction] = useState<ConcertTransaction | null>(null)
+  const [transactionPreset, setTransactionPreset] = useState<'expense' | 'income'>('expense')
+  const [isSavingTransaction, setIsSavingTransaction] = useState(false)
 
   const [isParkingOpen, setIsParkingOpen] = useState(false)
   const [isSavingParking, setIsSavingParking] = useState(false)
@@ -175,18 +167,18 @@ export default function ConcertDetailPage() {
   const [isInfoExpanded, setIsInfoExpanded] = useState(false)
   const [isFinanceExpanded, setIsFinanceExpanded] = useState(false)
   const [isHorairesExpanded, setIsHorairesExpanded] = useState(false)
+  const bandName = useMemo(() => getBandDisplayName(), [])
 
   const load = async (silent = false) => {
     if (!id) return
     try {
       if (!silent) setIsLoading(true)
-      const [c, v, ct, u, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
+      const [c, v, ct, tx, appUsers, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
         getConcert(id),
         listVenues(),
         listContacts(),
+        listTransactions(id),
         listAppUsers(),
-        listExpenses(id),
-        listIncomes(id),
         getParking(id),
         listCaptations(id),
         listLineup(id),
@@ -197,9 +189,8 @@ export default function ConcertDetailPage() {
       setConcert(c)
       setVenues(v)
       setContacts(ct)
-      setUsers(u)
-      setExpenses(e)
-      setIncomes(i)
+      setTransactions(tx)
+      setMembers(appUsers)
       setParking(p)
       setCaptations(cap)
       setLineup(l)
@@ -219,13 +210,12 @@ export default function ConcertDetailPage() {
       if (!id) return
       try {
         if (!cancelled) setIsLoading(true)
-        const [c, v, ct, u, e, i, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
+        const [c, v, ct, tx, appUsers, p, cap, l, prep, prepEquipment, cc] = await Promise.all([
           getConcert(id),
           listVenues(),
           listContacts(),
+          listTransactions(id),
           listAppUsers(),
-          listExpenses(id),
-          listIncomes(id),
           getParking(id),
           listCaptations(id),
           listLineup(id),
@@ -237,9 +227,8 @@ export default function ConcertDetailPage() {
         setConcert(c)
         setVenues(v)
         setContacts(ct)
-        setUsers(u)
-        setExpenses(e)
-        setIncomes(i)
+        setTransactions(tx)
+        setMembers(appUsers)
         setParking(p)
         setCaptations(cap)
         setLineup(l)
@@ -266,9 +255,39 @@ export default function ConcertDetailPage() {
   const venue = useMemo(() => (concert?.venue_id ? venueById.get(concert.venue_id) ?? null : null), [concert?.venue_id, venueById])
   const contact = useMemo(() => (concert?.contact_id ? contactById.get(concert.contact_id) ?? null : null), [concert?.contact_id, contactById])
 
-  const incomesTotal = useMemo(() => getConcertTotalIncomes(incomes), [incomes])
-  const expensesTotal = useMemo(() => getConcertTotalExpenses(expenses), [expenses])
-  const balance = useMemo(() => getConcertBalance(expensesTotal, incomesTotal), [expensesTotal, incomesTotal])
+  const financeSummary = useMemo(() => summarizeTransactions(transactions, bandName), [transactions, bandName])
+  const configuredBandMembers = useMemo(() => getBandMemberNames(), [])
+  const memberSuggestions = useMemo(
+    () => {
+      const appUserMembers = members.filter((member) => member.is_active !== false).map((member) => member.name?.trim() || member.email).filter(Boolean)
+      return [...new Set([...configuredBandMembers, ...appUserMembers])]
+    },
+    [configuredBandMembers, members]
+  )
+
+  const lineUpGroupNames = useMemo(
+    () => [...new Set(lineup.filter((item) => !item.is_our_band).map((item) => item.artist_name?.trim()).filter(Boolean))],
+    [lineup]
+  )
+
+  const concertContactNames = useMemo(
+    () => concertContacts.map((item) => contactById.get(item.contact_id)).filter(Boolean).map((item) => contactLabel(item as Contact)),
+    [concertContacts, contactById]
+  )
+
+  const payerPresets = useMemo<TransactionPartyPreset[]>(() => {
+    return uniqueByKey([
+      { key: 'public', label: 'Public', value: 'Public', type: 'external', group: 'Rapide' },
+      { key: 'band', label: bandName, value: bandName, type: 'band', group: 'Groupe' },
+      ...(venue?.name ? [{ key: `venue:${venue.name}`, label: venue.name, value: venue.name, type: 'external' as const, group: 'Salle' }] : []),
+      ...concertContactNames.map((name) => ({ key: `contact:${name}`, label: name, value: name, type: 'external' as const, group: 'Contacts' })),
+      ...lineUpGroupNames.map((name) => ({ key: `lineup:${name}`, label: name, value: name, type: 'external' as const, group: 'Line-up' })),
+      ...memberSuggestions.map((name) => ({ key: `member:${name}`, label: name, value: name, type: 'member' as const, group: 'Membres' })),
+      { key: 'other', label: 'Autre', value: '', type: 'external', group: 'Autre', isOther: true },
+    ])
+  }, [bandName, venue?.name, concertContactNames, lineUpGroupNames, memberSuggestions])
+
+  const beneficiaryPresets = useMemo<TransactionPartyPreset[]>(() => payerPresets, [payerPresets])
 
 
 
@@ -307,96 +326,61 @@ export default function ConcertDetailPage() {
     }
   }
 
-  const submitExpense = async (values: ConcertExpenseFormValues) => {
+  const submitTransaction = async (values: ConcertTransactionFormValues) => {
     if (!id) return
-    setIsSavingExpense(true)
+    setIsSavingTransaction(true)
     try {
-      if (editingExpense?.id) {
-        await updateExpense(editingExpense.id, {
-          category: values.category,
-          description: values.description,
-          amount: values.amount,
-          paid_by: values.paid_by,
-        })
-        toast({ title: 'Dépense mise à jour' })
-        setEditingExpense(null)
+      const payload = {
+        description: values.description,
+        amount: values.amount,
+        payer: values.payer_type === 'band' ? bandName : values.payer.trim(),
+        payer_type: values.payer_type,
+        beneficiary: values.beneficiary_type === 'band' ? bandName : values.beneficiary.trim(),
+        beneficiary_type: values.beneficiary_type,
+        reimbursable: values.reimbursable,
+      }
+
+      if (editingTransaction?.id) {
+        await updateTransaction(editingTransaction.id, payload)
+        toast({ title: 'Transaction mise à jour' })
+        setEditingTransaction(null)
       } else {
-        await createExpense({
+        await createTransaction({
           concert_id: id,
-          category: values.category,
-          description: values.description,
-          amount: values.amount,
-          paid_by: values.paid_by,
+          ...payload,
           source_table: null,
           source_id: null,
         })
-        toast({ title: 'Dépense ajoutée' })
-        setIsExpenseOpen(false)
+        toast({ title: 'Transaction ajoutée' })
+        setIsTransactionOpen(false)
       }
       await load()
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
     } finally {
-      setIsSavingExpense(false)
+      setIsSavingTransaction(false)
     }
   }
 
-  const submitIncome = async (values: ConcertIncomeFormValues) => {
-    if (!id) return
-    setIsSavingIncome(true)
-    try {
-      if (editingIncome?.id) {
-        await updateIncome(editingIncome.id, {
-          category: values.category,
-          description: values.description,
-          amount: values.amount,
-          collected_by: values.collected_by,
-        })
-        toast({ title: 'Revenu mis à jour' })
-        setEditingIncome(null)
-      } else {
-        await createIncome({
-          concert_id: id,
-          category: values.category,
-          description: values.description,
-          amount: values.amount,
-          collected_by: values.collected_by,
-        })
-        toast({ title: 'Revenu ajouté' })
-        setIsIncomeOpen(false)
-      }
-      await load()
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    } finally {
-      setIsSavingIncome(false)
-    }
+  const openCreateTransaction = (preset: 'expense' | 'income') => {
+    setTransactionPreset(preset)
+    setEditingTransaction(null)
+    setIsTransactionOpen(true)
   }
 
-  const onDeleteExpense = async (expense: ConcertExpense) => {
-    if (expense.source_table) {
+  const onDeleteTransaction = async (transaction: ConcertTransaction) => {
+    if (transaction.source_table) {
       toast({
         title: 'Suppression impossible',
-        description: 'Cette dépense est synchronisée et ne peut pas être supprimée directement.',
+        description: 'Cette transaction est synchronisée et ne peut pas être supprimée directement.',
         variant: 'destructive',
       })
       return
     }
-    if (!window.confirm('Supprimer cette dépense ?')) return
+    if (!window.confirm('Supprimer cette transaction ?')) return
     try {
-      await deleteExpense(expense.id)
-      toast({ title: 'Dépense supprimée' })
-      await load()
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    }
-  }
-
-  const onDeleteIncome = async (income: ConcertIncome) => {
-    if (!window.confirm('Supprimer ce revenu ?')) return
-    try {
-      await deleteIncome(income.id)
-      toast({ title: 'Revenu supprimé' })
+      await deleteTransaction(transaction.id)
+      toast({ title: 'Transaction supprimée' })
       await load()
     } catch (e) {
       toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
@@ -779,7 +763,7 @@ export default function ConcertDetailPage() {
                               <Badge variant="secondary">{c.type}</Badge>
                               {c.is_paid ? <Badge variant="default">Payé</Badge> : <Badge variant="muted">Non payé</Badge>}
                               {c.is_paid ? <span className="font-medium">{formatMoney(c.amount ?? 0)}</span> : null}
-                              {c.expense_id ? <Badge variant="outline">Synchro dépense</Badge> : null}
+                              {c.transaction_id ? <Badge variant="outline">Synchro transaction</Badge> : null}
                             </div>
                             {who ? <p className="mt-1 text-sm text-muted-foreground">{who}</p> : null}
                             {c.notes ? <p className="mt-1 text-sm text-muted-foreground whitespace-pre-wrap">{c.notes}</p> : null}
@@ -835,37 +819,37 @@ export default function ConcertDetailPage() {
                   <div className="flex justify-between items-end text-sm font-medium">
                     <div className="flex flex-col">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Recettes</span>
-                      <span className="text-green-600 dark:text-green-500 font-semibold">{formatMoney(incomesTotal)}</span>
+                      <span className="text-green-600 dark:text-green-500 font-semibold">{formatMoney(financeSummary.revenueTotal)}</span>
                     </div>
                     <div className="flex flex-col items-center">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Balance</span>
                       <span
-                        className={`text-lg font-bold ${balance >= 0 ? 'text-green-600 dark:text-green-500' : 'text-destructive'}`}
+                        className={`text-lg font-bold ${financeSummary.balance >= 0 ? 'text-green-600 dark:text-green-500' : 'text-destructive'}`}
                         data-testid="concert-balance"
                       >
-                        {balance > 0 ? '+' : ''}{formatMoney(balance)}
+                        {financeSummary.balance > 0 ? '+' : ''}{formatMoney(financeSummary.balance)}
                       </span>
                     </div>
                     <div className="flex flex-col text-right">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Dépenses</span>
-                      <span className="text-destructive font-semibold">{formatMoney(expensesTotal)}</span>
+                      <span className="text-destructive font-semibold">{formatMoney(financeSummary.expensesTotal)}</span>
                     </div>
                   </div>
 
                   <div className="relative h-6 w-full rounded-md overflow-hidden flex bg-muted/50 border shadow-inner">
                     <div className="absolute left-1/2 top-0 bottom-0 w-[2px] bg-foreground/50 z-10" />
 
-                    {incomesTotal === 0 && expensesTotal === 0 ? (
+                    {financeSummary.revenueTotal === 0 && financeSummary.expensesTotal === 0 ? (
                       <div className="w-full h-full bg-muted" />
                     ) : (
                       <>
                         <div
                           className="bg-green-500/80 dark:bg-green-600/80 h-full transition-all"
-                          style={{ width: `${(incomesTotal / (incomesTotal + expensesTotal)) * 100}%` }}
+                          style={{ width: `${(financeSummary.revenueTotal / (financeSummary.revenueTotal + financeSummary.expensesTotal)) * 100}%` }}
                         />
                         <div
                           className="bg-destructive/80 h-full transition-all"
-                          style={{ width: `${(expensesTotal / (incomesTotal + expensesTotal)) * 100}%` }}
+                          style={{ width: `${(financeSummary.expensesTotal / (financeSummary.revenueTotal + financeSummary.expensesTotal)) * 100}%` }}
                         />
                       </>
                     )}
@@ -878,58 +862,26 @@ export default function ConcertDetailPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center justify-between gap-2 text-base">
                   <span className="flex items-center gap-2">
-                    <Banknote className="h-4 w-4" />
-                    Revenus
+                    <Coins className="h-4 w-4" />
+                    Flux consolidés
                   </span>
-                  <Button size="sm" onClick={() => setIsIncomeOpen(true)} data-testid="income-add">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Ajouter
-                  </Button>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                {incomes.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Aucun revenu (merch, billets…)..</p>
+                {financeSummary.consolidatedFlows.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun flux à consolider pour ce concert.</p>
                 ) : (
                   <div className="space-y-2">
-                    {incomes.map((i) => {
-                      const bandName = typeof window !== 'undefined' ? localStorage.getItem('band_name') || 'Le groupe' : 'Le groupe'
-                      const collectorDisplay = i.collected_by === 'band' ? bandName : i.collected_by
-
-                      const subtitle = [
-                        i.description?.trim() ? i.description : null,
-                        i.collected_by?.trim() ? `Récolté par: ${collectorDisplay}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-
+                    {financeSummary.consolidatedFlows.map((flow) => {
                       return (
-                        <div key={i.id} className="flex items-start justify-between gap-3 rounded-md border p-3 border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-950/20" data-testid="income-row">
+                        <div key={flow.key} className="flex items-start justify-between gap-3 rounded-md border p-3">
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary" className="bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300 hover:bg-green-200">{String(i.category)}</Badge>
-                              <span className="font-medium text-green-700 dark:text-green-400">{formatMoney(i.amount ?? 0)}</span>
+                              <span className={cn('font-medium', flow.amount >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')}>
+                                {flow.amount > 0 ? '+' : ''}{formatMoney(flow.amount)}
+                              </span>
                             </div>
-                            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              onClick={() => setEditingIncome(i)}
-                              aria-label="Modifier"
-                            >
-                              <Pencil className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="icon"
-                              onClick={() => void onDeleteIncome(i)}
-                              aria-label="Supprimer"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
+                            <p className="mt-1 text-sm text-muted-foreground">{flow.leftParty} / {flow.rightParty}</p>
                           </div>
                         </div>
                       )
@@ -943,42 +895,95 @@ export default function ConcertDetailPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="flex items-center justify-between gap-2 text-base">
                   <span className="flex items-center gap-2">
-                    <Receipt className="h-4 w-4" />
-                    Dépenses
+                    <User className="h-4 w-4" />
+                    Soldes membres
                   </span>
-                  <Button size="sm" onClick={() => setIsExpenseOpen(true)} data-testid="expense-add">
-                    <Plus className="mr-2 h-4 w-4" />
-                    Ajouter
-                  </Button>
                 </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                {expenses.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">Aucune dépense.</p>
+                {financeSummary.memberBalances.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucun membre n'a de solde ouvert avec le groupe.</p>
                 ) : (
                   <div className="space-y-2">
-                    {expenses.map((e) => {
-                      const isSynced = Boolean(e.source_table)
-                      const subtitle = [
-                        e.description?.trim() ? e.description : null,
-                        e.paid_by?.trim() ? `Payé par: ${e.paid_by}` : null,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
+                    {financeSummary.memberBalances.map((entry) => {
+                      return (
+                        <div key={entry.member} className="flex items-start justify-between gap-3 rounded-md border p-3">
+                          <div className="min-w-0 flex-1">
+                            <p className="font-medium">{entry.member}</p>
+                            <p className="mt-1 text-sm text-muted-foreground">
+                              {entry.balance > 0 ? 'Le groupe doit lui rembourser' : 'Doit reverser au groupe'}
+                            </p>
+                          </div>
+                          <span className={cn('shrink-0 font-semibold', entry.balance > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-primary')}>
+                            {formatMoney(Math.abs(entry.balance))}
+                          </span>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="flex items-center justify-between gap-2 text-base">
+                  <span className="flex items-center gap-2">
+                    <Receipt className="h-4 w-4" />
+                    Transactions
+                  </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="outline" className="border-green-600 text-green-700 hover:bg-green-50 hover:text-green-800 dark:border-green-700 dark:text-green-400 dark:hover:bg-green-950/40" onClick={() => openCreateTransaction('income')} data-testid="income-add">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Entrée
+                    </Button>
+                    <Button size="sm" variant="outline" className="border-red-600 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/40" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
+                      <Plus className="mr-2 h-4 w-4" />
+                      Sortie
+                    </Button>
+                  </div>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {transactions.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Aucune transaction.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {transactions.map((transaction) => {
+                      const direction = getTransactionDirection(transaction)
+                      const isSynced = Boolean(transaction.source_table)
+                      const isReimbursable = transaction.reimbursable
+                      const rowClassName =
+                        isReimbursable
+                          ? 'border-amber-200 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30'
+                          : direction === 'income'
+                          ? 'border-green-200 dark:border-green-800 bg-green-50/50 dark:bg-green-950/20'
+                          : direction === 'expense'
+                            ? 'border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20'
+                            : 'border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20'
+                      const amountClassName =
+                        isReimbursable
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : direction === 'income'
+                          ? 'text-green-700 dark:text-green-400'
+                          : direction === 'expense'
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                      const testId = direction === 'income' ? 'income-row' : direction === 'expense' ? 'expense-row' : 'transaction-row'
 
                       return (
-                        <div key={e.id} className="flex items-start justify-between gap-3 rounded-md border p-3 border-red-200 dark:border-red-800 bg-red-50/50 dark:bg-red-950/20" data-testid="expense-row">
+                        <div key={transaction.id} className={cn('flex items-start justify-between gap-3 rounded-md border p-3', rowClassName)} data-testid={testId}>
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="secondary" className="bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300 hover:bg-red-200">{String(e.category)}</Badge>
-
-                              <span className="font-medium text-red-700 dark:text-red-400">{formatMoney(e.amount ?? 0)}</span>
+                              <span className={cn('font-medium', amountClassName)}>{formatMoney(transaction.amount ?? 0)}</span>
+                              {transaction.reimbursable ? <Badge variant="outline" className="border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400">À rembourser</Badge> : null}
                             </div>
-                            {subtitle ? <p className="mt-1 text-sm text-muted-foreground">{subtitle}</p> : null}
-                            {e.source_table === 'concert_parking' ? (
+                            {transaction.description ? <p className="mt-1 text-sm text-muted-foreground">{transaction.description}</p> : null}
+                            <p className="mt-1 text-sm text-muted-foreground">{getTransactionPartiesLabel(transaction, bandName)}</p>
+                            {transaction.source_table === 'concert_parking' ? (
                               <p className="mt-1 text-xs text-muted-foreground">Lié au parking (modifiez via la section Parking).</p>
                             ) : null}
-                            {e.source_table === 'concert_captation' ? (
+                            {transaction.source_table === 'concert_captation' ? (
                               <p className="mt-1 text-xs text-muted-foreground">Lié à une captation (modifiez via la section Captation).</p>
                             ) : null}
                           </div>
@@ -989,7 +994,8 @@ export default function ConcertDetailPage() {
                               size="icon"
                               onClick={() => {
                                 if (isSynced) return
-                                setEditingExpense(e)
+                                setTransactionPreset(direction === 'income' ? 'income' : 'expense')
+                                setEditingTransaction(transaction)
                               }}
                               aria-label="Modifier"
                               disabled={isSynced}
@@ -999,7 +1005,7 @@ export default function ConcertDetailPage() {
                             <Button
                               variant="outline"
                               size="icon"
-                              onClick={() => void onDeleteExpense(e)}
+                              onClick={() => void onDeleteTransaction(transaction)}
                               aria-label="Supprimer"
                               disabled={isSynced}
                             >
@@ -1132,36 +1138,24 @@ export default function ConcertDetailPage() {
         contacts={contacts}
       />
 
-      <ExpenseFormDialog
-        open={isExpenseOpen || Boolean(editingExpense)}
+      <TransactionFormDialog
+        open={isTransactionOpen || Boolean(editingTransaction)}
         onOpenChange={(open) => {
           if (!open) {
-            setIsExpenseOpen(false)
-            setEditingExpense(null)
+            setIsTransactionOpen(false)
+            setEditingTransaction(null)
           } else {
-            setIsExpenseOpen(true)
+            setIsTransactionOpen(true)
           }
         }}
-        initial={editingExpense ?? undefined}
-        users={users}
-        onSubmit={submitExpense}
-        isSubmitting={isSavingExpense}
-      />
-
-      <IncomeFormDialog
-        open={isIncomeOpen || Boolean(editingIncome)}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsIncomeOpen(false)
-            setEditingIncome(null)
-          } else {
-            setIsIncomeOpen(true)
-          }
-        }}
-        initial={editingIncome ?? undefined}
-        users={users}
-        onSubmit={submitIncome}
-        isSubmitting={isSavingIncome}
+        initial={editingTransaction ?? undefined}
+        onSubmit={submitTransaction}
+        isSubmitting={isSavingTransaction}
+        bandName={bandName}
+        payerPresets={payerPresets}
+        beneficiaryPresets={beneficiaryPresets}
+        preset={transactionPreset}
+        submitTestId={transactionPreset === 'income' ? 'income-submit' : 'expense-submit'}
       />
 
       <ParkingFormDialog
