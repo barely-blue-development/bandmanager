@@ -3,8 +3,10 @@
 -- 2. app_users           : un membre ne peut plus modifier son propre rôle,
 --                          son statut actif ni son e-mail.
 -- 3. app_user_identities : l'e-mail d'identité est toujours recopié depuis
---                          auth.users (plus d'usurpation possible) et les
---                          règles en double sont regroupées.
+--                          auth.users (plus d'usurpation possible), aucune
+--                          identité pour un e-mail non confirmé, garde-fou
+--                          contre une usurpation antérieure, et les règles en
+--                          double sont regroupées.
 -- 5. decision_votes / decision_comments : chacun ne crée, ne modifie et ne
 --                          supprime que ses propres votes et commentaires.
 --
@@ -69,14 +71,22 @@ set search_path = ''
 as $$
 declare
   v_email text;
+  v_confirmed timestamptz;
 begin
   if tg_op = 'UPDATE' and new.auth_uid is distinct from old.auth_uid then
     raise exception 'auth_uid ne peut pas être modifié' using errcode = '42501';
   end if;
 
-  select u.email into v_email from auth.users u where u.id = new.auth_uid;
+  select u.email, u.email_confirmed_at into v_email, v_confirmed
+    from auth.users u where u.id = new.auth_uid;
   if v_email is null then
     raise exception 'Aucun compte auth.users avec e-mail pour cette identité' using errcode = '42501';
+  end if;
+
+  -- E-mail non confirmé : pas d'identité, donc aucun droit. Elle sera créée à
+  -- la confirmation, par handle_new_auth_user sur l'UPDATE de auth.users.
+  if v_confirmed is null then
+    return null;
   end if;
 
   new.email := v_email;
@@ -91,6 +101,23 @@ create trigger app_user_identities_enforce_auth_email
   before insert or update on public.app_user_identities
   for each row
   execute function public.app_user_identities_enforce_auth_email();
+
+-- Garde-fou : le trigger ne corrige que les écritures futures. Si une identité
+-- existante diverge déjà de auth.users (usurpation antérieure, compte supprimé
+-- ou non confirmé), on interrompt toute la migration pour enquêter d'abord.
+do $$
+begin
+  if exists (
+    select 1
+    from public.app_user_identities i
+    left join auth.users u on u.id = i.auth_uid
+    where u.id is null
+       or u.email is distinct from i.email
+       or u.email_confirmed_at is null
+  ) then
+    raise exception 'BAR-6 : identités incohérentes avec auth.users, migration interrompue';
+  end if;
+end $$;
 
 -- Regroupement des 9 règles en double (créées par des migrations successives).
 drop policy if exists "Users can insert their own identity" on public.app_user_identities;

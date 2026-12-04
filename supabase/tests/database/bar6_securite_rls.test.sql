@@ -5,30 +5,30 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(21);
+select plan(28);
 
 -- ---------------------------------------------------------------------------
 -- Données de test (en tant que postgres)
 -- ---------------------------------------------------------------------------
-insert into auth.users (id, email) values
-  ('00000000-0000-0000-0000-0000000000a1', 'admin@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000b1', 'membre@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000c1', 'autre@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000d1', 'inactif@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000e1', 'nouveau@bar6.test');
-
+-- Fiches d'abord : en prod, on_auth_user_created crée l'identité dès
+-- l'insertion dans auth.users (clé étrangère vers app_users).
 insert into public.app_users (email, name, role, is_active) values
   ('admin@bar6.test', 'Admin', 'admin', true),
   ('membre@bar6.test', 'Membre', 'member', true),
   ('autre@bar6.test', 'Autre', 'member', true),
   ('inactif@bar6.test', 'Inactif', 'member', false),
-  ('nouveau@bar6.test', 'Nouveau', 'member', true);
+  ('nouveau@bar6.test', 'Nouveau', 'member', true),
+  ('preinscrit@bar6.test', 'Pré-inscrit', 'member', true);
 
-insert into public.app_user_identities (auth_uid, email) values
-  ('00000000-0000-0000-0000-0000000000a1', 'admin@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000b1', 'membre@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000c1', 'autre@bar6.test'),
-  ('00000000-0000-0000-0000-0000000000d1', 'inactif@bar6.test');
+-- Comptes confirmés (comme les comptes Google) : identités créées par le trigger.
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-0000000000a1', 'admin@bar6.test', now()),
+  ('00000000-0000-0000-0000-0000000000b1', 'membre@bar6.test', now()),
+  ('00000000-0000-0000-0000-0000000000c1', 'autre@bar6.test', now()),
+  ('00000000-0000-0000-0000-0000000000d1', 'inactif@bar6.test', now()),
+  ('00000000-0000-0000-0000-0000000000e1', 'nouveau@bar6.test', now());
+-- « nouveau » : compte sans identité, pour tester l'INSERT direct.
+delete from public.app_user_identities where auth_uid = '00000000-0000-0000-0000-0000000000e1';
 
 insert into public.decisions (id, title, template_type) values
   ('00000000-0000-0000-0000-00000000de01', 'Décision test', 'binary');
@@ -124,6 +124,11 @@ select throws_ok(
   $$update public.decision_votes set user_id = '00000000-0000-0000-0000-0000000000a1'
     where user_id = '00000000-0000-0000-0000-0000000000b1'$$,
   '42501', null, 'impossible de réattribuer son vote à un autre');
+select throws_ok(
+  $$insert into public.decision_votes (decision_id, user_id, vote)
+    values ('00000000-0000-0000-0000-00000000de01', '00000000-0000-0000-0000-0000000000c1', 'reject')
+    on conflict (decision_id, user_id) do update set vote = excluded.vote$$,
+  '42501', null, 'upsert sur le vote d''un autre refusé');
 update public.decision_votes set vote = 'reject' where user_id = '00000000-0000-0000-0000-0000000000c1';
 delete from public.decision_votes where user_id = '00000000-0000-0000-0000-0000000000c1';
 
@@ -150,6 +155,38 @@ select throws_ok(
   $$insert into public.decision_votes (decision_id, user_id, vote)
     values ('00000000-0000-0000-0000-00000000de01', '00000000-0000-0000-0000-0000000000d1', 'approve')$$,
   '42501', null, 'un membre inactif ne peut pas voter');
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 3 bis. Connexion et comptes non confirmés (relecture BAR-17)
+-- ---------------------------------------------------------------------------
+
+-- Une connexion met à jour auth.users, ce qui relance handle_new_auth_user.
+select lives_ok(
+  $$update auth.users set last_sign_in_at = now() where id = '00000000-0000-0000-0000-0000000000b1'$$,
+  'connexion (UPDATE de auth.users) toujours possible');
+select is((select email from public.app_user_identities where auth_uid = '00000000-0000-0000-0000-0000000000b1'),
+  'membre@bar6.test', 'après connexion, l''identité garde l''e-mail de auth.users');
+
+-- Inscription e-mail non confirmée sur l'adresse d'un membre pré-inscrit.
+select lives_ok(
+  $$insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000f1', 'preinscrit@bar6.test')$$,
+  'une inscription non confirmée ne casse pas la création du compte');
+select is((select count(*)::int from public.app_user_identities where auth_uid = '00000000-0000-0000-0000-0000000000f1'),
+  0, 'compte non confirmé : aucune identité créée');
+
+select pg_temp.login('00000000-0000-0000-0000-0000000000f1');
+set local role authenticated;
+insert into public.app_user_identities (auth_uid, email)
+  values ('00000000-0000-0000-0000-0000000000f1', 'preinscrit@bar6.test');
+select is(public.is_active_user(), false, 'compte non confirmé : pas membre, même en insérant son identité');
+reset role;
+
+-- À la confirmation, l'identité est créée normalement.
+update auth.users set email_confirmed_at = now() where id = '00000000-0000-0000-0000-0000000000f1';
+select pg_temp.login('00000000-0000-0000-0000-0000000000f1');
+set local role authenticated;
+select is(public.is_active_user(), true, 'après confirmation de l''e-mail, le pré-inscrit devient membre');
 reset role;
 
 select * from finish();

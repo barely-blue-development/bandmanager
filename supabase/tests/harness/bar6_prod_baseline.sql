@@ -5,7 +5,7 @@ create role service_role nologin bypassrls;
 create schema auth;
 create schema extensions;
 grant usage on schema auth, public, extensions to anon, authenticated, service_role;
-create table auth.users (id uuid primary key, email text);
+create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, last_sign_in_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$
   select nullif(coalesce(current_setting('request.jwt.claim.sub', true),
     (current_setting('request.jwt.claims', true)::jsonb ->> 'sub')), '')::uuid $$;
@@ -54,6 +54,16 @@ as $$ select exists (select 1 from public.app_users where email = public.get_use
 create function public.update_updated_at_column() returns trigger language plpgsql as $$ begin new.updated_at = now(); return new; end; $$;
 create trigger update_app_users_updated_at before update on public.app_users for each row execute function update_updated_at_column();
 create trigger update_app_user_identities_updated_at before update on public.app_user_identities for each row execute function update_updated_at_column();
+
+-- Trigger prod sur auth.users (relevé le 4 déc. 2026) : upsert de l'identité
+-- à chaque création et à chaque mise à jour du compte (donc à chaque connexion).
+create function public.handle_new_auth_user() returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  insert into public.app_user_identities (auth_uid, email) values (new.id, new.email)
+  on conflict (auth_uid) do update set email = excluded.email, updated_at = now();
+  return new;
+end $$;
+create trigger on_auth_user_created after insert or update on auth.users for each row execute function handle_new_auth_user();
 
 -- Règles prod actuelles
 create policy app_user_identities_upsert_own on app_user_identities for insert to authenticated with check (auth_uid = auth.uid());
