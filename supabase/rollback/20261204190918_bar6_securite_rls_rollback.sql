@@ -1,4 +1,4 @@
--- Retour arrière de 20261204170000_bar6_securite_rls.sql (BAR-6)
+-- Retour arrière de 20261204190918_bar6_securite_rls.sql (BAR-6)
 --
 -- À N'EXÉCUTER QU'EN CAS DE RÉGRESSION, avec feu vert humain.
 -- Restaure l'état de production relevé le 4 déc. 2026 (y compris les failles).

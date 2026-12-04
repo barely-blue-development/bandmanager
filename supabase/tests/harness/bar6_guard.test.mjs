@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const { PGlite } = await import(process.env.PGLITE_PATH ?? '@electric-sql/pglite');
 const here = new URL('.', import.meta.url);
 const baseline = readFileSync(new URL('bar6_prod_baseline.sql', here), 'utf8');
-const migration = readFileSync(new URL('../../migrations/20261204170000_bar6_securite_rls.sql', here), 'utf8');
+const migration = readFileSync(new URL('../../migrations/20261204190918_bar6_securite_rls.sql', here), 'utf8');
 
 const setup = `
 insert into public.app_users (email, name, role) values

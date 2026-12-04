@@ -14,7 +14,7 @@
 -- aux rôles anon/authenticated, même au niveau des droits SQL (seule la
 -- clé service-role des fonctions edge en a besoin).
 --
--- Retour arrière : voir supabase/rollback/20261204170000_bar6_securite_rls_rollback.sql
+-- Retour arrière : voir supabase/rollback/20261204190918_bar6_securite_rls_rollback.sql
 
 begin;
 
