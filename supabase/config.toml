@@ -1,0 +1,44 @@
+# Configuration Supabase CLI de BandManager (BAR-20).
+#
+# Objectif principal : versionner `verify_jwt` pour chaque fonction edge, afin
+# qu'un `supabase functions deploy` ne remette pas silencieusement la
+# vérification du JWT à `false`. Les sections non renseignées gardent les
+# valeurs par défaut de la CLI.
+#
+# Règle : toute fonction présente dans supabase/functions/ DOIT avoir sa
+# section ici avec verify_jwt = true (contrôlé par
+# supabase/functions/_shared/config-toml.test.ts). La passerelle Supabase
+# refuse alors tout appel sans JWT valide ; chaque fonction applique ensuite
+# ses propres contrôles (utilisateur actif, rôle, ou secret x-cron-secret).
+#
+# Attention : verify_jwt = true n'accepte que des JWT. Les nouvelles clés
+# `sb_publishable_...` / `sb_secret_...` ne sont pas des JWT : un appelant
+# serveur (tâche planifiée) doit utiliser la clé anon « legacy » (JWT).
+
+project_id = "bandmanager"
+
+# --- Fonctions appelées par l'application (JWT utilisateur) ---
+
+[functions.gmail-auth]
+verify_jwt = true
+
+[functions.gmail-sync]
+verify_jwt = true
+
+[functions.gmail-thread]
+verify_jwt = true
+
+[functions.concert-notifications]
+verify_jwt = true
+
+[functions.concert-preparation-members]
+verify_jwt = true
+
+[functions.push-notifications]
+verify_jwt = true
+
+# --- Fonction appelée par la tâche planifiée (JWT anon + x-cron-secret) ---
+# Voir supabase/ops/concert_preparation_reminders_cron.md
+
+[functions.concert-preparation-reminders]
+verify_jwt = true
