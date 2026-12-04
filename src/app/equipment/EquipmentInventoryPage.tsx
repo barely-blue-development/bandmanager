@@ -257,7 +257,6 @@ export function EquipmentInventoryPage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, includeInactive, currentEmail])
 
 

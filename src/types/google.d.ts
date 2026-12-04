@@ -2,7 +2,7 @@ declare namespace google.maps {
     namespace places {
         class Autocomplete {
             constructor(inputField: HTMLInputElement, opts?: AutocompleteOptions);
-            addListener(eventName: string, handler: Function): MapsEventListener;
+            addListener(eventName: string, handler: (...args: unknown[]) => void): MapsEventListener;
             getPlace(): PlaceResult;
         }
         interface AutocompleteOptions {
@@ -96,7 +96,7 @@ declare namespace google.maps {
 
     namespace event {
         function removeListener(listener: MapsEventListener): void;
-        function clearInstanceListeners(instance: any): void;
+        function clearInstanceListeners(instance: object): void;
     }
 
     class Map {
@@ -130,19 +130,19 @@ declare namespace google.maps {
     class Marker {
         constructor(opts?: MarkerOptions);
         setMap(map: Map | null): void;
-        addListener(eventName: string, handler: Function): MapsEventListener;
+        addListener(eventName: string, handler: (...args: unknown[]) => void): MapsEventListener;
     }
 
     interface MarkerOptions {
         position: LatLng | LatLngLiteral;
         map?: Map | null;
         title?: string;
-        icon?: any;
+        icon?: string | Record<string, unknown>;
     }
 
     class InfoWindow {
         constructor(opts?: InfoWindowOptions);
-        open(map?: Map, anchor?: any): void;
+        open(map?: Map, anchor?: Marker): void;
         setContent(content: string | Node): void;
         close(): void;
     }

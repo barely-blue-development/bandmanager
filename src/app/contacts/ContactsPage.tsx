@@ -65,7 +65,6 @@ export function ContactsPage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch])
 
   const submitContact = async (draft: ContactDraft) => {

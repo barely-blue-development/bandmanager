@@ -16,8 +16,9 @@ export function loadGoogleMaps(): Promise<void> {
     googleMapsLoader = new Promise<void>((resolve, reject) => {
         // Use the callback parameter to know exactly when the API is fully ready
         const callbackName = '__googleMapsCallback_' + Date.now()
-            ; (window as any)[callbackName] = () => {
-                delete (window as any)[callbackName]
+        const callbacks = window as unknown as Record<string, (() => void) | undefined>
+        callbacks[callbackName] = () => {
+                delete callbacks[callbackName]
                 resolve()
             }
 
@@ -25,7 +26,7 @@ export function loadGoogleMaps(): Promise<void> {
         script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&libraries=places&callback=${callbackName}`
         script.async = true
         script.onerror = () => {
-            delete (window as any)[callbackName]
+            delete callbacks[callbackName]
             googleMapsLoader = null
             reject(new Error('Chargement Google Maps impossible'))
         }

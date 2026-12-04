@@ -66,3 +66,12 @@ next-env.d.ts
 /debug
 supabase/.temp/
 .playwright-mcp/
+
+# sorties locales de tests / débogage (ne pas commiter)
+/out*.json
+/out*.txt
+/pw-out.txt
+/pw_out.log
+/pw-result.json
+/test-results.json
+/e2e-err.json
