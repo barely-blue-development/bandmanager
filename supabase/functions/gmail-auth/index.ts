@@ -5,8 +5,11 @@
 // - auth_url / exchange (remplacement du jeton Gmail) réservés aux admins ;
 // - redirect_uri limité à <origine autorisée>/settings/gmail-callback ;
 // - CORS limité aux origines autorisées (ALLOWED_ORIGINS ou band-manager.org + localhost).
+// BAR-22 : integration_tokens est la seule source du jeton Gmail, partagée
+// avec gmail-sync et gmail-thread via _shared/gmailToken.ts.
 import { corsHeadersFor, jsonResponse, requireMember, allowedOrigins } from '../_shared/auth.ts'
 import { isAllowedGmailRedirectUri, isSafeGmailId } from '../_shared/security.ts'
+import { getGmailAccessToken, gmailOAuthEnv, tokenRowFromExchange, type TokenStore } from '../_shared/gmailToken.ts'
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
 
 const ADMIN_ACTIONS = new Set(['auth_url', 'exchange'])
@@ -26,45 +29,8 @@ type Body = {
 }
 
 async function getAccessToken(admin: SupabaseClient): Promise<string> {
-  const { data, error } = await admin.from('integration_tokens').select('*').eq('service', 'gmail').maybeSingle()
-  if (error || !data) throw new Error('No Gmail integration found')
-
-  if (data.expires_at > Date.now() + 60000) {
-    return data.access_token
-  }
-
-  if (!data.refresh_token) throw new Error('No refresh token available')
-
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID')
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
-  if (!clientId || !clientSecret) throw new Error('Missing OAuth secrets for refresh')
-
-  const refreshResponse = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: data.refresh_token,
-      grant_type: 'refresh_token',
-    }),
-  })
-
-  const newTokens = await refreshResponse.json()
-  if (newTokens.error) {
-    throw new Error('Failed to refresh token: ' + (newTokens.error_description || newTokens.error))
-  }
-
-  await admin
-    .from('integration_tokens')
-    .update({
-      access_token: newTokens.access_token,
-      expires_at: Date.now() + newTokens.expires_in * 1000,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('service', 'gmail')
-
-  return newTokens.access_token
+  // BAR-22 : même source et même logique de rafraîchissement que gmail-sync / gmail-thread.
+  return await getGmailAccessToken(admin as unknown as TokenStore, gmailOAuthEnv((k) => Deno.env.get(k)))
 }
 
 Deno.serve(async (req) => {
@@ -149,13 +115,8 @@ Deno.serve(async (req) => {
       const tokens = await tokenResponse.json()
       if (tokens.error) throw new BadRequest(`Google Error: ${tokens.error_description || tokens.error}`)
 
-      const { error } = await admin.from('integration_tokens').upsert({
-        service: 'gmail',
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        expires_at: Date.now() + tokens.expires_in * 1000,
-        updated_at: new Date().toISOString(),
-      })
+      // Google ne renvoie pas toujours de refresh_token : on garde alors l'existant.
+      const { error } = await admin.from('integration_tokens').upsert(tokenRowFromExchange(tokens, Date.now()))
       if (error) throw error
 
       console.log(`[gmail-auth] Gmail token replaced by ${caller.authUid}`)
