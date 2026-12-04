@@ -102,13 +102,19 @@ export type AppUserRecord = { role: string | null; is_active: boolean | null } |
 
 export type AccessDecision = { ok: true } | { ok: false; status: 401 | 403; error: string }
 
-/** Décision d'accès à partir de l'utilisateur Auth vérifié et de sa fiche app_users. */
+/**
+ * Décision d'accès à partir de l'utilisateur Auth vérifié et de sa fiche app_users.
+ * Un e-mail non confirmé ne donne aucun droit (même règle que le trigger
+ * app_user_identities, BAR-6) : sinon, n'importe qui pourrait s'inscrire avec
+ * l'adresse d'un membre et appeler les fonctions edge sous son identité.
+ */
 export function decideAccess(
-  authUser: { email?: string | null } | null,
+  authUser: { email?: string | null; email_confirmed_at?: string | null } | null,
   appUser: AppUserRecord,
   requireAdmin: boolean
 ): AccessDecision {
   if (!authUser?.email) return { ok: false, status: 401, error: 'Unauthorized' }
+  if (!authUser.email_confirmed_at) return { ok: false, status: 403, error: 'Email not confirmed' }
   if (!appUser || appUser.is_active !== true) return { ok: false, status: 403, error: 'Forbidden' }
   if (requireAdmin && appUser.role !== 'admin') return { ok: false, status: 403, error: 'Admin only' }
   return { ok: true }
