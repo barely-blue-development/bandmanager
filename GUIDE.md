@@ -111,9 +111,6 @@ VITE_SPOTIFY_CLIENT_SECRET=def456...
 
 # LanguageTool (OPTIONNEL - API publique gratuite par défaut)
 VITE_LANGUAGETOOL_API_URL=https://api.languagetool.org/v2
-
-# Slack (OPTIONNEL)
-VITE_SLACK_WEBHOOK_URL=https://hooks.slack.com/services/...
 ```
 
 ---
