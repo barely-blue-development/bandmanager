@@ -5,14 +5,15 @@
 // - auth_url / exchange (remplacement du jeton Gmail) réservés aux admins ;
 // - redirect_uri limité à <origine autorisée>/settings/gmail-callback ;
 // - CORS limité aux origines autorisées (ALLOWED_ORIGINS ou band-manager.org + localhost).
+// BAR-21 : aucune erreur brute (Google, Postgres, interne) n'est renvoyée au client :
+// message fixe + requestId, détail uniquement dans les journaux (_shared/errors.ts).
 import { corsHeadersFor, jsonResponse, requireMember, allowedOrigins } from '../_shared/auth.ts'
 import { isAllowedGmailRedirectUri, isSafeGmailId } from '../_shared/security.ts'
+import { PublicError, badRequest, createRequestId, gmailApiError, toClientError } from '../_shared/errors.ts'
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
 
 const ADMIN_ACTIONS = new Set(['auth_url', 'exchange'])
 const MEMBER_ACTIONS = new Set(['checkStatus', 'listThreads', 'getThread', 'getAttachment'])
-
-class BadRequest extends Error {}
 
 type Body = {
   action?: string
@@ -27,13 +28,14 @@ type Body = {
 
 async function getAccessToken(admin: SupabaseClient): Promise<string> {
   const { data, error } = await admin.from('integration_tokens').select('*').eq('service', 'gmail').maybeSingle()
-  if (error || !data) throw new Error('No Gmail integration found')
+  if (error) throw error
+  if (!data) throw new PublicError(409, 'Gmail not connected')
 
   if (data.expires_at > Date.now() + 60000) {
     return data.access_token
   }
 
-  if (!data.refresh_token) throw new Error('No refresh token available')
+  if (!data.refresh_token) throw new PublicError(409, 'Gmail not connected', 'no refresh token stored')
 
   const clientId = Deno.env.get('GMAIL_CLIENT_ID')
   const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
@@ -52,7 +54,7 @@ async function getAccessToken(admin: SupabaseClient): Promise<string> {
 
   const newTokens = await refreshResponse.json()
   if (newTokens.error) {
-    throw new Error('Failed to refresh token: ' + (newTokens.error_description || newTokens.error))
+    throw new PublicError(401, 'Gmail auth failed', `refresh: ${newTokens.error_description || newTokens.error}`)
   }
 
   await admin
@@ -67,12 +69,23 @@ async function getAccessToken(admin: SupabaseClient): Promise<string> {
   return newTokens.access_token
 }
 
+// Lit la réponse Gmail ; en cas d'échec, l'erreur Google reste dans les journaux.
+async function readGmailJson(response: Response, label: string): Promise<unknown> {
+  if (!response.ok) {
+    const text = await response.text().catch(() => '')
+    throw gmailApiError(response.status, `${label} (${response.status}): ${text || response.statusText}`)
+  }
+  return await response.json()
+}
+
 Deno.serve(async (req) => {
+  const requestId = createRequestId()
+
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeadersFor(req) })
   }
   if (req.method !== 'POST') {
-    return jsonResponse(req, { error: 'Method not allowed' }, 405)
+    return jsonResponse(req, { error: 'Method not allowed', requestId }, 405)
   }
 
   let body: Body = {}
@@ -80,7 +93,7 @@ Deno.serve(async (req) => {
     const text = await req.text()
     if (text) body = JSON.parse(text)
   } catch {
-    return jsonResponse(req, { error: 'Invalid JSON body' }, 400)
+    return jsonResponse(req, { error: 'Invalid JSON body', requestId }, 400)
   }
 
   const action = body.action ?? ''
@@ -88,14 +101,14 @@ Deno.serve(async (req) => {
     // Contrôle d'accès avant de répondre quoi que ce soit d'autre.
     const auth = await requireMember(req)
     if (!auth.ok) return auth.response
-    return jsonResponse(req, { error: 'Unknown action' }, 400)
+    return jsonResponse(req, { error: 'Unknown action', requestId }, 400)
   }
 
   const auth = await requireMember(req, { requireAdmin: ADMIN_ACTIONS.has(action) })
   if (!auth.ok) return auth.response
   const { admin, caller } = auth
 
-  console.log(`[gmail-auth] action=${action} caller=${caller.authUid}`)
+  console.log(`[gmail-auth:${requestId}] action=${action} caller=${caller.authUid}`)
 
   try {
     if (action === 'checkStatus') {
@@ -109,7 +122,7 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'auth_url') {
-      if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw new BadRequest('Invalid redirect_uri')
+      if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw badRequest('Invalid redirect_uri')
       const clientId = Deno.env.get('GMAIL_CLIENT_ID')
       if (!clientId) throw new Error('Missing GMAIL_CLIENT_ID env var')
 
@@ -127,8 +140,8 @@ Deno.serve(async (req) => {
     }
 
     if (action === 'exchange') {
-      if (!body.code || typeof body.code !== 'string') throw new BadRequest('Missing code')
-      if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw new BadRequest('Invalid redirect_uri')
+      if (!body.code || typeof body.code !== 'string') throw badRequest('Missing code')
+      if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw badRequest('Invalid redirect_uri')
 
       const clientId = Deno.env.get('GMAIL_CLIENT_ID')
       const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
@@ -147,7 +160,7 @@ Deno.serve(async (req) => {
       })
 
       const tokens = await tokenResponse.json()
-      if (tokens.error) throw new BadRequest(`Google Error: ${tokens.error_description || tokens.error}`)
+      if (tokens.error) throw new PublicError(400, 'Gmail authorization failed', `exchange: ${tokens.error_description || tokens.error}`)
 
       const { error } = await admin.from('integration_tokens').upsert({
         service: 'gmail',
@@ -158,18 +171,18 @@ Deno.serve(async (req) => {
       })
       if (error) throw error
 
-      console.log(`[gmail-auth] Gmail token replaced by ${caller.authUid}`)
+      console.log(`[gmail-auth:${requestId}] Gmail token replaced by ${caller.authUid}`)
       return jsonResponse(req, { success: true })
     }
 
     if (action === 'listThreads') {
       const params = new URLSearchParams({ maxResults: '20' })
       if (body.pageToken) {
-        if (typeof body.pageToken !== 'string' || body.pageToken.length > 512) throw new BadRequest('Invalid pageToken')
+        if (typeof body.pageToken !== 'string' || body.pageToken.length > 512) throw badRequest('Invalid pageToken')
         params.append('pageToken', body.pageToken)
       }
       if (body.q) {
-        if (typeof body.q !== 'string' || body.q.length > 500) throw new BadRequest('Invalid q')
+        if (typeof body.q !== 'string' || body.q.length > 500) throw badRequest('Invalid q')
         params.append('q', body.q)
       }
 
@@ -177,40 +190,35 @@ Deno.serve(async (req) => {
       const response = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/threads?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       })
-      const data = await response.json()
-      if (!response.ok) {
-        console.error('Google API Error (listThreads):', data?.error?.message)
-        throw new Error(`Gmail API Error: ${data.error?.message || response.status}`)
-      }
-      return jsonResponse(req, data)
+      return jsonResponse(req, await readGmailJson(response, 'listThreads'))
     }
 
     if (action === 'getThread') {
-      if (!isSafeGmailId(body.threadId)) throw new BadRequest('Invalid threadId')
+      if (!isSafeGmailId(body.threadId)) throw badRequest('Invalid threadId')
       const token = await getAccessToken(admin)
       const response = await fetch(
         `https://gmail.googleapis.com/gmail/v1/users/me/threads/${body.threadId}?format=full`,
         { headers: { Authorization: `Bearer ${token}` } }
       )
-      return jsonResponse(req, await response.json())
+      return jsonResponse(req, await readGmailJson(response, 'getThread'))
     }
 
     if (action === 'getAttachment') {
       if (!isSafeGmailId(body.messageId) || !isSafeGmailId(body.attachmentId)) {
-        throw new BadRequest('Invalid messageId or attachmentId')
+        throw badRequest('Invalid messageId or attachmentId')
       }
       const token = await getAccessToken(admin)
       const response = await fetch(
         `https://gmail.googleapis.com/gmail/v1/users/me/messages/${body.messageId}/attachments/${body.attachmentId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       )
-      return jsonResponse(req, await response.json())
+      return jsonResponse(req, await readGmailJson(response, 'getAttachment'))
     }
 
-    return jsonResponse(req, { error: 'Unknown action' }, 400)
+    return jsonResponse(req, { error: 'Unknown action', requestId }, 400)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.error('[gmail-auth] error:', message)
-    return jsonResponse(req, { error: message }, 400)
+    const { status, body: errorBody, logMessage } = toClientError(error, requestId)
+    console.error(`[gmail-auth:${requestId}] action=${action} status=${status} error: ${logMessage}`)
+    return jsonResponse(req, errorBody, status)
   }
 })
