@@ -10,13 +10,6 @@ test.describe('Calendrier (E2E mode)', () => {
   })
 
   test('navigate calendar and open concert details', async ({ page }) => {
-    const date = new Date()
-    date.setDate(15)
-    const yyyy = date.getFullYear()
-    const mm = String(date.getMonth() + 1).padStart(2, '0')
-    const dd = '15'
-    const dateStart = `${yyyy}-${mm}-${dd}T20:00`
-
     await page.goto('/venues?__e2e')
     await page.getByTestId('venue-add').click()
     await page.getByTestId('venue-name').fill('Le Rex')

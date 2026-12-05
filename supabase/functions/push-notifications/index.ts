@@ -1,17 +1,8 @@
+// push-notifications : statut, abonnement et désabonnement Web Push du membre appelant.
+// BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
+// actif → client service-role) et CORS limité aux origines autorisées.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { persistSession: false },
-});
+import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 
 type RequestBody =
   | { action: "status" }
@@ -28,56 +19,18 @@ type RequestBody =
     }
   | { action: "unsubscribe"; endpoint?: string | null };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-async function getAuthenticatedAppUser(req: Request) {
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : "";
-
-  if (!token) {
-    return null;
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser(token);
-
-  if (userError || !user?.email) {
-    return null;
-  }
-
-  const { data: appUser, error: appUserError } = await supabase
-    .from("app_users")
-    .select("email,name,is_active")
-    .eq("email", user.email)
-    .maybeSingle();
-
-  if (appUserError || !appUser?.is_active) {
-    return null;
-  }
-
-  return appUser;
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: corsHeadersFor(req) });
   }
 
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    return json({ error: "Missing Supabase env" }, 500);
+  if (req.method !== "POST") {
+    return jsonResponse(req, { error: "Method not allowed" }, 405);
   }
 
-  const appUser = await getAuthenticatedAppUser(req);
-  if (!appUser) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+  const auth = await requireMember(req);
+  if (!auth.ok) return auth.response;
+  const { caller, admin: supabase } = auth;
 
   let body = { action: "status" } as RequestBody;
   try {
@@ -86,20 +39,20 @@ Deno.serve(async (req) => {
       body = JSON.parse(raw) as RequestBody;
     }
   } catch {
-    return json({ error: "Invalid JSON body" }, 400);
+    return jsonResponse(req, { error: "Invalid JSON body" }, 400);
   }
 
   if (body.action === "status") {
     const { count, error } = await supabase
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })
-      .eq("app_user_email", appUser.email);
+      .eq("app_user_email", caller.email);
 
     if (error) {
-      return json({ error: error.message }, 500);
+      return jsonResponse(req, { error: error.message }, 500);
     }
 
-    return json({ subscribed: (count ?? 0) > 0, subscriptionCount: count ?? 0 });
+    return jsonResponse(req, { subscribed: (count ?? 0) > 0, subscriptionCount: count ?? 0 });
   }
 
   if (body.action === "subscribe") {
@@ -108,7 +61,7 @@ Deno.serve(async (req) => {
     const auth = body.subscription?.keys?.auth?.trim();
 
     if (!endpoint || !p256dh || !auth) {
-      return json({ error: "Missing push subscription payload" }, 400);
+      return jsonResponse(req, { error: "Missing push subscription payload" }, 400);
     }
 
     const expirationTime = typeof body.subscription.expirationTime === "number"
@@ -117,7 +70,7 @@ Deno.serve(async (req) => {
 
     const { error } = await supabase.from("push_subscriptions").upsert(
       {
-        app_user_email: appUser.email,
+        app_user_email: caller.email,
         endpoint,
         p256dh,
         auth,
@@ -130,25 +83,25 @@ Deno.serve(async (req) => {
     );
 
     if (error) {
-      return json({ error: error.message }, 500);
+      return jsonResponse(req, { error: error.message }, 500);
     }
 
-    return json({ subscribed: true });
+    return jsonResponse(req, { subscribed: true });
   }
 
   if (body.action === "unsubscribe") {
-    let query = supabase.from("push_subscriptions").delete().eq("app_user_email", appUser.email);
+    let query = supabase.from("push_subscriptions").delete().eq("app_user_email", caller.email);
     if (body.endpoint?.trim()) {
       query = query.eq("endpoint", body.endpoint.trim());
     }
 
     const { error } = await query;
     if (error) {
-      return json({ error: error.message }, 500);
+      return jsonResponse(req, { error: error.message }, 500);
     }
 
-    return json({ subscribed: false });
+    return jsonResponse(req, { subscribed: false });
   }
 
-  return json({ error: "Unsupported action" }, 400);
+  return jsonResponse(req, { error: "Unsupported action" }, 400);
 });

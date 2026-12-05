@@ -21,6 +21,8 @@ export function GmailThreadList({ onSelectThread, selectedThreadId, query, onlyU
 
     useEffect(() => {
         loadThreads();
+        // Rechargement volontairement limité aux changements de filtre.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [query, onlyUnprocessed]);
 
     async function loadThreads() {
