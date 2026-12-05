@@ -12,6 +12,8 @@
 //
 // Module sans dépendance Deno : testé par vitest (gmailToken.test.ts).
 
+import { PublicError } from './errors.ts'
+
 export const GMAIL_SERVICE = 'gmail'
 export const TOKEN_ENDPOINT = 'https://oauth2.googleapis.com/token'
 /** Marge avant expiration en dessous de laquelle on rafraîchit (ms). */
@@ -165,4 +167,16 @@ export function gmailOAuthEnv(get: (name: string) => string | undefined): Pick<G
     clientId: (get('GMAIL_CLIENT_ID') ?? '').trim(),
     clientSecret: (get('GMAIL_CLIENT_SECRET') ?? '').trim(),
   }
+}
+
+/**
+ * Convertit une erreur de getGmailAccessToken en PublicError (BAR-21) :
+ * 409 « Gmail not connected », 401 « Gmail auth failed ». Les autres erreurs
+ * sont renvoyées telles quelles (toClientError en fera un 500 générique).
+ */
+export function toGmailTokenPublicError(err: unknown): unknown {
+  const detail = err instanceof Error ? err.message : String(err)
+  if (detail === GMAIL_NOT_CONNECTED) return new PublicError(409, 'Gmail not connected', detail)
+  if (detail === GMAIL_AUTH) return new PublicError(401, 'Gmail auth failed', detail)
+  return err
 }

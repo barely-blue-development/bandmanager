@@ -8,10 +8,12 @@ import {
   getGmailAccessToken,
   gmailOAuthEnv,
   isAccessTokenFresh,
+  toGmailTokenPublicError,
   tokenRowFromExchange,
   type GmailTokenRow,
   type TokenStore,
 } from './gmailToken'
+import { PublicError, toClientError } from './errors'
 
 const NOW = 1_800_000_000_000
 
@@ -175,5 +177,30 @@ describe('gmailOAuthEnv', () => {
   it('utilise le même client OAuth que gmail-auth (GMAIL_CLIENT_ID / GMAIL_CLIENT_SECRET)', () => {
     const env: Record<string, string> = { GMAIL_CLIENT_ID: ' id ', GMAIL_CLIENT_SECRET: 'secret', GOOGLE_OAUTH_CLIENT_ID: 'other' }
     expect(gmailOAuthEnv((k) => env[k])).toEqual({ clientId: 'id', clientSecret: 'secret' })
+  })
+})
+
+describe('toGmailTokenPublicError (gmail-auth, BAR-21 + BAR-22)', () => {
+  it('jeton absent → 409 Gmail not connected, message fixe', () => {
+    const e = toGmailTokenPublicError(new Error(GMAIL_NOT_CONNECTED))
+    expect(e).toBeInstanceOf(PublicError)
+    const res = toClientError(e, 'req-1')
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'Gmail not connected', requestId: 'req-1' })
+  })
+
+  it('invalid_grant → 401 Gmail auth failed', () => {
+    const res = toClientError(toGmailTokenPublicError(new Error(GMAIL_AUTH)), 'req-2')
+    expect(res.status).toBe(401)
+    expect(res.body.error).toBe('Gmail auth failed')
+  })
+
+  it('erreur de base : 500 générique, détail Postgres jamais exposé', () => {
+    const raw = new Error('integration_tokens lookup failed: relation secrète')
+    const e = toGmailTokenPublicError(raw)
+    expect(e).toBe(raw)
+    const res = toClientError(e, 'req-3')
+    expect(res.status).toBe(500)
+    expect(JSON.stringify(res.body)).not.toContain('integration_tokens')
   })
 })

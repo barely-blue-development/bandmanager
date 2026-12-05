@@ -105,25 +105,41 @@ describe('décision d’accès (plusieurs utilisateurs)', () => {
   const admin = { role: 'admin', is_active: true }
   const membre = { role: 'member', is_active: true }
   const inactif = { role: 'admin', is_active: false }
+  const confirme = '2026-12-01T10:00:00Z'
 
   it('anonyme → 401', () => {
     expect(decideAccess(null, null, false)).toEqual({ ok: false, status: 401, error: 'Unauthorized' })
   })
 
+  it('e-mail non confirmé → 403, même si l’adresse est celle d’un admin actif', () => {
+    for (const confirmation of [undefined, null, '']) {
+      const usurpateur = { email: 'a@x.test', email_confirmed_at: confirmation }
+      expect(decideAccess(usurpateur, admin, false)).toEqual({ ok: false, status: 403, error: 'Email not confirmed' })
+      expect(decideAccess(usurpateur, admin, true)).toEqual({ ok: false, status: 403, error: 'Email not confirmed' })
+    }
+  })
+
   it('compte Auth sans fiche app_users → 403', () => {
-    expect(decideAccess({ email: 'inconnu@x.test' }, null, false)).toMatchObject({ ok: false, status: 403 })
+    expect(decideAccess({ email: 'inconnu@x.test', email_confirmed_at: confirme }, null, false)).toMatchObject({
+      ok: false,
+      status: 403,
+    })
   })
 
   it('membre inactif (même admin) → 403', () => {
-    expect(decideAccess({ email: 'i@x.test' }, inactif, false)).toMatchObject({ ok: false, status: 403 })
+    expect(decideAccess({ email: 'i@x.test', email_confirmed_at: confirme }, inactif, false)).toMatchObject({
+      ok: false,
+      status: 403,
+    })
   })
 
   it('membre actif : lecture OK, action admin refusée', () => {
-    expect(decideAccess({ email: 'm@x.test' }, membre, false)).toEqual({ ok: true })
-    expect(decideAccess({ email: 'm@x.test' }, membre, true)).toMatchObject({ ok: false, status: 403 })
+    const m = { email: 'm@x.test', email_confirmed_at: confirme }
+    expect(decideAccess(m, membre, false)).toEqual({ ok: true })
+    expect(decideAccess(m, membre, true)).toMatchObject({ ok: false, status: 403 })
   })
 
   it('admin actif : tout est autorisé', () => {
-    expect(decideAccess({ email: 'a@x.test' }, admin, true)).toEqual({ ok: true })
+    expect(decideAccess({ email: 'a@x.test', email_confirmed_at: confirme }, admin, true)).toEqual({ ok: true })
   })
 })
