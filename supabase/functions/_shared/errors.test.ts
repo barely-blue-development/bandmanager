@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { PublicError, badRequest, createRequestId, gmailApiError, toClientError } from './errors'
+import gmailAuthSource from '../gmail-auth/index.ts?raw'
 
 const RID = 'req-123'
 
@@ -73,7 +72,7 @@ describe('createRequestId', () => {
 })
 
 describe('gmail-auth : garde-fou statique', () => {
-  const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gmail-auth/index.ts'), 'utf8')
+  const source = gmailAuthSource
 
   it('passe par toClientError dans le catch final', () => {
     expect(source).toContain('toClientError(error, requestId)')
