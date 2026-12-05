@@ -18,6 +18,13 @@ const denoSpecifiers: Plugin = {
   },
 }
 
+// Les tests doivent toujours tourner en mode "test", même si NODE_ENV=production
+// est défini dans l'environnement (CI, shell, agent). Sinon React charge son build
+// de production (pas de `act`) et Vite fixe import.meta.env.DEV=false, ce qui
+// désactive le mode E2E mocké (src/lib/e2e.ts) et provoque de vrais appels réseau
+// (erreur « Expected signal to be an instance of AbortSignal »).
+process.env.NODE_ENV = 'test'
+
 export default defineConfig({
   plugins: [react(), denoSpecifiers],
   test: {

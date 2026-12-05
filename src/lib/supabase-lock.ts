@@ -28,10 +28,9 @@ export async function asyncMutexLock<R>(
   const previousOperation = lockChains.get(name) ?? Promise.resolve()
   const waitStart = Date.now()
 
-  let waitWarnTimer: ReturnType<typeof setTimeout> | undefined
   let acquireTimeoutTimer: ReturnType<typeof setTimeout> | undefined
 
-  waitWarnTimer = setTimeout(() => {
+  const waitWarnTimer = setTimeout(() => {
     console.warn(
       `[supabase:mutex] lock "${name}" waiting for previous op - ${Date.now() - waitStart}ms elapsed`,
     )
