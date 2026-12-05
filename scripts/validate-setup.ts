@@ -233,11 +233,6 @@ function validateEnvironmentVariables(): void {
       validate: (v) => !isPlaceholder(v) && v.length > 10,
     },
     {
-      name: "VITE_SLACK_WEBHOOK_URL",
-      description: "Webhook Slack (pour notifications)",
-      validate: (v) => v.includes("hooks.slack.com") && !v.includes("YOUR/WEBHOOK"),
-    },
-    {
       name: "VITE_LANGUAGETOOL_API_URL",
       description: "URL API LanguageTool",
       validate: (v) => v.includes("languagetool"),
