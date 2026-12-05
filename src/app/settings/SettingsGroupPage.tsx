@@ -32,7 +32,7 @@ export function SettingsGroupPage() {
                 title: 'Profil du groupe enregistré',
                 description: 'Le nom du groupe et la liste des membres ont été mis à jour avec succès.',
             })
-        } catch (error) {
+        } catch {
             toast({
                 title: 'Erreur',
                 description: 'Impossible de sauvegarder le profil du groupe.',

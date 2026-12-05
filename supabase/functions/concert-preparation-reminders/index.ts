@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { isAuthorizedSchedulerCall } from "../_shared/security.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -8,6 +9,8 @@ const SLACK_WEBHOOK_URL = Deno.env.get("SLACK_WEBHOOK_URL") ?? "";
 const WEB_PUSH_PUBLIC_KEY = Deno.env.get("WEB_PUSH_PUBLIC_KEY") ?? "";
 const WEB_PUSH_PRIVATE_KEY = Deno.env.get("WEB_PUSH_PRIVATE_KEY") ?? "";
 const WEB_PUSH_SUBJECT = Deno.env.get("WEB_PUSH_SUBJECT") ?? "mailto:admin@example.com";
+// BAR-6 : secret partagé avec la tâche planifiée (en-tête x-cron-secret).
+const CRON_SECRET = (Deno.env.get("CRON_SECRET") ?? "").trim();
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
@@ -136,9 +139,21 @@ async function sendPushNotification(subscription: {
   );
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     return new Response(JSON.stringify({ error: "Missing Supabase env" }), { status: 500 });
+  }
+
+  // BAR-6 : la clé publique (anon) ne suffit plus. Seule la tâche planifiée
+  // (x-cron-secret) ou un appel avec la clé service-role est accepté.
+  const authorized = isAuthorizedSchedulerCall({
+    cronSecretHeader: req.headers.get("x-cron-secret"),
+    authorizationHeader: req.headers.get("Authorization"),
+    expectedCronSecret: CRON_SECRET,
+    serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
+  });
+  if (!authorized) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
   }
 
   if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {

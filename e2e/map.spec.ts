@@ -20,13 +20,6 @@ test.describe('Carte (E2E mode)', () => {
     await page.getByTestId('venue-submit').click()
     await expect(page.getByText('Lieu créé', { exact: true })).toBeVisible()
 
-    const date = new Date()
-    date.setDate(date.getDate() + 10)
-    const yyyy = date.getFullYear()
-    const mm = String(date.getMonth() + 1).padStart(2, '0')
-    const dd = String(date.getDate()).padStart(2, '0')
-    const dateStart = `${yyyy}-${mm}-${dd}T20:00`
-
     await page.goto('/concerts?__e2e')
     await page.getByTestId('concert-add').click()
     await page.getByTestId('concert-date-start-trigger').click()

@@ -1,60 +1,15 @@
+// concert-preparation-members : avancement de la préparation d'un concert par membre.
+// BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
+// actif → client service-role) et CORS limité aux origines autorisées.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
-
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { persistSession: false },
-});
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
+import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 
 type RequestBody =
   | { action: "list"; concertId: string }
   | { action: "set-completed"; concertId: string; isCompleted: boolean };
 
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-async function getAuthenticatedAppUser(req: Request) {
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : "";
-
-  if (!token) {
-    return null;
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser(token);
-
-  if (userError || !user?.email) {
-    return null;
-  }
-
-  const { data: appUser, error: appUserError } = await supabase
-    .from("app_users")
-    .select("email,name,is_active")
-    .eq("email", user.email)
-    .maybeSingle();
-
-  if (appUserError || !appUser?.is_active) {
-    return null;
-  }
-
-  return appUser;
-}
-
-async function listStatuses(concertId: string) {
+async function listStatuses(supabase: SupabaseClient, concertId: string) {
   const [{ data: members, error: membersError }, { data: rows, error: rowsError }] = await Promise.all([
     supabase
       .from("app_users")
@@ -90,35 +45,34 @@ async function listStatuses(concertId: string) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: corsHeadersFor(req) });
   }
 
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    return json({ error: "Missing Supabase env" }, 500);
+  if (req.method !== "POST") {
+    return jsonResponse(req, { error: "Method not allowed" }, 405);
   }
 
-  const appUser = await getAuthenticatedAppUser(req);
-  if (!appUser) {
-    return json({ error: "Unauthorized" }, 401);
-  }
+  const auth = await requireMember(req);
+  if (!auth.ok) return auth.response;
+  const { caller, admin: supabase } = auth;
 
   let body: RequestBody;
   try {
     body = JSON.parse(await req.text()) as RequestBody;
   } catch {
-    return json({ error: "Invalid JSON body" }, 400);
+    return jsonResponse(req, { error: "Invalid JSON body" }, 400);
   }
 
   if (!body.concertId?.trim()) {
-    return json({ error: "Missing concertId" }, 400);
+    return jsonResponse(req, { error: "Missing concertId" }, 400);
   }
 
   if (body.action === "list") {
     try {
-      const statuses = await listStatuses(body.concertId);
-      return json({ statuses });
+      const statuses = await listStatuses(supabase, body.concertId);
+      return jsonResponse(req, { statuses });
     } catch (error) {
-      return json({ error: (error as Error).message }, 500);
+      return jsonResponse(req, { error: (error as Error).message }, 500);
     }
   }
 
@@ -128,25 +82,25 @@ Deno.serve(async (req) => {
     const { error } = await supabase.from("concert_preparation_member_statuses").upsert(
       {
         concert_id: body.concertId,
-        member_email: appUser.email,
+        member_email: caller.email,
         completed_at: completedAt,
       },
       { onConflict: "concert_id,member_email" },
     );
 
     if (error) {
-      return json({ error: error.message }, 500);
+      return jsonResponse(req, { error: error.message }, 500);
     }
 
-    return json({
+    return jsonResponse(req, {
       status: {
-        memberEmail: appUser.email,
-        memberName: appUser.name,
+        memberEmail: caller.email,
+        memberName: caller.name,
         isCompleted: body.isCompleted,
         completedAt,
       },
     });
   }
 
-  return json({ error: "Unsupported action" }, 400);
+  return jsonResponse(req, { error: "Unsupported action" }, 400);
 });

@@ -1,64 +1,20 @@
+// concert-notifications : notification Web Push « concert créé » à tout le groupe.
+// BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
+// actif → client service-role) et CORS limité aux origines autorisées.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
+import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
 import webpush from "npm:web-push@3.6.7";
+import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-};
-
-const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const WEB_PUSH_PUBLIC_KEY = Deno.env.get("WEB_PUSH_PUBLIC_KEY") ?? "";
 const WEB_PUSH_PRIVATE_KEY = Deno.env.get("WEB_PUSH_PRIVATE_KEY") ?? "";
 const WEB_PUSH_SUBJECT = Deno.env.get("WEB_PUSH_SUBJECT") ?? "mailto:admin@example.com";
-
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-  auth: { persistSession: false },
-});
 
 if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
   webpush.setVapidDetails(WEB_PUSH_SUBJECT, WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY);
 }
 
 type RequestBody = { action: "concert-created"; concertId: string };
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-async function getAuthenticatedAppUser(req: Request) {
-  const authHeader = req.headers.get("Authorization") ?? "";
-  const token = authHeader.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : "";
-
-  if (!token) {
-    return null;
-  }
-
-  const {
-    data: { user },
-    error: userError,
-  } = await supabase.auth.getUser(token);
-
-  if (userError || !user?.email) {
-    return null;
-  }
-
-  const { data: appUser, error: appUserError } = await supabase
-    .from("app_users")
-    .select("email,name,is_active")
-    .eq("email", user.email)
-    .maybeSingle();
-
-  if (appUserError || !appUser?.is_active) {
-    return null;
-  }
-
-  return appUser;
-}
 
 function formatConcertDate(dateStart: string) {
   try {
@@ -76,7 +32,7 @@ function formatConcertDate(dateStart: string) {
   }
 }
 
-async function markSubscriptionSuccess(subscriptionId: string) {
+async function markSubscriptionSuccess(supabase: SupabaseClient, subscriptionId: string) {
   await supabase
     .from("push_subscriptions")
     .update({
@@ -87,7 +43,7 @@ async function markSubscriptionSuccess(subscriptionId: string) {
     .eq("id", subscriptionId);
 }
 
-async function markSubscriptionFailure(subscriptionId: string, errorMessage: string) {
+async function markSubscriptionFailure(supabase: SupabaseClient, subscriptionId: string, errorMessage: string) {
   await supabase
     .from("push_subscriptions")
     .update({
@@ -97,37 +53,36 @@ async function markSubscriptionFailure(subscriptionId: string, errorMessage: str
     .eq("id", subscriptionId);
 }
 
-async function deleteSubscription(subscriptionId: string) {
+async function deleteSubscription(supabase: SupabaseClient, subscriptionId: string) {
   await supabase.from("push_subscriptions").delete().eq("id", subscriptionId);
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
+    return new Response("ok", { headers: corsHeadersFor(req) });
   }
 
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    return json({ error: "Missing Supabase env" }, 500);
+  if (req.method !== "POST") {
+    return jsonResponse(req, { error: "Method not allowed" }, 405);
   }
+
+  const auth = await requireMember(req);
+  if (!auth.ok) return auth.response;
+  const { admin: supabase } = auth;
 
   if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
-    return json({ error: "Missing web push env" }, 500);
-  }
-
-  const appUser = await getAuthenticatedAppUser(req);
-  if (!appUser) {
-    return json({ error: "Unauthorized" }, 401);
+    return jsonResponse(req, { error: "Missing web push env" }, 500);
   }
 
   let body: RequestBody;
   try {
     body = JSON.parse(await req.text()) as RequestBody;
   } catch {
-    return json({ error: "Invalid JSON body" }, 400);
+    return jsonResponse(req, { error: "Invalid JSON body" }, 400);
   }
 
   if (body.action !== "concert-created" || !body.concertId?.trim()) {
-    return json({ error: "Unsupported action" }, 400);
+    return jsonResponse(req, { error: "Unsupported action" }, 400);
   }
 
   const { data: concert, error: concertError } = await supabase
@@ -137,7 +92,7 @@ Deno.serve(async (req) => {
     .maybeSingle();
 
   if (concertError || !concert) {
-    return json({ error: concertError?.message ?? "Concert not found" }, 500);
+    return jsonResponse(req, { error: concertError?.message ?? "Concert not found" }, 500);
   }
 
   const venueName = Array.isArray(concert.venues)
@@ -158,7 +113,7 @@ Deno.serve(async (req) => {
     .select("id,app_user_email,endpoint,expiration_time,p256dh,auth");
 
   if (subscriptionsError) {
-    return json({ error: subscriptionsError.message }, 500);
+    return jsonResponse(req, { error: subscriptionsError.message }, 500);
   }
 
   let delivered = 0;
@@ -176,18 +131,18 @@ Deno.serve(async (req) => {
         JSON.stringify(payload),
       );
       delivered += 1;
-      await markSubscriptionSuccess(subscription.id);
+      await markSubscriptionSuccess(supabase, subscription.id);
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode;
       const message = (error as Error).message;
 
       if (statusCode === 404 || statusCode === 410) {
-        await deleteSubscription(subscription.id);
+        await deleteSubscription(supabase, subscription.id);
       } else {
-        await markSubscriptionFailure(subscription.id, message);
+        await markSubscriptionFailure(supabase, subscription.id, message);
       }
     }
   }
 
-  return json({ ok: true, delivered });
+  return jsonResponse(req, { ok: true, delivered });
 });

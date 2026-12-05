@@ -77,7 +77,6 @@ export function VenuesPage() {
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, typeFilter])
 
   const paginated = useMemo(() => {
