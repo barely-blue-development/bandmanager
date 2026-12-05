@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { getThreadMessages, extractEmailBody, resolveInlineImages, GmailMessage, ThreadSummary, syncGmailThreadToDb } from '@/lib/gmail';
 import { supabase } from '@/lib/supabase';
+import type { Tables } from '@/types/supabase';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Loader2, ArrowLeft, ExternalLink, CheckCircle } from 'lucide-react';
 import { format } from 'date-fns';
 import { fr } from 'date-fns/locale';
+
+type LinkedConcert = Tables<'concerts'> & { venues: { name: string } | null };
 
 interface GmailThreadDetailProps {
     thread: ThreadSummary;
@@ -33,7 +36,7 @@ function EmailMessageCard({ msg }: { msg: GmailMessage }) {
         }
         resolve();
         return () => { cancelled = true; };
-    }, [msg.id]);
+    }, [msg]);
 
     return (
         <Card>
@@ -76,13 +79,15 @@ export function GmailThreadDetail({ thread, onBack }: GmailThreadDetailProps) {
     const [error, setError] = useState<string | null>(null);
     const [syncing, setSyncing] = useState(false);
     const [isProcessed, setIsProcessed] = useState(thread.isProcessed);
-    const [matchingContact, setMatchingContact] = useState<any>(null);
-    const [linkedConcert, setLinkedConcert] = useState<any>(null);
+    const [matchingContact, setMatchingContact] = useState<Tables<'contacts'> | null>(null);
+    const [linkedConcert, setLinkedConcert] = useState<LinkedConcert | null>(null);
 
     useEffect(() => {
         loadMessages();
         findMatchingContact();
         findLinkedConcert();
+        // Rechargement volontairement limité au changement de fil (thread.id).
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [thread.id]);
 
     async function findMatchingContact() {

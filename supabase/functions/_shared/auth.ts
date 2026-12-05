@@ -21,7 +21,7 @@ export function jsonResponse(req: Request, body: unknown, status = 200): Respons
   })
 }
 
-export type Caller = { authUid: string; email: string; role: string }
+export type Caller = { authUid: string; email: string; role: string; name: string | null }
 
 export type AuthResult =
   | { ok: true; caller: Caller; admin: SupabaseClient }
@@ -45,10 +45,16 @@ export async function requireMember(req: Request, opts: { requireAdmin?: boolean
     return { ok: false, response: jsonResponse(req, { error: 'Unauthorized' }, 401) }
   }
 
+  // E-mail non confirmé : refus avant même de créer le client service-role.
+  // decideAccess refait ce contrôle ensuite ; il reste la référence testée.
+  if (!userData.user.email_confirmed_at) {
+    return { ok: false, response: jsonResponse(req, { error: 'Email not confirmed' }, 403) }
+  }
+
   const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
   const { data: appUser, error: appUserError } = await admin
     .from('app_users')
-    .select('role, is_active')
+    .select('role, is_active, name')
     .eq('email', userData.user.email)
     .maybeSingle()
   if (appUserError) {
@@ -63,7 +69,7 @@ export async function requireMember(req: Request, opts: { requireAdmin?: boolean
 
   return {
     ok: true,
-    caller: { authUid: userData.user.id, email: userData.user.email, role: String(appUser?.role) },
+    caller: { authUid: userData.user.id, email: userData.user.email, role: String(appUser?.role), name: appUser?.name ?? null },
     admin,
   }
 }

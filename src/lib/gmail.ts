@@ -7,15 +7,28 @@ export interface GmailThread {
     messages: GmailMessage[];
 }
 
+export interface GmailHeader {
+    name: string;
+    value: string;
+}
+
+/** Partie MIME d'un message Gmail (récursive pour les multipart imbriqués). */
+export interface GmailPart {
+    mimeType?: string;
+    headers?: GmailHeader[];
+    body?: { size?: number; data?: string; attachmentId?: string };
+    parts?: GmailPart[];
+}
+
 export interface GmailMessage {
     id: string;
     threadId: string;
     labelIds: string[];
     snippet: string;
     payload: {
-        headers: { name: string; value: string }[];
+        headers: GmailHeader[];
         body: { size: number; data?: string };
-        parts?: { mimeType: string; body: { data?: string } }[];
+        parts?: GmailPart[];
     };
     internalDate: string;
 }
@@ -32,7 +45,7 @@ export interface ThreadSummary {
 }
 
 // Replaced with Edge Function call
-async function invokeGmailFunction(payload: any) {
+async function invokeGmailFunction(payload: Record<string, unknown>) {
     const { data, error } = await supabase.functions.invoke('gmail-auth', {
         body: payload
     });
@@ -79,9 +92,9 @@ export async function getThread(threadId: string): Promise<ThreadSummary> {
     });
 
     const lastMessage = data.messages[data.messages.length - 1];
-    const headers = lastMessage.payload.headers;
-    const subject = headers.find((h: any) => h.name === 'Subject')?.value || '(No Subject)';
-    const from = headers.find((h: any) => h.name === 'From')?.value || '(Unknown)';
+    const headers: GmailHeader[] = lastMessage.payload.headers;
+    const subject = headers.find((h) => h.name === 'Subject')?.value || '(No Subject)';
+    const from = headers.find((h) => h.name === 'From')?.value || '(Unknown)';
 
     // Extract email from "Name <email@example.com>"
     const emailMatch = from.match(/<([^>]+)>/);
@@ -118,11 +131,11 @@ async function getAttachment(messageId: string, attachmentId: string): Promise<s
 /**
  * Finds all inline image parts in a message (matching CID references).
  */
-function findInlineImageParts(parts: any[]): { cid: string; attachmentId: string; mimeType: string; messageId: string }[] {
+function findInlineImageParts(parts: GmailPart[]): { cid: string; attachmentId: string; mimeType: string; messageId: string }[] {
     const results: { cid: string; attachmentId: string; mimeType: string; messageId: string }[] = [];
     for (const part of parts) {
         if (part.mimeType?.startsWith('image/') && part.body?.attachmentId) {
-            const cidHeader = part.headers?.find((h: any) => h.name.toLowerCase() === 'content-id');
+            const cidHeader = part.headers?.find((h) => h.name.toLowerCase() === 'content-id');
             if (cidHeader) {
                 // Content-ID is like <image001@01D12345> — strip angle brackets
                 const cid = cidHeader.value.replace(/^<|>$/g, '');
@@ -185,14 +198,15 @@ function decodeBase64Url(data: string): string {
     return new TextDecoder('utf-8').decode(bytes);
 }
 
-function findPartByMimeType(parts: any[], mimeType: string): any | null {
+/** Renvoie les données (base64url) de la première partie du type MIME demandé. */
+function findPartDataByMimeType(parts: GmailPart[], mimeType: string): string | null {
     for (const part of parts) {
         if (part.mimeType === mimeType && part.body?.data) {
-            return part;
+            return part.body.data;
         }
         // Recurse into nested parts (e.g. multipart/alternative inside multipart/mixed)
         if (part.parts) {
-            const found = findPartByMimeType(part.parts, mimeType);
+            const found = findPartDataByMimeType(part.parts, mimeType);
             if (found) return found;
         }
     }
@@ -275,14 +289,14 @@ export function extractEmailBody(message: GmailMessage): string {
 
     // Case 2: Multipart email — recursively search for HTML then plain text
     if (message.payload.parts) {
-        const htmlPart = findPartByMimeType(message.payload.parts, 'text/html');
-        if (htmlPart) {
-            const html = decodeBase64Url(htmlPart.body.data);
+        const htmlData = findPartDataByMimeType(message.payload.parts, 'text/html');
+        if (htmlData) {
+            const html = decodeBase64Url(htmlData);
             return stripHtmlQuotedReply(html);
         }
-        const textPart = findPartByMimeType(message.payload.parts, 'text/plain');
-        if (textPart) {
-            const text = decodeBase64Url(textPart.body.data);
+        const textData = findPartDataByMimeType(message.payload.parts, 'text/plain');
+        if (textData) {
+            const text = decodeBase64Url(textData);
             const cleaned = stripTextQuotedReply(text);
             return `<pre style="white-space: pre-wrap; font-family: inherit;">${cleaned}</pre>`;
         }
@@ -293,7 +307,6 @@ export function extractEmailBody(message: GmailMessage): string {
 
 export async function getThreadsStatus(threadIds: string[]): Promise<Record<string, { isProcessed: boolean; linkedConcertId?: string }>> {
     // 1. Get processed status from gmail_threads
-    // @ts-ignore - gmail_threads is not in types yet
     const { data: dbThreads } = await supabase
         .from('gmail_threads')
         .select('thread_id, is_processed')
@@ -313,13 +326,13 @@ export async function getThreadsStatus(threadIds: string[]): Promise<Record<stri
     });
 
     // Merge DB thread status
-    (dbThreads || []).forEach((t: any) => {
-        statusMap[t.thread_id].isProcessed = t.is_processed;
+    (dbThreads || []).forEach((t) => {
+        if (statusMap[t.thread_id]) statusMap[t.thread_id].isProcessed = t.is_processed ?? false;
     });
 
     // Merge linked concert info
-    (dbConcerts || []).forEach((c: any) => {
-        statusMap[c.gmail_thread_id].linkedConcertId = c.id;
+    (dbConcerts || []).forEach((c) => {
+        if (c.gmail_thread_id && statusMap[c.gmail_thread_id]) statusMap[c.gmail_thread_id].linkedConcertId = c.id;
         // If linked to a concert, we can consider it "processed" logic-wise if we want, 
         // but let's keep it separate for now or fulfill the requirement:
         // "Marquer threads 'à traiter' si pas encore liés à un contact/concert"
@@ -329,7 +342,6 @@ export async function getThreadsStatus(threadIds: string[]): Promise<Record<stri
 }
 
 export async function syncGmailThreadToDb(thread: ThreadSummary, isProcessed: boolean = false) {
-    // @ts-ignore - gmail_threads is not in types yet
     const { error } = await supabase
         .from('gmail_threads')
         .upsert({
