@@ -15,3 +15,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv
 }
+
+/** Commit du build (7 caractères) ou `local` hors Vercel. Défini dans vite.config.ts. */
+declare const __BUILD_ID__: string

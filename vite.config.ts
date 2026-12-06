@@ -3,7 +3,16 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
 
+// Identifiant du build affiché dans Paramètres › À propos (BAR-33) : permet de
+// vérifier sur un téléphone quelle version de l'app tourne réellement (et pas
+// une ancienne version servie par le cache du service worker). Le SHA du commit
+// est public (il figure dans l'URL de la preview), ce n'est pas un secret.
+const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)
+
 export default defineConfig({
+  define: {
+    __BUILD_ID__: JSON.stringify(BUILD_ID),
+  },
   plugins: [
     react(),
     VitePWA({
