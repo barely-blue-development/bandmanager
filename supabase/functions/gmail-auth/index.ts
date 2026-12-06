@@ -4,20 +4,41 @@
 // - chaque appel exige un JWT de session d'un membre actif ;
 // - auth_url / exchange (remplacement du jeton Gmail) réservés aux admins ;
 // - redirect_uri limité à <origine autorisée>/settings/gmail-callback ;
+// - paramètre OAuth `state` signé et lié à l'admin appelant (BAR-19) : exchange
+//   refuse un code sans state valide, expiré ou émis pour un autre utilisateur ;
 // - CORS limité aux origines autorisées (ALLOWED_ORIGINS ou band-manager.org + localhost).
 // BAR-21 : aucune erreur brute (Google, Postgres, interne) n'est renvoyée au client :
 // message fixe + requestId, détail uniquement dans les journaux (_shared/errors.ts).
+// BAR-22 : integration_tokens est la seule source du jeton Gmail, partagée
+// avec gmail-sync et gmail-thread via _shared/gmailToken.ts.
 import { corsHeadersFor, jsonResponse, requireMember, allowedOrigins } from '../_shared/auth.ts'
 import { isAllowedGmailRedirectUri, isSafeGmailId } from '../_shared/security.ts'
+import { createOAuthState, verifyOAuthState } from '../_shared/oauthState.ts'
 import { PublicError, badRequest, createRequestId, gmailApiError, toClientError } from '../_shared/errors.ts'
+import {
+  getGmailAccessToken,
+  gmailOAuthEnv,
+  toGmailTokenPublicError,
+  tokenRowFromExchange,
+  type TokenStore,
+} from '../_shared/gmailToken.ts'
 import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
 
 const ADMIN_ACTIONS = new Set(['auth_url', 'exchange'])
 const MEMBER_ACTIONS = new Set(['checkStatus', 'listThreads', 'getThread', 'getAttachment'])
 
+// Clé de signature du state : OAUTH_STATE_SECRET si défini, sinon le secret
+// client Google (déjà présent côté serveur ; la signature est séparée par domaine).
+function oauthStateSecret(): string {
+  const secret = (Deno.env.get('OAUTH_STATE_SECRET') ?? '').trim() || (Deno.env.get('GMAIL_CLIENT_SECRET') ?? '').trim()
+  if (!secret) throw new Error('Missing OAuth state secret')
+  return secret
+}
+
 type Body = {
   action?: string
   code?: string
+  state?: string
   redirect_uri?: string
   pageToken?: string
   q?: string
@@ -27,46 +48,13 @@ type Body = {
 }
 
 async function getAccessToken(admin: SupabaseClient): Promise<string> {
-  const { data, error } = await admin.from('integration_tokens').select('*').eq('service', 'gmail').maybeSingle()
-  if (error) throw error
-  if (!data) throw new PublicError(409, 'Gmail not connected')
-
-  if (data.expires_at > Date.now() + 60000) {
-    return data.access_token
+  // BAR-22 : même source et même logique de rafraîchissement que gmail-sync / gmail-thread.
+  // Les erreurs connues deviennent des PublicError (BAR-21) : 409 / 401 avec message fixe.
+  try {
+    return await getGmailAccessToken(admin as unknown as TokenStore, gmailOAuthEnv((k) => Deno.env.get(k)))
+  } catch (e) {
+    throw toGmailTokenPublicError(e)
   }
-
-  if (!data.refresh_token) throw new PublicError(409, 'Gmail not connected', 'no refresh token stored')
-
-  const clientId = Deno.env.get('GMAIL_CLIENT_ID')
-  const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
-  if (!clientId || !clientSecret) throw new Error('Missing OAuth secrets for refresh')
-
-  const refreshResponse = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: clientId,
-      client_secret: clientSecret,
-      refresh_token: data.refresh_token,
-      grant_type: 'refresh_token',
-    }),
-  })
-
-  const newTokens = await refreshResponse.json()
-  if (newTokens.error) {
-    throw new PublicError(401, 'Gmail auth failed', `refresh: ${newTokens.error_description || newTokens.error}`)
-  }
-
-  await admin
-    .from('integration_tokens')
-    .update({
-      access_token: newTokens.access_token,
-      expires_at: Date.now() + newTokens.expires_in * 1000,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('service', 'gmail')
-
-  return newTokens.access_token
 }
 
 // Lit la réponse Gmail ; en cas d'échec, l'erreur Google reste dans les journaux.
@@ -136,12 +124,19 @@ Deno.serve(async (req) => {
       )
       url.searchParams.set('access_type', 'offline')
       url.searchParams.set('prompt', 'consent')
-      return jsonResponse(req, { url: url.toString() })
+      const state = await createOAuthState(oauthStateSecret(), caller.authUid)
+      url.searchParams.set('state', state)
+      return jsonResponse(req, { url: url.toString(), state })
     }
 
     if (action === 'exchange') {
       if (!body.code || typeof body.code !== 'string') throw badRequest('Missing code')
       if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw badRequest('Invalid redirect_uri')
+      const stateCheck = await verifyOAuthState(oauthStateSecret(), body.state, caller.authUid)
+      if (!stateCheck.ok) {
+        console.warn(`[gmail-auth:${requestId}] exchange refusé (state ${stateCheck.reason}) caller=${caller.authUid}`)
+        throw badRequest('Invalid OAuth state')
+      }
 
       const clientId = Deno.env.get('GMAIL_CLIENT_ID')
       const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
@@ -162,13 +157,8 @@ Deno.serve(async (req) => {
       const tokens = await tokenResponse.json()
       if (tokens.error) throw new PublicError(400, 'Gmail authorization failed', `exchange: ${tokens.error_description || tokens.error}`)
 
-      const { error } = await admin.from('integration_tokens').upsert({
-        service: 'gmail',
-        access_token: tokens.access_token,
-        refresh_token: tokens.refresh_token,
-        expires_at: Date.now() + tokens.expires_in * 1000,
-        updated_at: new Date().toISOString(),
-      })
+      // Google ne renvoie pas toujours de refresh_token : on garde alors l'existant.
+      const { error } = await admin.from('integration_tokens').upsert(tokenRowFromExchange(tokens, Date.now()))
       if (error) throw error
 
       console.log(`[gmail-auth:${requestId}] Gmail token replaced by ${caller.authUid}`)

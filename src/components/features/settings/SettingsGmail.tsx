@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { consumeExpectedGmailOAuthState, saveExpectedGmailOAuthState } from '@/lib/gmail-oauth-state';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Loader2, AlertCircle, CheckCircle } from 'lucide-react';
@@ -56,6 +57,10 @@ export function SettingsGmail() {
             if (data.error) throw new Error(data.error);
 
             if (data.url) {
+                if (typeof data.state !== 'string' || !data.state) {
+                    throw new Error('Réponse OAuth invalide (state manquant)');
+                }
+                saveExpectedGmailOAuthState(data.state);
                 window.location.href = data.url;
             }
         } catch (err) {
@@ -113,48 +118,64 @@ export function GmailCallback() {
     const [error, setError] = useState<string | null>(null);
 
     const code = searchParams.get('code');
+    const state = searchParams.get('state');
     const errorParam = searchParams.get('error');
+    // Le state est à usage unique : on ne traite le callback qu'une fois
+    // (StrictMode rejoue les effets en développement).
+    const handled = useRef(false);
 
     useEffect(() => {
+        if (handled.current) return;
+        handled.current = true;
+
+        const stateMatches = consumeExpectedGmailOAuthState(state);
+
         if (errorParam) {
             setStatus('error');
             setError('Google returned an error: ' + errorParam);
             return;
         }
 
-        if (code) {
-            exchangeCode(code);
-        } else {
+        if (!code) {
             setStatus('error');
             setError('No code provided');
+            return;
         }
-        // L'échange du code OAuth ne doit se déclencher que sur changement de code/erreur.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [code, errorParam]);
 
-    async function exchangeCode(code: string) {
-        try {
-            const redirectUri = `${window.location.protocol}//${window.location.host}/settings/gmail-callback`;
-            const { data, error } = await supabase.functions.invoke('gmail-auth', {
-                body: {
-                    action: 'exchange',
-                    code,
-                    redirect_uri: redirectUri
-                }
-            });
-
-            if (error) throw error;
-            if (data.error) throw new Error(data.error);
-
-            setStatus('success');
-            setTimeout(() => {
-                navigate('/settings');
-            }, 2000);
-        } catch (err) {
+        if (!stateMatches) {
+            // Callback non initié depuis cet onglet (ou expiré) : on n'échange rien.
             setStatus('error');
-            setError(err instanceof Error ? err.message : 'Failed to exchange token');
+            setError('Requête de connexion invalide ou expirée. Relancez la connexion Gmail depuis les paramètres.');
+            return;
         }
-    }
+
+        async function exchangeCode(code: string, state: string) {
+            try {
+                const redirectUri = `${window.location.protocol}//${window.location.host}/settings/gmail-callback`;
+                const { data, error } = await supabase.functions.invoke('gmail-auth', {
+                    body: {
+                        action: 'exchange',
+                        code,
+                        state,
+                        redirect_uri: redirectUri
+                    }
+                });
+
+                if (error) throw error;
+                if (data.error) throw new Error(data.error);
+
+                setStatus('success');
+                setTimeout(() => {
+                    navigate('/settings');
+                }, 2000);
+            } catch (err) {
+                setStatus('error');
+                setError(err instanceof Error ? err.message : 'Failed to exchange token');
+            }
+        }
+
+        exchangeCode(code, state as string);
+    }, [code, state, errorParam, navigate]);
 
     return (
         <div className="flex flex-col items-center justify-center min-h-[50vh] p-4">
