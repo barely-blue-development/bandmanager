@@ -4,6 +4,8 @@
 // - chaque appel exige un JWT de session d'un membre actif ;
 // - auth_url / exchange (remplacement du jeton Gmail) réservés aux admins ;
 // - redirect_uri limité à <origine autorisée>/settings/gmail-callback ;
+// - paramètre OAuth `state` signé et lié à l'admin appelant (BAR-19) : exchange
+//   refuse un code sans state valide, expiré ou émis pour un autre utilisateur ;
 // - CORS limité aux origines autorisées (ALLOWED_ORIGINS ou band-manager.org + localhost).
 // BAR-21 : aucune erreur brute (Google, Postgres, interne) n'est renvoyée au client :
 // message fixe + requestId, détail uniquement dans les journaux (_shared/errors.ts).
@@ -11,6 +13,7 @@
 // avec gmail-sync et gmail-thread via _shared/gmailToken.ts.
 import { corsHeadersFor, jsonResponse, requireMember, allowedOrigins } from '../_shared/auth.ts'
 import { isAllowedGmailRedirectUri, isSafeGmailId } from '../_shared/security.ts'
+import { createOAuthState, verifyOAuthState } from '../_shared/oauthState.ts'
 import { PublicError, badRequest, createRequestId, gmailApiError, toClientError } from '../_shared/errors.ts'
 import {
   getGmailAccessToken,
@@ -24,9 +27,18 @@ import type { SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0
 const ADMIN_ACTIONS = new Set(['auth_url', 'exchange'])
 const MEMBER_ACTIONS = new Set(['checkStatus', 'listThreads', 'getThread', 'getAttachment'])
 
+// Clé de signature du state : OAUTH_STATE_SECRET si défini, sinon le secret
+// client Google (déjà présent côté serveur ; la signature est séparée par domaine).
+function oauthStateSecret(): string {
+  const secret = (Deno.env.get('OAUTH_STATE_SECRET') ?? '').trim() || (Deno.env.get('GMAIL_CLIENT_SECRET') ?? '').trim()
+  if (!secret) throw new Error('Missing OAuth state secret')
+  return secret
+}
+
 type Body = {
   action?: string
   code?: string
+  state?: string
   redirect_uri?: string
   pageToken?: string
   q?: string
@@ -112,12 +124,19 @@ Deno.serve(async (req) => {
       )
       url.searchParams.set('access_type', 'offline')
       url.searchParams.set('prompt', 'consent')
-      return jsonResponse(req, { url: url.toString() })
+      const state = await createOAuthState(oauthStateSecret(), caller.authUid)
+      url.searchParams.set('state', state)
+      return jsonResponse(req, { url: url.toString(), state })
     }
 
     if (action === 'exchange') {
       if (!body.code || typeof body.code !== 'string') throw badRequest('Missing code')
       if (!isAllowedGmailRedirectUri(body.redirect_uri, allowedOrigins)) throw badRequest('Invalid redirect_uri')
+      const stateCheck = await verifyOAuthState(oauthStateSecret(), body.state, caller.authUid)
+      if (!stateCheck.ok) {
+        console.warn(`[gmail-auth:${requestId}] exchange refusé (state ${stateCheck.reason}) caller=${caller.authUid}`)
+        throw badRequest('Invalid OAuth state')
+      }
 
       const clientId = Deno.env.get('GMAIL_CLIENT_ID')
       const clientSecret = Deno.env.get('GMAIL_CLIENT_SECRET')
