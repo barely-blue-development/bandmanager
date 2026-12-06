@@ -1,5 +1,39 @@
-import { Info, Heart } from 'lucide-react'
+import { Info, Heart, WifiOff } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
+import { useOfflineStatus } from '@/hooks/useOfflineStatus'
+import { OFFLINE_STATE_LABELS } from '@/lib/offline-status'
+
+/** Indique si l'app peut être rechargée en mode avion (BAR-33). */
+function OfflineStatusRow() {
+    const status = useOfflineStatus()
+    const labels = status ? OFFLINE_STATE_LABELS[status.state] : null
+
+    return (
+        <div className="rounded-lg bg-muted/50 px-4 py-3" data-testid="offline-status">
+            <div className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2 text-muted-foreground">
+                    <WifiOff className="h-4 w-4" />
+                    Hors ligne
+                </span>
+                <span
+                    className={
+                        status?.state === 'ready'
+                            ? 'font-medium text-green-600 dark:text-green-400'
+                            : 'font-medium'
+                    }
+                >
+                    {labels?.label ?? 'Vérification…'}
+                </span>
+            </div>
+            {labels && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                    {labels.hint}
+                    {status && status.precachedCount > 0 && ` (${status.precachedCount} fichiers en cache)`}
+                </p>
+            )}
+        </div>
+    )
+}
 
 export function SettingsAboutPage() {
     return (
@@ -30,6 +64,7 @@ export function SettingsAboutPage() {
                                 {import.meta.env.MODE}
                             </span>
                         </div>
+                        <OfflineStatusRow />
                     </div>
 
                     <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
