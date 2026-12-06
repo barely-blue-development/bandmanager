@@ -1,4 +1,6 @@
+import { Suspense } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { PageLoader } from '@/components/features/PageLoader'
 import { useAuth } from '../../contexts/AuthContext'
 import {
     Settings,
@@ -152,7 +154,9 @@ export function SettingsLayout() {
                     )}
                 >
                     <div className="rounded-xl border bg-card p-4 md:p-6">
-                        <Outlet />
+                        <Suspense fallback={<PageLoader />}>
+                            <Outlet />
+                        </Suspense>
                     </div>
                 </div>
             </div>

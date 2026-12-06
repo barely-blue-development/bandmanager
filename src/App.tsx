@@ -1,109 +1,150 @@
+import { Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { AuthProvider } from './contexts/AuthContext'
 import { ProtectedRoute } from './components/features/ProtectedRoute'
 import { Layout } from './components/features/Layout'
 import { LoginPage } from './app/login/LoginPage'
 import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
-import ConcertsPage from './app/concerts/page'
-import CalendarPage from './app/calendar/page'
-import FinancesPage from './app/finances/page'
-import MapPage from './app/map/page'
-import StatsPage from './app/stats/page'
-import { UsersPage } from './app/settings/users/UsersPage'
-import ContactsPage from './app/contacts/page'
-import EmailsPage from './app/emails/page'
-import VenuesPage from './app/venues/page'
-import EquipmentPage from './app/equipment/page'
-import DecisionsPage from './app/decisions/page'
 import { Toaster } from './components/ui/toaster'
-import { GmailCallback } from './components/features/settings/SettingsGmail'
+import { PageLoader } from './components/features/PageLoader'
+import { lazyNamedPage, lazyPage } from './lib/lazy-page'
+
+// Pages chargées à la demande : chaque section produit son propre chunk JS
+// (BAR-9). Login, Layout et ProtectedRoute restent dans le chunk initial.
+const ConcertsPage = lazyPage(() => import('./app/concerts/page'))
+const CalendarPage = lazyPage(() => import('./app/calendar/page'))
+const FinancesPage = lazyPage(() => import('./app/finances/page'))
+const MapPage = lazyPage(() => import('./app/map/page'))
+const StatsPage = lazyPage(() => import('./app/stats/page'))
+const ContactsPage = lazyPage(() => import('./app/contacts/page'))
+const EmailsPage = lazyPage(() => import('./app/emails/page'))
+const VenuesPage = lazyPage(() => import('./app/venues/page'))
+const EquipmentPage = lazyPage(() => import('./app/equipment/page'))
+const DecisionsPage = lazyPage(() => import('./app/decisions/page'))
+const UsersPage = lazyNamedPage(() => import('./app/settings/users/UsersPage'), 'UsersPage')
+const GmailCallback = lazyNamedPage(
+  () => import('./components/features/settings/SettingsGmail'),
+  'GmailCallback'
+)
 
 // Settings
-import { SettingsLayout } from './app/settings/SettingsLayout'
-import { SettingsProfilePage } from './app/settings/SettingsProfilePage'
-import { SettingsNotificationsPage } from './app/settings/SettingsNotificationsPage'
-import { SettingsLocalePage } from './app/settings/SettingsLocalePage'
-import { SettingsThemePage } from './app/settings/SettingsThemePage'
-import { SettingsDisplayPage } from './app/settings/SettingsDisplayPage'
-import { SettingsRolesPage } from './app/settings/SettingsRolesPage'
-import { SettingsIntegrationsPage } from './app/settings/SettingsIntegrationsPage'
-import { SettingsDataPage } from './app/settings/SettingsDataPage'
-import { SettingsAboutPage } from './app/settings/SettingsAboutPage'
-import { SettingsGroupPage } from './app/settings/SettingsGroupPage'
+const SettingsLayout = lazyNamedPage(() => import('./app/settings/SettingsLayout'), 'SettingsLayout')
+const SettingsProfilePage = lazyNamedPage(
+  () => import('./app/settings/SettingsProfilePage'),
+  'SettingsProfilePage'
+)
+const SettingsNotificationsPage = lazyNamedPage(
+  () => import('./app/settings/SettingsNotificationsPage'),
+  'SettingsNotificationsPage'
+)
+const SettingsLocalePage = lazyNamedPage(
+  () => import('./app/settings/SettingsLocalePage'),
+  'SettingsLocalePage'
+)
+const SettingsThemePage = lazyNamedPage(() => import('./app/settings/SettingsThemePage'), 'SettingsThemePage')
+const SettingsDisplayPage = lazyNamedPage(
+  () => import('./app/settings/SettingsDisplayPage'),
+  'SettingsDisplayPage'
+)
+const SettingsRolesPage = lazyNamedPage(() => import('./app/settings/SettingsRolesPage'), 'SettingsRolesPage')
+const SettingsIntegrationsPage = lazyNamedPage(
+  () => import('./app/settings/SettingsIntegrationsPage'),
+  'SettingsIntegrationsPage'
+)
+const SettingsDataPage = lazyNamedPage(() => import('./app/settings/SettingsDataPage'), 'SettingsDataPage')
+const SettingsAboutPage = lazyNamedPage(() => import('./app/settings/SettingsAboutPage'), 'SettingsAboutPage')
+const SettingsGroupPage = lazyNamedPage(() => import('./app/settings/SettingsGroupPage'), 'SettingsGroupPage')
 
 export function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <Routes>
-          {/* Public routes */}
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/access-denied" element={<AccessDeniedPage />} />
+        <Suspense fallback={<PageLoader fullScreen />}>
+          <Routes>
+            {/* Public routes */}
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/access-denied" element={<AccessDeniedPage />} />
 
-          {/* Protected routes */}
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Layout />
-              </ProtectedRoute>
-            }
-          >
-            <Route index element={<Navigate to="/concerts" replace />} />
-            <Route path="concerts/*" element={<ConcertsPage />} />
-            <Route path="calendar" element={<CalendarPage />} />
-            <Route path="map" element={<MapPage />} />
-            <Route path="finances" element={<FinancesPage />} />
-            <Route path="stats" element={<StatsPage />} />
-            <Route path="contacts/*" element={<ContactsPage />} />
-            <Route path="venues/*" element={<VenuesPage />} />
-            <Route path="equipment/*" element={<EquipmentPage />} />
-            <Route path="decisions/*" element={<DecisionsPage />} />
-            <Route path="emails" element={<EmailsPage />} />
+            {/* Protected routes */}
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Layout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="/concerts" replace />} />
+              <Route path="concerts/*" element={<ConcertsPage />} />
+              <Route path="calendar" element={<CalendarPage />} />
+              <Route path="map" element={<MapPage />} />
+              <Route path="finances" element={<FinancesPage />} />
+              <Route path="stats" element={<StatsPage />} />
+              <Route path="contacts/*" element={<ContactsPage />} />
+              <Route path="venues/*" element={<VenuesPage />} />
+              <Route path="equipment/*" element={<EquipmentPage />} />
+              <Route path="decisions/*" element={<DecisionsPage />} />
+              <Route path="emails" element={<EmailsPage />} />
 
-            {/* Settings with nested layout */}
-            <Route path="settings" element={<SettingsLayout />}>
-              {/* Default: on desktop, show profile. On mobile, the sidebar is the landing */}
-              <Route index element={<SettingsDefaultRedirect />} />
-              <Route path="profile" element={<SettingsProfilePage />} />
-              <Route path="group" element={<SettingsGroupPage />} />
-              <Route path="notifications" element={<SettingsNotificationsPage />} />
-              <Route path="locale" element={<SettingsLocalePage />} />
-              <Route path="theme" element={<SettingsThemePage />} />
-              <Route path="display" element={<SettingsDisplayPage />} />
-              <Route path="roles" element={
-                <ProtectedRoute requireAdmin>
-                  <SettingsRolesPage />
-                </ProtectedRoute>
-              } />
-              <Route path="users" element={
-                <ProtectedRoute requireAdmin>
-                  <UsersPage />
-                </ProtectedRoute>
-              } />
-              <Route path="integrations" element={
-                <ProtectedRoute requireAdmin>
-                  <SettingsIntegrationsPage />
-                </ProtectedRoute>
-              } />
-              <Route path="data" element={
-                <ProtectedRoute requireAdmin>
-                  <SettingsDataPage />
-                </ProtectedRoute>
-              } />
-              <Route path="about" element={<SettingsAboutPage />} />
+              {/* Settings with nested layout */}
+              <Route path="settings" element={<SettingsLayout />}>
+                {/* Default: on desktop, show profile. On mobile, the sidebar is the landing */}
+                <Route index element={<SettingsDefaultRedirect />} />
+                <Route path="profile" element={<SettingsProfilePage />} />
+                <Route path="group" element={<SettingsGroupPage />} />
+                <Route path="notifications" element={<SettingsNotificationsPage />} />
+                <Route path="locale" element={<SettingsLocalePage />} />
+                <Route path="theme" element={<SettingsThemePage />} />
+                <Route path="display" element={<SettingsDisplayPage />} />
+                <Route
+                  path="roles"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <SettingsRolesPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="users"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <UsersPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="integrations"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <SettingsIntegrationsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="data"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <SettingsDataPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="about" element={<SettingsAboutPage />} />
+              </Route>
+
+              <Route
+                path="settings/gmail-callback"
+                element={
+                  <ProtectedRoute requireAdmin>
+                    <GmailCallback />
+                  </ProtectedRoute>
+                }
+              />
             </Route>
 
-            <Route path="settings/gmail-callback" element={
-              <ProtectedRoute requireAdmin>
-                <GmailCallback />
-              </ProtectedRoute>
-            } />
-          </Route>
-
-          {/* Catch all */}
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
+            {/* Catch all */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
         <Toaster />
       </AuthProvider>
     </BrowserRouter>

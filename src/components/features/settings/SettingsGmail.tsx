@@ -21,7 +21,7 @@ export function SettingsGmail() {
 
     async function checkStatus() {
         // Timeout to prevent infinite spinning
-        const timeout = new Promise((_, reject) =>
+        const timeout = new Promise<never>((_, reject) =>
             setTimeout(() => reject(new Error('Timeout')), 10000)
         );
 
@@ -30,7 +30,7 @@ export function SettingsGmail() {
                 body: { action: 'checkStatus' }
             });
 
-            const { data, error } = (await Promise.race([validRequest, timeout])) as Awaited<typeof validRequest>;
+            const { data, error } = await Promise.race([validRequest, timeout]);
 
             if (error) throw error;
             setConnected(!!data?.connected);

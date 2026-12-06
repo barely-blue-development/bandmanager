@@ -1,17 +1,17 @@
 // gmail-thread : lecture complète d'un fil Gmail.
 // Code récupéré depuis la production (version 10, déployée hors dépôt) et
-// versionné pour BAR-6. Seuls le contrôle d'accès et le CORS ont changé :
+// versionné pour BAR-6. Seuls le contrôle d'accès, le CORS et (BAR-22) la
+// source du jeton Gmail ont changé :
 // - déployer avec verify_jwt = true ;
 // - JWT de session + membre actif via _shared/auth.ts (au lieu de
 //   /auth/v1/user + rpc is_active_user, qui dépendait de l'e-mail d'identité) ;
+// - jeton Gmail lu dans integration_tokens via _shared/gmailToken.ts (plus
+//   de GMAIL_REFRESH_TOKEN) ;
 // - CORS limité aux origines autorisées ; threadId validé.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { corsHeadersFor, jsonResponse, requireMember } from '../_shared/auth.ts'
+import { GMAIL_NOT_CONNECTED, getGmailAccessToken, gmailOAuthEnv, type TokenStore } from '../_shared/gmailToken.ts'
 import { isSafeGmailId } from '../_shared/security.ts'
-
-const GOOGLE_OAUTH_CLIENT_ID = (Deno.env.get('GOOGLE_OAUTH_CLIENT_ID') ?? '').trim()
-const GOOGLE_OAUTH_CLIENT_SECRET = (Deno.env.get('GOOGLE_OAUTH_CLIENT_SECRET') ?? '').trim()
-const GMAIL_REFRESH_TOKEN = (Deno.env.get('GMAIL_REFRESH_TOKEN') ?? '').trim()
 
 type GmailHeader = { name?: string; value?: string }
 
@@ -115,38 +115,6 @@ function extractTextFromPayload(payload: GmailPayload | null | undefined): strin
   return null
 }
 
-async function exchangeRefreshTokenForAccessToken(): Promise<string> {
-  if (!GOOGLE_OAUTH_CLIENT_ID || !GOOGLE_OAUTH_CLIENT_SECRET || !GMAIL_REFRESH_TOKEN) {
-    throw new Error('Missing Gmail OAuth env (GOOGLE_OAUTH_CLIENT_ID/GOOGLE_OAUTH_CLIENT_SECRET/GMAIL_REFRESH_TOKEN)')
-  }
-
-  const body = new URLSearchParams({
-    client_id: GOOGLE_OAUTH_CLIENT_ID,
-    client_secret: GOOGLE_OAUTH_CLIENT_SECRET,
-    refresh_token: GMAIL_REFRESH_TOKEN,
-    grant_type: 'refresh_token',
-  })
-
-  const res = await fetchWithTimeout(
-    'https://oauth2.googleapis.com/token',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body,
-    },
-    GOOGLE_REQUEST_TIMEOUT_MS
-  )
-
-  if (!res.ok) {
-    const text = await res.text().catch(() => '')
-    throw new Error(`OAuth token exchange failed (${res.status}): ${text || res.statusText}`)
-  }
-
-  const json = (await res.json()) as { access_token?: string }
-  if (!json.access_token) throw new Error('OAuth token exchange returned no access_token')
-  return json.access_token
-}
-
 async function gmailFetchJson<T>(url: string, accessToken: string): Promise<T> {
   const res = await fetchWithTimeout(url, { headers: { Authorization: `Bearer ${accessToken}` } }, GOOGLE_REQUEST_TIMEOUT_MS)
 
@@ -187,7 +155,12 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(req, { error: 'Missing or invalid threadId', requestId }, 400)
     }
 
-    const accessToken = await exchangeRefreshTokenForAccessToken()
+    // BAR-22 : jeton lu dans integration_tokens (source unique, écrite par
+    // gmail-auth), avec le client service-role obtenu après requireMember().
+    const accessToken = await getGmailAccessToken(auth.admin as unknown as TokenStore, {
+      ...gmailOAuthEnv((k) => Deno.env.get(k)),
+      timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS,
+    })
 
     const threadUrl = new URL(`https://gmail.googleapis.com/gmail/v1/users/me/threads/${encodeURIComponent(threadId)}`)
     threadUrl.searchParams.set('format', 'full')
@@ -219,6 +192,9 @@ Deno.serve(async (req: Request) => {
     }
     if (msg === 'GMAIL_AUTH') {
       return jsonResponse(req, { error: 'Gmail auth failed', requestId }, 401)
+    }
+    if (msg === GMAIL_NOT_CONNECTED) {
+      return jsonResponse(req, { error: 'Gmail not connected', requestId }, 409)
     }
     if (msg === 'GMAIL_RATE_LIMIT') {
       return jsonResponse(req, { error: 'Gmail rate limit', requestId }, 429)
