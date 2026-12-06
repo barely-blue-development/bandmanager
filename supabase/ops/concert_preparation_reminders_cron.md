@@ -3,6 +3,11 @@
 > ⚠️ Toute étape marquée **[PROD]** demande un feu vert humain explicite obtenu
 > via Tom sur la tâche concernée. Ne jamais utiliser `supabase db push` vers la
 > prod (historique des migrations cassé).
+>
+> ⚠️ `supabase/config.toml` est **partiel** : il ne versionne que `verify_jwt`.
+> Toutes les sections absentes (auth, URL du site, redirections…) prennent les
+> valeurs par défaut de la CLI. **Ne jamais lancer `supabase config push` vers
+> la prod** avec ce fichier : la configuration Auth distante serait écrasée.
 
 ## État constaté (4 déc. 2026, lecture seule)
 
@@ -75,7 +80,22 @@ Ce ne sont **pas** des migrations : rien ne s'applique automatiquement.
    select vault.create_secret('<même valeur que CRON_SECRET>', 'bandmanager_cron_secret');
    ```
 5. Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`.
-6. Déclencher immédiatement une fois (sans attendre 07:00 UTC) :
+   Puis vérifier que `anon` et `authenticated` n'ont **aucun** droit de lecture
+   sur les tables de `pg_net` : les en-têtes des requêtes, dont
+   `x-cron-secret`, y transitent le temps de l'envoi.
+   ```sql
+   select grantee, table_name, privilege_type
+   from information_schema.role_table_grants
+   where table_schema = 'net'
+     and table_name in ('http_request_queue', '_http_response')
+     and grantee in ('anon', 'authenticated', 'public');
+   -- attendu : aucune ligne
+   select has_schema_privilege('anon', 'net', 'usage') as anon_usage,
+          has_schema_privilege('authenticated', 'net', 'usage') as auth_usage;
+   -- attendu : false / false
+   ```
+6. Déclencher immédiatement une fois (sans attendre 07:00 UTC). **Sur la
+   branche uniquement** : cette commande envoie un vrai rappel.
    ```sql
    select command from cron.job where jobname = 'concert-preparation-reminders';
    -- exécuter la commande obtenue, puis :
@@ -97,7 +117,10 @@ Après validation de l'étape 1, relecture de Samir et feu vert humain via Tom :
 2. Définir `CRON_SECRET` (nouvelle valeur, différente de la branche) et
    vérifier `WEB_PUSH_*` dans les secrets des fonctions.
 3. Créer les trois secrets Vault (étape 1.4, valeurs de prod).
-4. Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`.
+4. Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`, puis refaire
+   le contrôle des droits sur `net.*` (étape 1.5).
+   **Ne pas** déclencher la commande à la main (étape 1.6) : laisser le premier
+   passage se faire à 07:00 UTC.
 5. Contrôler le lendemain : `net._http_response`, journaux de la fonction,
    `cron.job_run_details`.
 
