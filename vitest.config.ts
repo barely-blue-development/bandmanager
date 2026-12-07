@@ -27,6 +27,10 @@ process.env.NODE_ENV = 'test'
 
 export default defineConfig({
   plugins: [react(), denoSpecifiers],
+  // Constantes de build (voir vite.config.ts).
+  define: {
+    __BUILD_ID__: JSON.stringify('test'),
+  },
   test: {
     environment: 'jsdom',
     globals: true,

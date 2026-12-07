@@ -1,5 +1,6 @@
 import { Info, Heart } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
+import { OfflineStatusRow } from '@/components/pwa/OfflineStatusRow'
 
 export function SettingsAboutPage() {
     return (
@@ -30,6 +31,13 @@ export function SettingsAboutPage() {
                                 {import.meta.env.MODE}
                             </span>
                         </div>
+                        <div className="flex items-center justify-between rounded-lg bg-muted/50 px-4 py-3">
+                            <span className="text-muted-foreground">Build</span>
+                            <span className="font-mono font-medium" data-testid="build-id">
+                                {__BUILD_ID__}
+                            </span>
+                        </div>
+                        <OfflineStatusRow />
                     </div>
 
                     <div className="rounded-lg border border-dashed p-4 text-center text-sm text-muted-foreground">
