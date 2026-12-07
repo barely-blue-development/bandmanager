@@ -38,6 +38,11 @@ create table if not exists public.activity_log (
   actor_uid      uuid references auth.users (id) on delete set null
 );
 
+-- Les privilèges par défaut de Supabase donnent ALL sur les nouvelles séquences
+-- à anon/authenticated : un setval() suffirait à provoquer des collisions de clé
+-- primaire et donc à bloquer connexions et écritures journalisées (revue Charles).
+revoke all on sequence public.activity_log_id_seq from public, anon, authenticated;
+
 comment on table public.activity_log is
   'Journal d''activité (BAR-51). Lecture admin uniquement, écriture par triggers SECURITY DEFINER. Aucune valeur de ligne copiée.';
 
@@ -222,8 +227,16 @@ security definer
 set search_path = ''
 as $$
 begin
-  insert into public.activity_log (event_type, module, entity_type, entity_id, actor_uid)
-  values ('login', 'auth', null, null, new.id);
+  -- Le journal ne doit jamais bloquer une connexion : en cas d'échec de
+  -- l'insertion, la connexion GoTrue passe et on émet un simple avertissement.
+  -- (Les triggers métier, eux, restent fail-closed : une action qui ne peut pas
+  -- être journalisée est refusée.)
+  begin
+    insert into public.activity_log (event_type, module, entity_type, entity_id, actor_uid)
+    values ('login', 'auth', null, null, new.id);
+  exception when others then
+    raise warning 'activity_log: connexion non journalisée (%)', sqlstate;
+  end;
   return null;
 end;
 $$;

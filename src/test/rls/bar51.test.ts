@@ -52,11 +52,19 @@ async function as<T>(db: PGlite, role: Role, uid: string | null, fn: () => Promi
   }
 }
 
-async function nouvelleBase() {
+// Privilèges par défaut du schéma public sur Supabase : tout nouvel objet est
+// accessible à anon / authenticated (la migration doit les retirer elle-même).
+const PRIVILEGES_SUPABASE = `
+  alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+  alter default privileges in schema public grant all on functions to anon, authenticated, service_role;`
+
+async function nouvelleBase({ privilegesSupabase = false } = {}) {
   const db = new PGlite()
   await db.exec(BASELINE)
   await db.exec(BAR6)
   await db.exec(METIER)
+  if (privilegesSupabase) await db.exec(PRIVILEGES_SUPABASE)
   await db.exec(MIGRATION)
   await db.exec(`
     insert into public.app_users (email, name, role, is_active) values
@@ -320,6 +328,34 @@ describe('BAR-51 : journal d’activité', () => {
     })
   })
 
+  // ------------------------------------------- robustesse de la connexion
+  it('connexion : un échec du journal ne bloque jamais la connexion (fail-open)', async () => {
+    await db.exec(`alter table public.activity_log add constraint ko check (false) not valid`)
+    try {
+      const r = await db.query<{ ok: boolean }>(
+        `update auth.users set last_sign_in_at = now() + interval '1 minute' where id = $1
+         returning last_sign_in_at is not null as ok`,
+        [U_MEMBRE]
+      )
+      expect(r.rows).toEqual([{ ok: true }])
+      expect(await journal(db)).toHaveLength(0)
+    } finally {
+      await db.exec('alter table public.activity_log drop constraint ko')
+    }
+  })
+
+  it('action métier : un échec du journal refuse l’action (fail-closed)', async () => {
+    await db.exec(`alter table public.activity_log add constraint ko check (false) not valid`)
+    try {
+      await expect(
+        as(db, 'authenticated', U_MEMBRE, () => db.query(`insert into public.venues (name) values ('Refusée')`))
+      ).rejects.toThrow(/ko/)
+      expect((await db.query(`select 1 from public.venues where name = 'Refusée'`)).rows).toHaveLength(0)
+    } finally {
+      await db.exec('alter table public.activity_log drop constraint ko')
+    }
+  })
+
   // ------------------------------------------------------------ RPC filtres
   describe('RPC get_activity_log / count_activity_log', () => {
     beforeEach(async () => {
@@ -395,4 +431,49 @@ describe('BAR-51 : retour arrière', () => {
     await db.exec(`update auth.users set last_sign_in_at = now()`)
     await db.close()
   }, 60_000)
+})
+
+describe('BAR-51 : privilèges par défaut de Supabase', () => {
+  let db: PGlite
+  beforeAll(async () => {
+    db = await nouvelleBase({ privilegesSupabase: true })
+  }, 60_000)
+  afterAll(() => db.close())
+
+  for (const role of ['authenticated', 'anon'] as const) {
+    it(`${role} : ni nextval ni setval sur la séquence du journal`, async () => {
+      const uid = role === 'anon' ? null : U_MEMBRE
+      await expect(
+        as(db, role, uid, () => db.query(`select nextval('public.activity_log_id_seq')`))
+      ).rejects.toThrow(/permission denied/)
+      await expect(
+        as(db, role, uid, () => db.query(`select setval('public.activity_log_id_seq', 1, false)`))
+      ).rejects.toThrow(/permission denied/)
+    })
+  }
+
+  it('la table, la purge et la fonction interne restent fermées malgré les droits par défaut', async () => {
+    await expect(
+      as(db, 'authenticated', U_MEMBRE, () =>
+        db.query(`insert into public.activity_log (event_type, module) values ('login','auth')`)
+      )
+    ).rejects.toThrow(/permission denied/)
+    await expect(
+      as(db, 'authenticated', U_ADMIN, () => db.query('delete from public.activity_log'))
+    ).rejects.toThrow(/permission denied/)
+    await expect(
+      as(db, 'authenticated', U_MEMBRE, () => db.query(`select public.purge_activity_log('1 month')`))
+    ).rejects.toThrow(/permission denied/)
+    await expect(
+      as(db, 'authenticated', U_ADMIN, () =>
+        db.query('select * from public._activity_log_filtered(null,null,null,null,null,null,null,null,false)')
+      )
+    ).rejects.toThrow(/permission denied/)
+  })
+
+  it('la journalisation fonctionne toujours (insert via trigger security definer)', async () => {
+    await as(db, 'authenticated', U_MEMBRE, () => db.query(`insert into public.venues (name) values ('Y')`))
+    await db.exec(`update auth.users set last_sign_in_at = now() where id = '${U_MEMBRE}'`)
+    expect((await journal(db)).map((r) => r.event_type)).toEqual(['create', 'login'])
+  })
 })
