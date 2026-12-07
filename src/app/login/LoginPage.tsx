@@ -15,6 +15,7 @@ import {
   BarChart3,
   CheckCircle2
 } from 'lucide-react'
+import { BuildStatusLine } from '@/components/pwa/OfflineStatusRow'
 
 const features = [
   {
@@ -325,6 +326,7 @@ export function LoginPage() {
       {/* Footer minimaliste */}
       <footer className="border-t bg-background py-8 text-center text-sm text-muted-foreground">
         <p>© {new Date().getFullYear()} BandManager. Conçu pour les musiciens.</p>
+        <BuildStatusLine />
       </footer>
     </div>
   )
