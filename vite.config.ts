@@ -2,16 +2,37 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import path from 'path'
+import { execSync } from 'child_process'
+import { readFileSync } from 'fs'
+import { computeBuildInfo } from './src/lib/build-info'
 
-// Identifiant du build affiché dans Paramètres › À propos (BAR-33) : permet de
+// Version affichée dans Paramètres › À propos (BAR-37) : `<package.json>+<commit>`.
+// Chaque commit déployé change automatiquement ce numéro, ce qui permet de
 // vérifier sur un téléphone quelle version de l'app tourne réellement (et pas
-// une ancienne version servie par le cache du service worker). Le SHA du commit
-// est public (il figure dans l'URL de la preview), ce n'est pas un secret.
-const BUILD_ID = (process.env.VERCEL_GIT_COMMIT_SHA ?? 'local').slice(0, 7)
+// une ancienne version servie par le cache du service worker, BAR-33).
+// Le SHA du commit est public (il figure dans l'URL de la preview), ce n'est pas un secret.
+function git(cmd: string): string | null {
+  try {
+    return execSync(`git ${cmd}`, { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || null
+  } catch {
+    return null
+  }
+}
+
+const pkg = JSON.parse(readFileSync(path.resolve(__dirname, 'package.json'), 'utf-8')) as { version: string }
+const BUILD_INFO = computeBuildInfo(
+  pkg.version,
+  process.env,
+  // Hors Vercel seulement : sur Vercel les variables VERCEL_GIT_* font foi.
+  process.env.VERCEL_GIT_COMMIT_SHA
+    ? {}
+    : { sha: git('rev-parse HEAD'), branch: git('rev-parse --abbrev-ref HEAD') },
+)
 
 export default defineConfig({
   define: {
-    __BUILD_ID__: JSON.stringify(BUILD_ID),
+    __BUILD_ID__: JSON.stringify(BUILD_INFO.commit),
+    __APP_BUILD_INFO__: JSON.stringify(BUILD_INFO),
   },
   plugins: [
     react(),

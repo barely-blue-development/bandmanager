@@ -14,7 +14,7 @@ describe('BuildStatusLine', () => {
     mockStatus.current = null
     render(<BuildStatusLine />)
     const line = screen.getByTestId('build-status-line')
-    expect(line).toHaveTextContent(`Build ${__BUILD_ID__}`)
+    expect(line).toHaveTextContent(`Version ${__APP_BUILD_INFO__.version}`)
     expect(line).toHaveTextContent('Hors ligne : Vérification…')
   })
 

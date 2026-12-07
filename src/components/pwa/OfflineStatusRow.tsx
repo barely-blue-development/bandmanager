@@ -33,7 +33,7 @@ export function OfflineStatusRow() {
 }
 
 /**
- * Ligne discrète « Build xxxxxxx · Hors ligne : Prêt » (BAR-33).
+ * Ligne discrète « Version 0.1.0+xxxxxxx · Hors ligne : Prêt » (BAR-33, BAR-37).
  * Affichée sur la page de connexion : elle permet de vérifier la version et le
  * mode hors ligne d'une preview sans se connecter (la connexion Google d'une
  * preview renvoie vers la production si son adresse n'est pas autorisée dans Supabase).
@@ -44,7 +44,7 @@ export function BuildStatusLine() {
 
   return (
     <p className="mt-2 text-xs text-muted-foreground/80" data-testid="build-status-line">
-      Build <span className="font-mono">{__BUILD_ID__}</span> · Hors ligne : {label}
+      Version <span className="font-mono">{__APP_BUILD_INFO__.version}</span> · Hors ligne : {label}
     </p>
   )
 }

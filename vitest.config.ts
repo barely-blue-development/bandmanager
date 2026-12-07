@@ -30,6 +30,15 @@ export default defineConfig({
   // Constantes de build (voir vite.config.ts).
   define: {
     __BUILD_ID__: JSON.stringify('test'),
+    __APP_BUILD_INFO__: JSON.stringify({
+      version: '0.0.0+test',
+      semver: '0.0.0',
+      commit: 'test',
+      branch: 'test',
+      environment: 'test',
+      builtAt: '2026-01-01T12:00:00.000Z',
+      commitUrl: null,
+    }),
   },
   test: {
     environment: 'jsdom',
