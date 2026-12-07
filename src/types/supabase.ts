@@ -39,6 +39,45 @@ export type Database = {
   }
   public: {
     Tables: {
+      activity_log: {
+        Row: {
+          actor_uid: string | null
+          changed_fields: string[] | null
+          entity_id: string | null
+          entity_type: string | null
+          event_type: string
+          id: number
+          is_sensitive: boolean
+          label: string | null
+          module: string
+          occurred_at: string
+        }
+        Insert: {
+          actor_uid?: string | null
+          changed_fields?: string[] | null
+          entity_id?: string | null
+          entity_type?: string | null
+          event_type: string
+          id?: never
+          is_sensitive?: boolean
+          label?: string | null
+          module: string
+          occurred_at?: string
+        }
+        Update: {
+          actor_uid?: string | null
+          changed_fields?: string[] | null
+          entity_id?: string | null
+          entity_type?: string | null
+          event_type?: string
+          id?: never
+          is_sensitive?: boolean
+          label?: string | null
+          module?: string
+          occurred_at?: string
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           key: string
@@ -1707,9 +1746,58 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      count_activity_log: {
+        Args: {
+          p_actor_emails?: string[]
+          p_entity_id?: string
+          p_entity_type?: string
+          p_event_types?: string[]
+          p_from?: string
+          p_modules?: string[]
+          p_search?: string
+          p_sensitive_only?: boolean
+          p_to?: string
+        }
+        Returns: number
+      }
+      get_activity_log: {
+        Args: {
+          p_actor_emails?: string[]
+          p_before_id?: number
+          p_before_occurred_at?: string
+          p_entity_id?: string
+          p_entity_type?: string
+          p_event_types?: string[]
+          p_from?: string
+          p_limit?: number
+          p_modules?: string[]
+          p_search?: string
+          p_sensitive_only?: boolean
+          p_to?: string
+        }
+        Returns: {
+          actor_email: string
+          actor_name: string
+          actor_uid: string
+          changed_fields: string[]
+          entity_id: string
+          entity_type: string
+          event_type: string
+          id: number
+          is_sensitive: boolean
+          label: string
+          module: string
+          occurred_at: string
+        }[]
+      }
       get_user_email: { Args: never; Returns: string }
       is_active_user: { Args: never; Returns: boolean }
       is_admin_user: { Args: never; Returns: boolean }
+      log_sign_out: { Args: never; Returns: undefined }
+      purge_activity_log: {
+        Args: { p_older_than?: unknown }
+        Returns: number
+      }
     }
     Enums: {
       captation_type: "photo" | "video" | "audio"
