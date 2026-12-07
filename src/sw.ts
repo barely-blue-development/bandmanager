@@ -2,9 +2,10 @@
 
 import { clientsClaim } from 'workbox-core'
 import { ExpirationPlugin } from 'workbox-expiration'
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching'
-import { registerRoute } from 'workbox-routing'
+import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
+import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
+import { NAVIGATION_DENYLIST } from './lib/sw-navigation'
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<unknown>
@@ -14,6 +15,17 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 self.skipWaiting()
 clientsClaim()
+
+// Navigation hors ligne (BAR-9) : toutes les routes de l'app (/concerts, /concerts/:id…)
+// sont des routes React. Sans cette route, recharger une page autre que `/` en mode
+// avion partait sur le réseau et le navigateur affichait sa page « pas de connexion ».
+// On sert donc l'`index.html` précaché pour toute navigation, comme le fait la
+// réécriture de vercel.json côté serveur.
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL('index.html'), {
+    denylist: NAVIGATION_DENYLIST,
+  })
+)
 
 registerRoute(
   /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -71,5 +83,3 @@ self.addEventListener('notificationclick', (event) => {
     })
   )
 })
-
-export {}
