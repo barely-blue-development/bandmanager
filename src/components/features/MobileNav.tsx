@@ -1,30 +1,6 @@
 import { NavLink } from 'react-router-dom'
-import {
-  Calendar,
-  ClipboardCheck,
-  Coins,
-  MapPin,
-  Music,
-  Settings,
-  Users,
-  Building2,
-  Package,
-  Mail,
-} from 'lucide-react'
 import { cn } from '../../lib/utils'
-
-const navItems = [
-  { to: '/concerts',  icon: Music,          label: 'Concerts' },
-  { to: '/decisions', icon: ClipboardCheck, label: 'Décisions' },
-  { to: '/equipment', icon: Package,        label: 'Matériel' },
-  { to: '/calendar',  icon: Calendar,       label: 'Calendrier' },
-  { to: '/emails',    icon: Mail,           label: 'Emails' },
-  { to: '/map',       icon: MapPin,         label: 'Carte' },
-  { to: '/finances',  icon: Coins,          label: 'Finances' },
-  { to: '/contacts',  icon: Users,          label: 'Contacts' },
-  { to: '/venues',    icon: Building2,      label: 'Lieux' },
-  { to: '/settings',  icon: Settings,       label: 'Paramètres' },
-]
+import { navItems } from './nav-items'
 
 export function MobileNav() {
   return (

@@ -94,9 +94,10 @@ export function SettingsLayout() {
                 {!isRootSettings && (
                     <NavLink
                         to="/settings"
+                        aria-label="Retour aux paramètres"
                         className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden"
                     >
-                        <ChevronLeft className="h-5 w-5" />
+                        <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                     </NavLink>
                 )}
                 <div>
@@ -108,6 +109,7 @@ export function SettingsLayout() {
             <div className="flex flex-col gap-6 md:flex-row">
                 {/* Sidebar navigation - hidden on mobile when on a sub-page */}
                 <nav
+                    aria-label="Paramètres"
                     className={cn(
                         'w-full shrink-0 md:w-56',
                         !isRootSettings && 'hidden md:block'
