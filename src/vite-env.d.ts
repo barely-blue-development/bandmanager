@@ -18,3 +18,6 @@ interface ImportMeta {
 
 /** Commit du build (7 caractères) ou `local` hors Vercel. Défini dans vite.config.ts. */
 declare const __BUILD_ID__: string
+
+/** Version de l'app calculée au build (BAR-37). Voir src/lib/build-info.ts. */
+declare const __APP_BUILD_INFO__: import('./lib/build-info').BuildInfo
