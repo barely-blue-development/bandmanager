@@ -75,3 +75,13 @@ supabase/.temp/
 /pw-result.json
 /test-results.json
 /e2e-err.json
+
+# Sorties de `tsc -b` sur les configs (ne pas versionner : Vite les chargerait avant les .ts)
+/vite.config.js
+/vite.config.d.ts
+/vitest.config.js
+/vitest.config.d.ts
+/playwright.config.js
+/playwright.config.d.ts
+/src/lib/build-info.js
+/src/lib/build-info.d.ts

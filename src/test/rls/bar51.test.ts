@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const BASELINE = read('supabase/tests/harness/bar6_prod_baseline.sql')
-const BAR6 = read('supabase/migrations/20261204190918_bar6_securite_rls.sql')
+const BAR6 = read('supabase/migrations_archive/20261204190918_bar6_securite_rls.sql')
 const MIGRATION = read('supabase/migrations/20261207171500_activity_log.sql')
 const ROLLBACK = read('supabase/rollback/20261207171500_activity_log_rollback.sql')
 
