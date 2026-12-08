@@ -10,7 +10,7 @@
 // Empreintes de référence, obtenues avec la même requête (lecture seule) :
 // - prod `vxjavwfqbtmaqayukaan`, 08/12/2026 (état au 04/12, après bar6) ;
 // - base de test `fjicharmrcxzngaacgke` (BAR-69), = prod + activity_log +
-//   log_sign_out_garde.
+//   log_sign_out_garde + connexion_non_membre (BAR-73, relevée le 08/12/2026).
 // Si une migration future modifie le schéma, seule la seconde partie de ce test
 // doit être mise à jour (nouvelle empreinte relevée sur la base de test).
 import { PGlite } from '@electric-sql/pglite'
@@ -45,13 +45,13 @@ const PROD_04_12 = {
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
   contraintes: '3d28046ad79b7a2e1d2a915852491a22',
-  fonctions: '0d436cbf90201e38f538347ef2ea47f2',
+  fonctions: 'da30bcdbef7d488074072828e734f67a',
   index: '0245cff1919839a5007de47461671a17',
   politiques: 'aa337e7035da05418b3240c7abb2036e',
   'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
   triggers: 'db5ae8cf894b59a07bc05e22e4fb21e0',
   types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: '61a3e50ccb5f917c8f5418f2903dd19b',
+  total: '376ca5123c5ad5f7488a0d9060e646b4',
 }
 
 async function baseVierge() {
@@ -99,10 +99,11 @@ describe('BAR-70 : historique des migrations rejouable', () => {
     }, 60_000)
     afterAll(() => db.close())
 
-    it('applique activity_log puis log_sign_out_garde sans erreur', () => {
+    it('applique activity_log, log_sign_out_garde puis connexion_non_membre sans erreur', () => {
       expect(appliquees).toEqual(MIGRATIONS)
       expect(appliquees).toContain('20261207171500_activity_log.sql')
       expect(appliquees).toContain('20261208140000_log_sign_out_garde.sql')
+      expect(appliquees).toContain('20261208190000_connexion_non_membre.sql')
     })
 
     it('donne le même schéma que la base de test BAR-69', async () => {

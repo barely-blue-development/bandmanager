@@ -1,20 +1,26 @@
 // @vitest-environment node
 // Tests BAR-73 : connexion d'un non-membre (identité et journal des connexions).
-// Même principe que bar68.test.ts : vrai Postgres (PGlite) avec la réplique de
-// l'état prod, puis les migrations BAR-6, BAR-51, BAR-68 et BAR-73. Une
-// connexion GoTrue est simulée par la mise à jour de auth.users.last_sign_in_at,
-// exécutée dans la même transaction que les triggers, comme en prod.
+// Vrai Postgres (PGlite) muni de la coquille Supabase, sur lequel on rejoue le
+// dossier supabase/migrations/ dans l'ordre de la CLI (baseline BAR-70 comprise),
+// comme bar70_baseline.test.ts. Une connexion GoTrue est simulée par la mise à
+// jour de auth.users.last_sign_in_at, exécutée dans la même transaction que les
+// triggers, comme en prod.
 import { PGlite } from '@electric-sql/pglite'
-import { readFileSync } from 'node:fs'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
-const BASELINE = read('supabase/tests/harness/bar6_prod_baseline.sql')
-const BAR6 = read('supabase/migrations/20261204190918_bar6_securite_rls.sql')
-const BAR51 = read('supabase/migrations/20261207171500_activity_log.sql')
-const BAR68 = read('supabase/migrations/20261208140000_log_sign_out_garde.sql')
-const MIGRATION = read('supabase/migrations/20261208190000_connexion_non_membre.sql')
+const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+const FICHIER_BAR73 = '20261208190000_connexion_non_membre.sql'
+const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER_BAR73))
+const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER_BAR73) + 1)
+const MIGRATION = read(`supabase/migrations/${FICHIER_BAR73}`)
 const ROLLBACK = read('supabase/rollback/20261208190000_connexion_non_membre_rollback.sql')
 
 const U_ACTIF = '00000000-0000-0000-0000-0000000000a1'
@@ -24,12 +30,13 @@ const U_NON_CONFIRME = '00000000-0000-0000-0000-0000000000a4'
 const U_CHANGE = '00000000-0000-0000-0000-0000000000a5'
 
 async function nouvelleBase({ migrer = true } = {}) {
-  const db = new PGlite()
-  await db.exec(BASELINE)
-  await db.exec(BAR6)
-  await db.exec(BAR51)
-  await db.exec(BAR68)
-  if (migrer) await db.exec(MIGRATION)
+  const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
+  await db.exec(SHELL)
+  for (const f of AVANT) await db.exec(read(`supabase/migrations/${f}`))
+  if (migrer) {
+    await db.exec(MIGRATION)
+    for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
+  }
   await db.exec(`
     insert into public.app_users (email, name, role, is_active) values
       ('actif@t.test','Alice Active','member',true),
@@ -67,6 +74,11 @@ describe('BAR-73 : connexion d’un non-membre', () => {
   afterAll(() => db.close())
   beforeEach(async () => {
     await db.exec('truncate public.activity_log')
+  })
+
+  it('la migration BAR-73 est dans le dossier, après la baseline BAR-70', () => {
+    expect(AVANT[0]).toBe('20261204190919_baseline_prod.sql')
+    expect(MIGRATIONS).toContain(FICHIER_BAR73)
   })
 
   it('création du compte d’un non-membre : pas d’erreur, pas d’identité', async () => {
