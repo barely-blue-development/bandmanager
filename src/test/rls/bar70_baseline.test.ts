@@ -1,0 +1,134 @@
+// @vitest-environment node
+// Tests BAR-70 : l'historique supabase/migrations/ se rejoue sur une base vierge
+// et donne un schéma identique à la prod.
+//
+// On rejoue le dossier dans l'ordre de la CLI Supabase (tri lexicographique) sur
+// PGlite muni d'une coquille Supabase (rôles, auth.users, auth.uid(), droits par
+// défaut du schéma public relevés en prod), puis on calcule l'empreinte
+// supabase/tests/harness/schema_fingerprint.sql.
+//
+// Empreintes de référence, obtenues avec la même requête (lecture seule) :
+// - prod `vxjavwfqbtmaqayukaan`, 08/12/2026 (état au 04/12, après bar6) ;
+// - base de test `fjicharmrcxzngaacgke` (BAR-69), = prod + activity_log +
+//   log_sign_out_garde.
+// Si une migration future modifie le schéma, seule la seconde partie de ce test
+// doit être mise à jour (nouvelle empreinte relevée sur la base de test).
+import { PGlite } from '@electric-sql/pglite'
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
+import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+
+const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
+const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
+const SEED = read('supabase/seed.sql')
+
+const BASELINE = '20261204190919_baseline_prod.sql'
+const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
+  .filter((f) => f.endsWith('.sql'))
+  .sort()
+
+const PROD_04_12 = {
+  colonnes: '701d46aae2c9f4891cbc8223b6b76d7e',
+  contraintes: '383280c76cde375ea0c09f0ef4c37580',
+  fonctions: 'e0d41d1a2ddf83f55a7c9bdddb8c1dc2',
+  index: 'cf5d915f421cf8b4d852827b866cfcaf',
+  politiques: 'b705da92eb53cf68bba9b7a029b3dc42',
+  'rls+droits tables': 'c856352b5bb0ed05b98dfd7af339614b',
+  triggers: '8fcfe0cbc4a11681646f5fde4f2822b6',
+  types: '2fd89f0d8f58e60f00c1c7c42444592b',
+  total: 'f65599f54f5f2ce111d30af7ef591e3d',
+}
+
+const BASE_TEST_08_12 = {
+  colonnes: '47f90c29b4d658cbcce00838a05d2b99',
+  contraintes: '3d28046ad79b7a2e1d2a915852491a22',
+  fonctions: '0d436cbf90201e38f538347ef2ea47f2',
+  index: '0245cff1919839a5007de47461671a17',
+  politiques: 'aa337e7035da05418b3240c7abb2036e',
+  'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
+  triggers: 'db5ae8cf894b59a07bc05e22e4fb21e0',
+  types: '2fd89f0d8f58e60f00c1c7c42444592b',
+  total: '61a3e50ccb5f917c8f5418f2903dd19b',
+}
+
+async function baseVierge() {
+  const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
+  await db.exec(SHELL)
+  return db
+}
+
+async function empreinte(db: PGlite) {
+  const res = await db.exec(FINGERPRINT)
+  const rows = res.at(-1)!.rows as { part: string; h: string }[]
+  return Object.fromEntries(rows.map((r) => [r.part, r.h]))
+}
+
+describe('BAR-70 : historique des migrations rejouable', () => {
+  it('le dossier commence par la baseline et chaque version est unique', () => {
+    expect(MIGRATIONS[0]).toBe(BASELINE)
+    const versions = MIGRATIONS.map((f) => f.split('_')[0])
+    expect(new Set(versions).size).toBe(versions.length)
+    for (const v of versions) expect(v).toMatch(/^\d{14}$/)
+  })
+
+  describe('baseline seule', () => {
+    let db: PGlite
+    beforeAll(async () => {
+      db = await baseVierge()
+      await db.exec(read(`supabase/migrations/${BASELINE}`))
+    }, 60_000)
+    afterAll(() => db.close())
+
+    it('donne exactement le schéma de la prod au 04/12/2026', async () => {
+      expect(await empreinte(db)).toEqual(PROD_04_12)
+    })
+  })
+
+  describe('rejeu complet du dossier', () => {
+    let db: PGlite
+    const appliquees: string[] = []
+    beforeAll(async () => {
+      db = await baseVierge()
+      for (const f of MIGRATIONS) {
+        await db.exec(read(`supabase/migrations/${f}`))
+        appliquees.push(f)
+      }
+    }, 60_000)
+    afterAll(() => db.close())
+
+    it('applique activity_log puis log_sign_out_garde sans erreur', () => {
+      expect(appliquees).toEqual(MIGRATIONS)
+      expect(appliquees).toContain('20261207171500_activity_log.sql')
+      expect(appliquees).toContain('20261208140000_log_sign_out_garde.sql')
+    })
+
+    it('donne le même schéma que la base de test BAR-69', async () => {
+      expect(await empreinte(db)).toEqual(BASE_TEST_08_12)
+    })
+
+    it('le seed local (supabase db reset) passe sur le schéma rejoué', async () => {
+      await db.exec(SEED)
+      const { rows } = await db.query<{ n: number }>('select count(*)::int as n from public.app_users')
+      expect(rows[0].n).toBeGreaterThan(0)
+    })
+
+    it('conserve les garde-fous RLS de BAR-6 (pas de régression liée à la baseline)', async () => {
+      const { rows } = await db.query<{ relname: string; relrowsecurity: boolean }>(
+        `select relname, relrowsecurity from pg_class
+          where relnamespace = 'public'::regnamespace and relkind = 'r' and not relrowsecurity`
+      )
+      expect(rows).toEqual([])
+      const tok = await db.query<{ ok: boolean }>(
+        `select has_table_privilege('authenticated', 'public.integration_tokens', 'select') as ok`
+      )
+      expect(tok.rows[0].ok).toBe(false)
+      const trg = await db.query<{ n: number }>(
+        `select count(*)::int as n from pg_trigger where tgname = 'app_users_protect_sensitive_columns'`
+      )
+      expect(trg.rows[0].n).toBe(1)
+    })
+  })
+})
