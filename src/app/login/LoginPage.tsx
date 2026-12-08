@@ -16,6 +16,7 @@ import {
   CheckCircle2
 } from 'lucide-react'
 import { BuildStatusLine } from '@/components/pwa/OfflineStatusRow'
+import { messageErreurConnexion } from '@/lib/auth-errors'
 
 const features = [
   {
@@ -92,7 +93,7 @@ export function LoginPage() {
         setIsLoginMode(true) // Switch to login mode
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Une erreur est survenue.')
+      setError(messageErreurConnexion(err))
     } finally {
       setIsSubmitting(false)
     }
@@ -105,7 +106,7 @@ export function LoginPage() {
     try {
       await signInWithGoogle()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erreur de connexion Google.')
+      setError(messageErreurConnexion(err, 'Erreur de connexion Google.'))
       setIsGoogleSubmitting(false)
     }
   }
