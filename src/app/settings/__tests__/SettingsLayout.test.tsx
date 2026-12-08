@@ -1,10 +1,12 @@
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsLayout } from '../SettingsLayout'
 
+const authState = vi.hoisted(() => ({ isAdmin: false }))
+
 vi.mock('../../../contexts/AuthContext', () => ({
-  useAuth: () => ({ isAdmin: false }),
+  useAuth: () => authState,
 }))
 
 function renderAt(path: string) {
@@ -21,6 +23,20 @@ function renderAt(path: string) {
 }
 
 describe('SettingsLayout', () => {
+  beforeEach(() => {
+    authState.isAdmin = false
+  })
+
+  it('n’affiche le « Journal d’activité » qu’aux admins (BAR-52)', () => {
+    const { unmount } = renderAt('/settings')
+    expect(screen.queryByRole('link', { name: 'Journal d’activité' })).not.toBeInTheDocument()
+    unmount()
+
+    authState.isAdmin = true
+    renderAt('/settings')
+    expect(screen.getByRole('link', { name: 'Journal d’activité' })).toHaveAttribute('href', '/settings/activity')
+  })
+
   it('expose une sous-navigation nommée « Paramètres », distincte de la navigation principale', () => {
     renderAt('/settings')
 

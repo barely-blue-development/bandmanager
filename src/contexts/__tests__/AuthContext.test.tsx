@@ -5,7 +5,8 @@ import { AuthProvider, useAuth } from '../AuthContext'
 const mockState = vi.hoisted(() => {
   const getSessionMock = vi.fn().mockResolvedValue({ data: { session: null } })
   const signInWithOAuthMock = vi.fn()
-  const signOutMock = vi.fn()
+  const signOutMock = vi.fn().mockResolvedValue({ error: null })
+  const rpcMock = vi.fn().mockResolvedValue({ data: null, error: null })
   const singleMock = vi.fn().mockResolvedValue({ data: null, error: null })
   const eqMock = vi.fn().mockReturnValue({ single: singleMock })
   const selectMock = vi.fn().mockReturnValue({ eq: eqMock })
@@ -19,6 +20,7 @@ const mockState = vi.hoisted(() => {
     getSessionMock,
     signInWithOAuthMock,
     signOutMock,
+    rpcMock,
     singleMock,
     eqMock,
     selectMock,
@@ -44,6 +46,7 @@ vi.mock('@/lib/supabase', () => ({
       signOut: mockState.signOutMock,
     },
     from: mockState.fromMock,
+    rpc: mockState.rpcMock,
   },
 }))
 
@@ -64,6 +67,8 @@ describe('AuthContext', () => {
     mockState.getSessionMock.mockResolvedValue({ data: { session: null } })
     mockState.singleMock.mockResolvedValue({ data: null, error: null })
     mockState.upsertMock.mockResolvedValue({ error: null })
+    mockState.signOutMock.mockResolvedValue({ error: null })
+    mockState.rpcMock.mockResolvedValue({ data: null, error: null })
   })
 
   it('provides auth state', async () => {
@@ -140,6 +145,46 @@ describe('AuthContext', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('loading')).toHaveTextContent('false')
+    })
+  })
+
+  describe('signOut (journal d’activité BAR-51/52)', () => {
+    let signOut: (() => Promise<void>) | undefined
+    function SignOutProbe() {
+      signOut = useAuth().signOut
+      return null
+    }
+
+    async function renderProvider() {
+      render(
+        <AuthProvider>
+          <SignOutProbe />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(signOut).toBeDefined())
+    }
+
+    it('journalise la déconnexion avant de fermer la session', async () => {
+      await renderProvider()
+      await act(async () => {
+        await signOut?.()
+      })
+
+      expect(mockState.rpcMock).toHaveBeenCalledWith('log_sign_out')
+      expect(mockState.signOutMock).toHaveBeenCalledTimes(1)
+      expect(mockState.rpcMock.mock.invocationCallOrder[0]).toBeLessThan(
+        mockState.signOutMock.mock.invocationCallOrder[0]
+      )
+    })
+
+    it('déconnecte quand même si la journalisation échoue', async () => {
+      mockState.rpcMock.mockRejectedValueOnce(new Error('réseau'))
+      await renderProvider()
+      await act(async () => {
+        await signOut?.()
+      })
+
+      expect(mockState.signOutMock).toHaveBeenCalledTimes(1)
     })
   })
 })

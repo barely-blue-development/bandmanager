@@ -17,6 +17,7 @@ import {
     Music,
     Database,
     ShieldCheck,
+    History,
     ChevronLeft,
     type LucideIcon,
 } from 'lucide-react'
@@ -62,6 +63,7 @@ const settingsSections: SettingsMenuSection[] = [
             { to: '/settings/users', icon: Users, label: 'Utilisateurs', adminOnly: true },
             { to: '/settings/integrations', icon: Mail, label: 'Intégrations', adminOnly: true },
             { to: '/settings/data', icon: Database, label: 'Données', adminOnly: true },
+            { to: '/settings/activity', icon: History, label: 'Journal d’activité', adminOnly: true },
         ],
     },
     {

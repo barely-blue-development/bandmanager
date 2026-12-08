@@ -3,6 +3,7 @@ import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import type { AppUser } from '@/lib/app-users'
 import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
+import { logSignOut } from '@/lib/activity-log-sign-out'
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -288,6 +289,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAppUser(null)
       return
     }
+    // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
+    await logSignOut()
     const { error } = await supabase.auth.signOut()
     if (error) throw error
     setAppUser(null)
