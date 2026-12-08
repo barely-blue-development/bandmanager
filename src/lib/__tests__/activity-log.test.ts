@@ -13,6 +13,7 @@ import {
   fetchActivityLog,
   filtersFromSearchParams,
   filtersToSearchParams,
+  formatActivityDateTime,
   formatActivityTime,
   groupByParisDay,
   parisStartOfDayIso,
@@ -84,6 +85,13 @@ describe('dates calendaires Europe/Paris', () => {
     expect(dayHeading('2026-12-07', now)).toBe("Aujourd'hui")
     expect(dayHeading('2026-12-06', now)).toBe('Hier')
     expect(dayHeading('2026-11-30', now)).toBe('lun. 30 nov.')
+  })
+
+  it('indique le décalage dans le détail pour lever l’ambiguïté du changement d’heure', () => {
+    const first = formatActivityDateTime('2026-10-25T00:30:00Z')
+    const second = formatActivityDateTime('2026-10-25T01:30:00Z')
+    expect(first).toContain('02:30:00 UTC+2')
+    expect(second).toContain('02:30:00 UTC+1')
   })
 
   it('regroupe par jour de Paris', () => {

@@ -65,10 +65,30 @@ function ActivityJournal() {
     [setSearchParams]
   )
 
-  // Recherche libre : reflétée dans l'URL après 300 ms.
+  // Recherche libre : reflétée dans l'URL après 300 ms. L'effet ne réagit qu'à la
+  // frappe (debouncedSearch), pas aux changements d'URL venus d'ailleurs (« Voir toute
+  // l'activité de X », retour arrière…) : sinon il réinjecterait l'ancienne recherche.
+  // (setSearchParams, donc applyFilters, change d'identité à chaque changement d'URL.)
+  const filtersRef = useRef(filters)
+  filtersRef.current = filters
+  const pushedSearchRef = useRef(filters.search.trim())
+  const lastDebouncedRef = useRef(debouncedSearch)
   useEffect(() => {
-    if (debouncedSearch.trim() !== filters.search) applyFilters({ ...filters, search: debouncedSearch })
-  }, [debouncedSearch, filters, applyFilters])
+    if (debouncedSearch === lastDebouncedRef.current) return
+    lastDebouncedRef.current = debouncedSearch
+    const current = filtersRef.current
+    const next = debouncedSearch.trim()
+    if (next === current.search.trim()) return
+    pushedSearchRef.current = next
+    applyFilters({ ...current, search: next })
+  }, [debouncedSearch, applyFilters])
+
+  // URL modifiée hors du champ : on resynchronise le champ sur l'URL.
+  useEffect(() => {
+    if (filters.search.trim() === pushedSearchRef.current) return
+    pushedSearchRef.current = filters.search.trim()
+    setSearchInput(filters.search)
+  }, [filters.search])
 
   useEffect(() => {
     let cancelled = false
@@ -314,12 +334,14 @@ function ActivityJournal() {
       {entries.length > 0 && (
         <ActivityLogList
           entries={entries}
-          onShowActor={(email) =>
+          onShowActor={(email) => {
+            setSearchInput('')
             applyFilters({ ...DEFAULT_ACTIVITY_FILTERS, period: filters.period, users: [email] })
-          }
-          onShowEntity={(entityType, entityId) =>
+          }}
+          onShowEntity={(entityType, entityId) => {
+            setSearchInput('')
             applyFilters({ ...DEFAULT_ACTIVITY_FILTERS, period: 'all', entityType, entityId })
-          }
+          }}
         />
       )}
 

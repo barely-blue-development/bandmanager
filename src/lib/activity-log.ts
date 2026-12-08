@@ -406,6 +406,8 @@ export function formatActivityDateTime(iso: string): string {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
+    // « UTC+2 » / « UTC+1 » : distingue les deux 02:30 du passage à l'heure d'hiver.
+    timeZoneName: 'short',
   }).format(new Date(iso))
 }
 

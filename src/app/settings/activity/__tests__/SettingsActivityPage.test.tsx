@@ -183,6 +183,43 @@ describe('SettingsActivityPage', () => {
     expect(getLogCalls()[1]).toEqual({ p_entity_type: 'venues', p_entity_id: 'v7', p_limit: 50 })
   })
 
+  it('reflète la recherche saisie dans l’URL après le délai', async () => {
+    const user = userEvent.setup()
+    renderAt('/settings/activity?period=all')
+    await user.type(await screen.findByLabelText('Rechercher dans le journal'), 'Salle')
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toContain('q=Salle'))
+    expect(screen.getByTestId('location').textContent).toContain('period=all')
+    expect((screen.getByLabelText('Rechercher dans le journal') as HTMLInputElement).value).toBe('Salle')
+  })
+
+  // Recette BAR-61 : la recherche ne doit pas être réappliquée après un raccourci de la ligne dépliée.
+  it('« Voir toute l’activité » efface la recherche', async () => {
+    mocks.rpc.mockImplementation((name: string) =>
+      Promise.resolve(name === 'count_activity_log' ? { data: 1, error: null } : { data: [row(1)], error: null })
+    )
+    renderAt('/settings/activity?q=Salle')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Lucas a modifié/ }))
+    await user.click(await screen.findByRole('button', { name: /Voir toute l’activité de Lucas/ }))
+    await new Promise((r) => setTimeout(r, 500))
+    expect(screen.getByTestId('location').textContent).not.toContain('q=')
+    expect((screen.getByLabelText('Rechercher dans le journal') as HTMLInputElement).value).toBe('')
+  })
+
+  it('« Voir l’historique de cet objet » efface la recherche', async () => {
+    mocks.rpc.mockImplementation((name: string) =>
+      Promise.resolve(name === 'count_activity_log' ? { data: 1, error: null } : { data: [row(1)], error: null })
+    )
+    renderAt('/settings/activity?q=Salle')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /Lucas a modifié/ }))
+    await user.click(await screen.findByRole('button', { name: 'Voir l’historique de cet objet' }))
+    await new Promise((r) => setTimeout(r, 500))
+    expect(screen.getByTestId('location').textContent).not.toContain('q=')
+    expect((screen.getByLabelText('Rechercher dans le journal') as HTMLInputElement).value).toBe('')
+    expect(getLogCalls().at(-1)).not.toHaveProperty('p_search')
+  })
+
   it('affiche une erreur avec « Réessayer »', async () => {
     const user = userEvent.setup()
     mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
