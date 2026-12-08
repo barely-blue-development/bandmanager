@@ -24,6 +24,10 @@ export default defineConfig({
   ],
   webServer: {
     command: 'npm run dev',
+    // BAR-74 : les runs d'agent exportent NODE_ENV=production, ce qui met
+    // import.meta.env.DEV à false et désactive le harnais e2e (src/lib/e2e.ts).
+    // On force le mode développement pour le seul serveur de test.
+    env: { NODE_ENV: 'development' },
     url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
   },
