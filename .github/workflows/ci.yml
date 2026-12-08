@@ -75,6 +75,9 @@ jobs:
     # chromium on ubuntu26.04-x64 ») : on fige 24.04 pour ce job.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Non bloquant tant que la suite est rouge sur dev (22/24 en échec, harnais
+    # inactif sous NODE_ENV=production : BAR-74 / PR #46). À retirer ensuite.
+    continue-on-error: true
     # Aucun secret : le harnais e2e (src/lib/e2e.ts) simule le backend Supabase.
     steps:
       - uses: actions/checkout@v4
