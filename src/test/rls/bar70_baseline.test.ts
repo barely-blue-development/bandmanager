@@ -106,7 +106,13 @@ describe('BAR-70 : historique des migrations rejouable', () => {
     })
 
     it('donne le même schéma que la base de test BAR-69', async () => {
-      expect(await empreinte(db)).toEqual(BASE_TEST_08_12)
+      // Échec après une nouvelle migration DDL ? C'est attendu : relève
+      // l'empreinte sur la base de test fjicharmrcxzngaacgke (après y avoir
+      // appliqué la migration) et mets à jour BASE_TEST_08_12.
+      expect(
+        await empreinte(db),
+        "nouvelle migration ? relève l'empreinte sur fjicharmrcxzngaacgke",
+      ).toEqual(BASE_TEST_08_12)
     })
 
     it('le seed local (supabase db reset) passe sur le schéma rejoué', async () => {

@@ -12,7 +12,7 @@
 -- une base vierge et ne décrivaient pas toute la prod (publications, setlists…).
 --
 -- ⚠️ NE PAS appliquer sur la prod : elle contient déjà ce schéma. Voir la
--- procédure « Historique des migrations » de GUIDE.md (marquer cette version
+-- section « Migration history (BAR-70) » de CLAUDE.md (marquer cette version
 -- comme appliquée via `supabase migration repair`, avec feu vert humain).
 --
 -- Parité vérifiée par `supabase/tests/harness/schema_fingerprint.sql`
