@@ -1,0 +1,195 @@
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SettingsActivityPage } from '../SettingsActivityPage'
+import type { ActivityLogEntry } from '@/lib/activity-log'
+
+const mocks = vi.hoisted(() => ({
+  rpc: vi.fn(),
+  listAppUsers: vi.fn(),
+  auth: { isAdmin: true },
+}))
+
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: mocks.rpc } }))
+vi.mock('@/lib/app-users', () => ({ listAppUsers: mocks.listAppUsers }))
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => mocks.auth }))
+
+function row(id: number, overrides: Partial<ActivityLogEntry> = {}): ActivityLogEntry {
+  return {
+    id,
+    occurred_at: '2026-12-07T13:32:00Z',
+    event_type: 'update',
+    module: 'venues',
+    entity_type: 'venues',
+    entity_id: `v${id}`,
+    label: `Salle ${id}`,
+    changed_fields: ['name'],
+    is_sensitive: false,
+    actor_uid: 'u1',
+    actor_email: 'lucas@example.com',
+    actor_name: 'Lucas',
+    ...overrides,
+  }
+}
+
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="location">{location.pathname + location.search}</output>
+}
+
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/settings" element={<p>Accueil paramètres</p>} />
+        <Route path="/settings/activity" element={<SettingsActivityPage />} />
+      </Routes>
+      <LocationProbe />
+    </MemoryRouter>
+  )
+}
+
+function getLogCalls() {
+  return mocks.rpc.mock.calls.filter(([name]) => name === 'get_activity_log').map(([, args]) => args)
+}
+
+describe('SettingsActivityPage', () => {
+  beforeEach(() => {
+    mocks.auth.isAdmin = true
+    mocks.rpc.mockReset()
+    mocks.rpc.mockImplementation((name: string) =>
+      Promise.resolve(name === 'count_activity_log' ? { data: 3, error: null } : { data: [], error: null })
+    )
+    mocks.listAppUsers.mockResolvedValue([
+      { email: 'lucas@example.com', name: 'Lucas' },
+      { email: 'marie@example.com', name: 'Marie' },
+    ])
+  })
+
+  it('redirige un non-admin vers /settings sans appeler la RPC', () => {
+    mocks.auth.isAdmin = false
+    renderAt('/settings/activity')
+    expect(screen.getByText('Accueil paramètres')).toBeInTheDocument()
+    expect(mocks.rpc).not.toHaveBeenCalled()
+  })
+
+  it('redirige vers /settings si la RPC refuse l’accès (42501)', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '42501', message: 'denied' } })
+    renderAt('/settings/activity')
+    expect(await screen.findByText('Accueil paramètres')).toBeInTheDocument()
+  })
+
+  it('affiche des filtres étiquetés et la période par défaut (7 jours)', async () => {
+    renderAt('/settings/activity')
+    expect(screen.getByLabelText('Rechercher dans le journal')).toBeInTheDocument()
+    const period = screen.getByRole('group', { name: 'Période' })
+    expect(within(period).getByRole('button', { name: '7 jours' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Filtres' })).toBeInTheDocument()
+    expect(await screen.findByText(/Aucune activité enregistrée/)).toBeInTheDocument()
+    expect(getLogCalls()[0]).toEqual({ p_limit: 50, p_from: expect.stringMatching(/T00:00:00\+0[12]:00$/) })
+  })
+
+  it('transmet à la RPC les filtres lus dans l’URL', async () => {
+    renderAt(
+      '/settings/activity?period=custom&from=2026-12-01&to=2026-12-07&type=delete&module=venues&user=lucas@example.com&sensitive=1&q=Ferrailleur'
+    )
+    await waitFor(() => expect(getLogCalls()).toHaveLength(1))
+    expect(getLogCalls()[0]).toEqual({
+      p_search: 'Ferrailleur',
+      p_event_types: ['delete'],
+      p_modules: ['venues'],
+      p_actor_emails: ['lucas@example.com'],
+      p_sensitive_only: true,
+      p_from: '2026-12-01T00:00:00+01:00',
+      p_to: '2026-12-08T00:00:00+01:00',
+      p_limit: 50,
+    })
+    expect(screen.getByLabelText('Du')).toHaveValue('2026-12-01')
+    expect(screen.getByLabelText('Au (inclus)')).toHaveValue('2026-12-07')
+    expect(screen.getByRole('button', { name: 'Filtres, 4 actifs' })).toBeInTheDocument()
+    expect(await screen.findByText('Aucun événement ne correspond à ces filtres.')).toBeInTheDocument()
+  })
+
+  it('applique les filtres de la feuille, les reflète dans l’URL et relance la RPC', async () => {
+    const user = userEvent.setup()
+    renderAt('/settings/activity?period=all')
+    await waitFor(() => expect(getLogCalls()).toHaveLength(1))
+
+    await user.click(screen.getByRole('button', { name: 'Filtres' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Filtres' })
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Marie' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Suppression' }))
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Salles' }))
+    await user.click(within(dialog).getByRole('switch', { name: 'Événements sensibles uniquement' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'Afficher 3 résultats' }))
+
+    await waitFor(() => expect(getLogCalls()).toHaveLength(2))
+    expect(getLogCalls()[1]).toEqual({
+      p_actor_emails: ['marie@example.com'],
+      p_event_types: ['delete'],
+      p_modules: ['venues'],
+      p_sensitive_only: true,
+      p_limit: 50,
+    })
+    expect(screen.getByTestId('location')).toHaveTextContent(
+      '/settings/activity?period=all&type=delete&module=venues&user=marie%40example.com&sensitive=1'
+    )
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Filtres, 4 actifs' })).toHaveFocus()
+
+    await user.click(screen.getByRole('button', { name: 'Retirer le filtre Marie' }))
+    await waitFor(() => expect(getLogCalls()).toHaveLength(3))
+    expect(getLogCalls()[2]).not.toHaveProperty('p_actor_emails')
+  })
+
+  it('affiche les lignes, charge la suite avec le curseur et annonce la fin', async () => {
+    const user = userEvent.setup()
+    const firstBatch = Array.from({ length: 50 }, (_, i) => row(100 - i))
+    mocks.rpc
+      .mockResolvedValueOnce({ data: firstBatch, error: null })
+      .mockResolvedValueOnce({ data: [row(1, { event_type: 'delete', is_sensitive: true })], error: null })
+    renderAt('/settings/activity?period=all')
+
+    expect(
+      await screen.findByRole('button', { name: /Lucas a modifié la salle « Salle 100 »/ })
+    ).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Charger plus' }))
+
+    expect(
+      await screen.findByRole('button', { name: /Lucas a supprimé la salle « Salle 1 » \(sensible\)/ })
+    ).toBeInTheDocument()
+    expect(getLogCalls()[1]).toEqual({
+      p_limit: 50,
+      p_before_occurred_at: '2026-12-07T13:32:00Z',
+      p_before_id: 51,
+    })
+    expect(screen.getByText('Début du journal atteint.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Charger plus' })).not.toBeInTheDocument()
+  })
+
+  it('ouvre le détail d’une ligne et filtre sur l’historique de l’objet', async () => {
+    const user = userEvent.setup()
+    mocks.rpc.mockResolvedValueOnce({ data: [row(7)], error: null })
+    renderAt('/settings/activity')
+
+    const line = await screen.findByRole('button', { name: /Salle 7/ })
+    expect(line).toHaveAttribute('aria-expanded', 'false')
+    await user.click(line)
+    expect(line).toHaveAttribute('aria-expanded', 'true')
+    await user.click(screen.getByRole('button', { name: 'Voir l’historique de cet objet' }))
+
+    await waitFor(() => expect(getLogCalls()).toHaveLength(2))
+    expect(getLogCalls()[1]).toEqual({ p_entity_type: 'venues', p_entity_id: 'v7', p_limit: 50 })
+  })
+
+  it('affiche une erreur avec « Réessayer »', async () => {
+    const user = userEvent.setup()
+    mocks.rpc.mockResolvedValueOnce({ data: null, error: { code: '500', message: 'boom' } })
+    renderAt('/settings/activity')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger le journal.')
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByText(/Aucune activité enregistrée/)).toBeInTheDocument()
+  })
+})
