@@ -7,8 +7,8 @@
 --
 -- Après :
 -- 1. Pas de session          -> exception 42501 (inchangé).
--- 2. Appelant non lié à un membre (app_user_identities -> app_users)
---                            -> return silencieux, ni insertion ni exception,
+-- 2. Appelant non lié à un membre ACTIF (app_user_identities -> app_users,
+--    is_active = true)       -> return silencieux, ni insertion ni exception,
 --                               pour ne jamais bloquer la déconnexion côté client.
 -- 3. Un 'logout' du même actor_uid existe déjà dans les 10 dernières secondes
 --                            -> return silencieux (dédoublonnage). La recherche
@@ -18,9 +18,8 @@
 --    sérialise les appels concurrents du même compte : sans lui, deux appels
 --    simultanés pourraient chacun ne rien voir et insérer tous les deux.
 --
--- Arbitrage en attente (Hugo) : exiger un membre ACTIF ou tout membre lié.
--- Cette version accepte tout membre lié ; le filtre is_active s'ajoutera par
--- une migration distincte si la décision est « actif uniquement ».
+-- Arbitrage Hugo (BAR-68) : membre ACTIF uniquement. Un membre désactivé n'a
+-- plus accès à l'application, il n'a aucune raison d'écrire dans le journal.
 --
 -- Ne modifie pas 20261207171500_activity_log.sql.
 -- Retour arrière : supabase/rollback/20261208140000_log_sign_out_garde_rollback.sql
@@ -40,12 +39,13 @@ begin
     raise exception 'Authentification requise' using errcode = '42501';
   end if;
 
-  -- Non-membre : rien à journaliser, et surtout pas d'erreur.
+  -- Non-membre ou membre désactivé : rien à journaliser, et surtout pas d'erreur.
   if not exists (
     select 1
     from public.app_user_identities i
     join public.app_users u on u.email = i.email
     where i.auth_uid = v_uid
+      and u.is_active
   ) then
     return;
   end if;

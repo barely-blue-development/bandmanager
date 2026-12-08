@@ -127,11 +127,11 @@ describe('BAR-68 : log_sign_out, garde non-membre et dédoublonnage', () => {
     expect(await logouts(db, U_MEMBRE)).toHaveLength(1)
   })
 
-  // Arbitrage Hugo en attente (membre actif uniquement ?). Comportement actuel :
-  // tout membre lié est journalisé. À inverser si la décision est « actif ».
-  it('membre désactivé mais lié : journalisé (en attente d’arbitrage)', async () => {
-    await signOut(db, U_INACTIF)
-    expect(await logouts(db, U_INACTIF)).toHaveLength(1)
+  // Arbitrage Hugo : membre actif uniquement. Un membre désactivé n'écrit rien,
+  // sans erreur pour ne pas bloquer sa déconnexion.
+  it('membre désactivé mais lié : aucune ligne, aucune erreur', async () => {
+    for (let n = 0; n < 5; n++) await signOut(db, U_INACTIF)
+    expect(await logouts(db, U_INACTIF)).toHaveLength(0)
   })
 
   it('la recherche de dédoublonnage est couverte par activity_log_actor_occurred_idx', async () => {
