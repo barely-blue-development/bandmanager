@@ -135,3 +135,7 @@ supabase db push --linked
 ```
 
 Never use `--include-all`, never `migration repair` again without a go-ahead, and check the test DB first (same versions). After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+
+### Hosting
+
+GitHub repo: `barely-blue-development/bandmanager` (transferred from `mathieusab/bandmanager`). Vercel project `bandmanager` (team mathieusabs-projects) is linked to it: every pushed branch gets a preview deployment, `main` deploys to production (band-manager.org).
