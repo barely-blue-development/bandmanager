@@ -31,7 +31,8 @@ test.describe('Authentication (E2E mode)', () => {
   test('bottom navigation is visible on mobile app pages', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/concerts?__e2e')
-    await expect(page.locator('nav')).toBeVisible()
+    // BAR-42 a ajouté une navigation bureau (<nav> masqué sous md) : on cible la barre du bas.
+    await expect(page.getByTestId('mobile-nav')).toBeVisible()
     await expect(page.getByRole('link', { name: 'Concerts' })).toBeVisible()
   })
 })

@@ -638,6 +638,7 @@ export default function ConcertDetailPage() {
         <div
           className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
           onClick={() => setIsInfoExpanded(!isInfoExpanded)}
+          data-testid="concert-section-info"
         >
           {isInfoExpanded ? (
             <ChevronDown className="h-5 w-5 text-zinc-400" />
@@ -801,6 +802,7 @@ export default function ConcertDetailPage() {
         <div
           className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
           onClick={() => setIsFinanceExpanded(!isFinanceExpanded)}
+          data-testid="concert-section-finances"
         >
           {isFinanceExpanded ? (
             <ChevronDown className="h-5 w-5 text-zinc-400 transition-transform" />
@@ -1027,6 +1029,7 @@ export default function ConcertDetailPage() {
         <div
           className="flex items-center gap-2 cursor-pointer hover:opacity-80 transition-opacity"
           onClick={() => setIsHorairesExpanded(!isHorairesExpanded)}
+          data-testid="concert-section-horaires"
         >
           {isHorairesExpanded ? (
             <ChevronDown className="h-5 w-5 text-zinc-400 transition-transform" />
