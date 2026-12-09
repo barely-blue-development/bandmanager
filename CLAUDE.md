@@ -127,11 +127,17 @@ Rules:
 Deploying pending migrations to prod (`supabase db push --linked`) is no longer forbidden, but always:
 
 ```sh
+# 0. Test DB first: the same migrations (same versions) are applied on fjicharmrcxzngaacgke and checked there.
 supabase link --project-ref vxjavwfqbtmaqayukaan
-supabase migration list --linked            # remote must end with the last version already in prod
+supabase migration list --linked            # Local and Remote identical up to the last applied version, no row present only on Remote (otherwise stop)
+# Fingerprint check: run supabase/tests/harness/schema_fingerprint.sql on prod (execute_sql, read-only)
+# and compare with the last known prod fingerprint (latest value recorded in this section). Mismatch = stop, investigate.
 supabase db push --linked --dry-run         # paste the list of migrations it would apply in the task
 # then, ONLY after a separate explicit human go-ahead obtained via Tom for that task:
 supabase db push --linked
+# Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Never use `--include-all`, never `migration repair` again without a go-ahead, and check the test DB first (same versions). After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+Last known prod fingerprint: `f65599f54f5f2ce111d30af7ef591e3d` (09/12/2026, BAR-81).
+
+Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.

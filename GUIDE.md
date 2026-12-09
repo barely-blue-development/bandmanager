@@ -576,10 +576,9 @@ npm run test:e2e:ui
 ```bash
 # Démarrer Supabase local
 npm run supabase:start
-
-# Ou migrer vers Supabase cloud
-npx supabase db push
 ```
+
+Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx supabase db push` directement : suivez la procédure avec garde-fous de `CLAUDE.md`, section « Migration history (BAR-70) » (base de test d'abord, `migration list`, contrôle d'empreinte, `--dry-run`, feu vert humain).
 
 ### 4. Tester l'Application
 
