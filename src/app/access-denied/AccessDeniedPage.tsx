@@ -19,7 +19,7 @@ export function AccessDeniedPage() {
           </div>
           <CardTitle className="text-2xl">Accès refusé</CardTitle>
           <CardDescription>
-            Votre compte n'est pas autorisé à accéder à cette application.
+            Ce compte n'a pas accès à BandManager.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

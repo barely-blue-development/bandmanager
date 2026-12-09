@@ -644,10 +644,10 @@ Symptômes typiques :
 
 Cause : les rôles PostgREST (`anon` / `authenticated`) n'ont pas les **GRANT** nécessaires et/ou les **policies RLS** ne sont pas configurées.
 
-Fix : appliquez la migration SQL dans [supabase/migrations/20260127_0001_app_users_rls.sql](supabase/migrations/20260127_0001_app_users_rls.sql).
+Fix : les droits et politiques attendus sont dans la migration de référence [supabase/migrations/20261204190919_baseline_prod.sql](supabase/migrations/20261204190919_baseline_prod.sql) (BAR-70).
 
-- Supabase Cloud : SQL Editor → collez le fichier → Run
-- Supabase Local : initialisez Supabase puis `npm run supabase:migrate`
+- Supabase Local : `npm run supabase:reset` (rejoue `supabase/migrations/` + `seed.sql`)
+- Supabase Cloud : ne rien coller à la main en prod ; voir « Migration history » dans [CLAUDE.md](CLAUDE.md) et demander un feu vert humain
 
 ### Erreurs Google OAuth
 

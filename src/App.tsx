@@ -53,6 +53,10 @@ const SettingsIntegrationsPage = lazyNamedPage(
 )
 const SettingsDataPage = lazyNamedPage(() => import('./app/settings/SettingsDataPage'), 'SettingsDataPage')
 const SettingsAboutPage = lazyNamedPage(() => import('./app/settings/SettingsAboutPage'), 'SettingsAboutPage')
+const SettingsActivityPage = lazyNamedPage(
+  () => import('./app/settings/activity/SettingsActivityPage'),
+  'SettingsActivityPage'
+)
 const SettingsGroupPage = lazyNamedPage(() => import('./app/settings/SettingsGroupPage'), 'SettingsGroupPage')
 
 export function App() {
@@ -125,6 +129,14 @@ export function App() {
                   element={
                     <ProtectedRoute requireAdmin>
                       <SettingsDataPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="activity"
+                  element={
+                    <ProtectedRoute requireAdmin>
+                      <SettingsActivityPage />
                     </ProtectedRoute>
                   }
                 />

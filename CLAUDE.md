@@ -25,7 +25,7 @@ npm run test:e2e:headed  # Playwright headed
 npm run supabase:start    # Start local Supabase stack
 npm run supabase:stop
 npm run supabase:reset    # Reset DB + re-apply all migrations + seed
-npm run supabase:migrate  # Push migrations to remote (supabase db push)
+npm run supabase:migrate  # supabase db push — prod only after --dry-run + human go-ahead (see "Migration history" below)
 npm run supabase:gen-types  # Regenerate src/types/supabase.ts from local schema
 ```
 
@@ -49,7 +49,8 @@ src/
   lib/          # Business logic and Supabase queries (one file per entity)
   types/        # supabase.ts (auto-generated — do not edit by hand)
 supabase/
-  migrations/   # Sequential SQL migrations
+  migrations/   # Replayed SQL migrations: baseline 20261204190919 + later ones
+  migrations_archive/  # Pre-baseline history (not replayed, kept for reference)
   seed.sql
 ```
 
@@ -111,3 +112,26 @@ Never edit `src/types/supabase.ts` manually — regenerate with `npm run supabas
 ### Database
 
 Supabase PostgreSQL with RLS on every table. Migration files in `supabase/migrations/` are applied in order. After any DDL change, regenerate TypeScript types and verify security advisors. Key tables: `app_users`, `app_user_identities`, `venues`, `contacts`, `concerts`, `concert_expenses`, `concert_incomes`, `concert_captation`, `concert_parking`, `concert_lineup`, `equipment`, `concert_equipment`, `concert_preparation`, `decisions`, `gmail_threads`.
+
+### Migration history (BAR-70)
+
+`supabase/migrations/` starts with **`20261204190919_baseline_prod.sql`**: the prod schema as of 04/12/2026 (after `bar6_securite_rls`), read from the prod catalogue. The 21 older files (`00001` → `20261204190918_bar6_securite_rls`) are in `supabase/migrations_archive/`: they did not replay on an empty database (`uuid = text` in `20260127_0001`, `get_user_email()` used before being defined…) and missed prod objects (`publications*`, `setlists`, `songs`, `custom_dictionary`, `app_settings`, `contact_roles`, `app_users.color`…).
+
+Rules:
+- New migration = `supabase/migrations/YYYYMMDDHHMMSS_name.sql`, unique 14-digit version, later than every existing one. Never edit the baseline; never add files to the archive.
+- Replay check (no Docker needed): `node supabase/tests/harness/replay-migrations.mjs` replays the folder on PGlite and prints the schema fingerprint (`supabase/tests/harness/schema_fingerprint.sql`, read-only catalogue query, also runnable on any Supabase project via `execute_sql`). `src/test/rls/bar70_baseline.test.ts` pins the prod fingerprint (baseline) and the test-DB fingerprint (full folder): when a new migration changes the schema, update `BASE_TEST_08_12` with the fingerprint taken on the test DB after applying it there.
+- Apply on the test DB (`fjicharmrcxzngaacgke`) with the **same version** as the file name; the MCP `apply_migration` tool generates its own version, so prefer `supabase db push --db-url <test>` or record the mapping.
+
+**Prod history repaired on 09/12/2026 (BAR-81)**: prod `supabase_migrations.schema_migrations` now holds only `20261204190919` (`baseline_prod`). The 12 legacy rows (`00001`, truncated `20260127` … `20260608`, `20261204190918`) were removed with `supabase migration repair --status reverted`, then the baseline was recorded with `--status applied 20261204190919`. Only the history table changed: the schema fingerprint was `f65599f54f5f2ce111d30af7ef591e3d` before and after.
+
+Deploying pending migrations to prod (`supabase db push --linked`) is no longer forbidden, but always:
+
+```sh
+supabase link --project-ref vxjavwfqbtmaqayukaan
+supabase migration list --linked            # remote must end with the last version already in prod
+supabase db push --linked --dry-run         # paste the list of migrations it would apply in the task
+# then, ONLY after a separate explicit human go-ahead obtained via Tom for that task:
+supabase db push --linked
+```
+
+Never use `--include-all`, never `migration repair` again without a go-ahead, and check the test DB first (same versions). After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
