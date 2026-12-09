@@ -27,7 +27,14 @@ export default defineConfig({
     // BAR-74 : les runs d'agent exportent NODE_ENV=production, ce qui met
     // import.meta.env.DEV à false et désactive le harnais e2e (src/lib/e2e.ts).
     // On force le mode développement pour le seul serveur de test.
-    env: { NODE_ENV: 'development' },
+    // BAR-93 : sans .env (runs d'agent, CI), src/lib/supabase.ts plante au
+    // chargement. Valeurs factices NON secrètes par défaut (URL locale de
+    // `supabase start`) ; une vraie valeur dans l'environnement reste prioritaire.
+    env: {
+      NODE_ENV: 'development',
+      VITE_SUPABASE_URL: process.env.VITE_SUPABASE_URL ?? 'http://127.0.0.1:54321',
+      VITE_SUPABASE_ANON_KEY: process.env.VITE_SUPABASE_ANON_KEY ?? 'e2e-placeholder-anon-key',
+    },
     url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
   },
