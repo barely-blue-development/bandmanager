@@ -75,63 +75,40 @@ test.describe('Stats (E2E mode)', () => {
         },
       ]
 
-      const expenses = [
-        {
-          id: 'e1',
-          concert_id: 'c-apr',
-          category: 'transport',
-          description: 'Essence',
-          amount: 20,
-          paid_by: null,
-          source_table: null,
-          source_id: null,
-          created_at: iso(now),
-          updated_at: iso(now),
-          created_by: null,
-        },
-        {
-          id: 'e2',
-          concert_id: 'c-apr',
-          category: 'parking',
-          description: 'Parking',
-          amount: 10,
-          paid_by: null,
-          source_table: 'concert_parking',
-          source_id: 'p1',
-          created_at: iso(now),
-          updated_at: iso(now),
-          created_by: null,
-        },
-        {
-          id: 'e3',
-          concert_id: 'c-apr',
-          category: 'captation',
-          description: 'Captation (photo)',
-          amount: 50,
-          paid_by: null,
-          source_table: 'concert_captation',
-          source_id: 'cap1',
-          created_at: iso(now),
-          updated_at: iso(now),
-          created_by: null,
-        },
-        {
-          id: 'e-old',
-          concert_id: 'c-old',
-          category: 'autre',
-          description: 'Ancienne dépense',
-          amount: 5,
-          paid_by: null,
-          source_table: null,
-          source_id: null,
-          created_at: iso(now),
-          updated_at: iso(now),
-          created_by: null,
-        },
+      // Les finances passent désormais par `concert_transactions` (payeur → bénéficiaire) :
+      // les recettes ne viennent plus du champ `cachet` mais de transactions dont le groupe
+      // est bénéficiaire ; les dépenses, de transactions payées par le groupe.
+      const tx = (id: string, concertId: string, amount: number, direction: 'income' | 'expense', description: string) => ({
+        id,
+        concert_id: concertId,
+        amount,
+        description,
+        payer: direction === 'income' ? 'Organisateur' : 'Groupe',
+        payer_type: direction === 'income' ? 'external' : 'band',
+        beneficiary: direction === 'income' ? 'Groupe' : 'Fournisseur',
+        beneficiary_type: direction === 'income' ? 'band' : 'external',
+        reimbursable: false,
+        source_table: null,
+        source_id: null,
+        created_at: iso(now),
+        updated_at: iso(now),
+        created_by: null,
+      })
+
+      const transactions = [
+        // Recettes (ex-cachets) : 100 + 50 sur la dernière année, 10 il y a plus d'un an
+        tx('i-apr', 'c-apr', 100, 'income', 'Cachet'),
+        tx('i-mar', 'c-mar', 50, 'income', 'Cachet'),
+        tx('i-old', 'c-old', 10, 'income', 'Cachet'),
+        // Dépenses : 20 + 10 + 50 sur la dernière année, 5 il y a plus d'un an
+        tx('e1', 'c-apr', 20, 'expense', 'Essence'),
+        tx('e2', 'c-apr', 10, 'expense', 'Parking'),
+        tx('e3', 'c-apr', 50, 'expense', 'Captation (photo)'),
+        tx('e-old', 'c-old', 5, 'expense', 'Ancienne dépense'),
       ]
 
       window.localStorage.setItem('bm_e2e_concerts', JSON.stringify(concerts))
-      window.localStorage.setItem('bm_e2e_concert_expenses', JSON.stringify(expenses))
+      window.localStorage.setItem('bm_e2e_concert_transactions', JSON.stringify(transactions))
     })
 
     await page.goto('/stats?__e2e')
@@ -145,7 +122,7 @@ test.describe('Stats (E2E mode)', () => {
 
     await expect(page.getByTestId('chart-concerts-by-month')).toBeVisible()
     await expect(page.getByTestId('chart-revenue-vs-expenses')).toBeVisible()
-    await expect(page.getByTestId('chart-status-distribution')).toBeVisible()
+    // Le graphique « Répartition par statut » a été retiré de la page (9591900).
 
     // Filter: "Tout" => includes the old concert (10 revenue + 5 expense)
     await page.getByTestId('stats-filter-period').click()

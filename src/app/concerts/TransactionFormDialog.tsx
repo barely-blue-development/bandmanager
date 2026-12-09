@@ -210,6 +210,7 @@ export function TransactionFormDialog({
                           type="button"
                           className={isActive ? 'bg-primary px-3 py-2 text-left text-sm text-primary-foreground' : 'bg-background px-3 py-2 text-left text-sm hover:bg-muted'}
                           onClick={() => setSelectedPreset(item)}
+                          data-testid={`transaction-${party}-option`}
                         >
                           {item.label}
                         </button>
@@ -234,6 +235,7 @@ export function TransactionFormDialog({
             <Label htmlFor={`${party}-name`}>{party === 'payer' ? 'Nom du payeur' : 'Nom du bénéficiaire'}</Label>
             <Input
               id={`${party}-name`}
+              data-testid={`transaction-${party}-name`}
               value={values[valueKey]}
               onChange={(event) => setValues((current) => ({ ...current, [valueKey]: event.target.value }))}
               placeholder={partyPlaceholder(selectedPreset?.type ?? 'external')}
@@ -267,6 +269,7 @@ export function TransactionFormDialog({
               <Label htmlFor="transaction-desc">Description *</Label>
               <Input
                 id="transaction-desc"
+                data-testid={`${preset}-description`}
                 value={values.description}
                 onChange={(event) => setValues((current) => ({ ...current, description: event.target.value }))}
                 placeholder="Ex: Billetterie cash, location, merch..."
@@ -278,6 +281,7 @@ export function TransactionFormDialog({
               <Label htmlFor="transaction-amount">Montant</Label>
               <Input
                 id="transaction-amount"
+                data-testid={`${preset}-amount`}
                 type="number"
                 inputMode="decimal"
                 value={values.amount ?? 0}
@@ -291,6 +295,7 @@ export function TransactionFormDialog({
             <button
               type="button"
               className="flex items-center justify-between gap-3 text-left"
+              data-testid="transaction-payer-toggle"
               onClick={() => {
                 setIsPayerExpanded((current) => {
                   const next = !current
@@ -313,6 +318,7 @@ export function TransactionFormDialog({
             <button
               type="button"
               className="flex items-center justify-between gap-3 text-left"
+              data-testid="transaction-beneficiary-toggle"
               onClick={() => {
                 setIsBeneficiaryExpanded((current) => {
                   const next = !current

@@ -64,6 +64,9 @@ test.describe('Equipment (E2E mode)', () => {
     await expect(page.getByText('DI Radial JDI', { exact: true })).toBeVisible()
 
     // Delete personal item
+    // Après modification, l'app reste sur la fiche (plus de retour automatique à la liste) :
+    // on revient à l'inventaire par le bouton « Retour » avant de changer de vue.
+    await page.getByTestId('equipment-detail-back').click()
     await page.getByTestId('equipment-view-mine').click()
     await page.getByRole('link', { name: 'Guitare', exact: true }).click()
     await expect(page).toHaveURL(/\/equipment\/[a-zA-Z0-9-]+/)
