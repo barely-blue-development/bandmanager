@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/hooks/use-toast'
@@ -48,6 +48,14 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
   const [failure, setFailure] = useState<VoteFailure>(null)
   // Garde synchrone contre le double toucher (avant même le prochain rendu).
   const busy = useRef(false)
+  // « Annuler » d'un retrait n'est valable que si rien n'a bougé depuis (BAR-112) :
+  // chaque écriture réussie incrémente `revision`, et `latestVote` suit le vote affiché
+  // (y compris un vote resynchronisé depuis le serveur, ex. revote sur un autre appareil).
+  const revision = useRef(0)
+  const latestVote = useRef<DecisionVoteValue | null>(currentVote)
+  useEffect(() => {
+    latestVote.current = vote
+  }, [vote])
 
   if (currentVote !== syncedFrom && pending === null) {
     setSyncedFrom(currentVote)
@@ -64,13 +72,19 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
   )
 
   const restore = useCallback(
-    async (value: DecisionVoteValue) => {
+    async (value: DecisionVoteValue, removalRevision: number) => {
       if (busy.current) return
+      if (revision.current !== removalRevision || latestVote.current !== null) {
+        // Le membre a revoté pendant le délai d'annulation : on n'écrase pas ce nouveau vote.
+        toast({ title: 'Ton nouveau vote est conservé' })
+        return
+      }
       busy.current = true
       setPending(value)
       setFailure(null)
       try {
         if (await write(value)) {
+          revision.current += 1
           setVote(value)
           toast({ title: `Vote rétabli : ${VOTE_CONFIG[value].label}` })
           onChanged?.()
@@ -98,6 +112,7 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
       setFailure(null)
       try {
         await write(value)
+        revision.current += 1
         setVote(value)
         const label = VOTE_CONFIG[value].label
         toast({ title: previous ? `Vote modifié : ${label}` : `Vote enregistré : ${label}` })
@@ -121,12 +136,13 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
     setFailure(null)
     try {
       await deleteDecisionVote(decisionId, userId)
+      const removalRevision = ++revision.current
       setVote(null)
       toast({
         title: 'Vote retiré',
         duration: UNDO_DURATION_MS,
         action: (
-          <ToastAction altText="Annuler le retrait du vote" onClick={() => void restore(previous)}>
+          <ToastAction altText="Annuler le retrait du vote" onClick={() => void restore(previous, removalRevision)}>
             Annuler
           </ToastAction>
         ),

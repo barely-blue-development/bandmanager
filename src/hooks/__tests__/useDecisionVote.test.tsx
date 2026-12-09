@@ -84,6 +84,65 @@ describe('useDecisionVote', () => {
     expect(lastToast().title).toBe('Vote rétabli : Refuser')
   })
 
+  it('« Annuler » n’écrase pas un vote refait pendant le délai (BAR-112)', async () => {
+    const { result } = setup('reject')
+    await act(() => result.current.remove())
+    const removed = lastToast()
+
+    await act(() => result.current.cast('approve'))
+    expect(result.current.vote).toBe('approve')
+    upsertDecisionVote.mockClear()
+
+    await act(async () => {
+      removed.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).not.toHaveBeenCalled()
+    expect(result.current.vote).toBe('approve')
+    expect(lastToast().title).toBe('Ton nouveau vote est conservé')
+  })
+
+  it('« Annuler » d’un ancien retrait est sans effet après un nouveau retrait (BAR-112)', async () => {
+    const { result } = setup('reject')
+    await act(() => result.current.remove())
+    const firstRemoval = lastToast()
+    await act(() => result.current.cast('approve'))
+    await act(() => result.current.remove())
+    const secondRemoval = lastToast()
+    upsertDecisionVote.mockClear()
+
+    await act(async () => {
+      firstRemoval.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).not.toHaveBeenCalled()
+    expect(result.current.vote).toBeNull()
+
+    await act(async () => {
+      secondRemoval.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).toHaveBeenCalledWith('d1', 'u1', 'approve', 'v1')
+    expect(result.current.vote).toBe('approve')
+  })
+
+  it('« Annuler » n’écrase pas un vote resynchronisé depuis le serveur (autre appareil)', async () => {
+    const onChanged = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ currentVote }: { currentVote: DecisionVoteValue | null }) =>
+        useDecisionVote({ decisionId: 'd1', userId: 'u1', versionId: 'v1', currentVote, onChanged }),
+      { initialProps: { currentVote: 'reject' as DecisionVoteValue | null } }
+    )
+    await act(() => result.current.remove())
+    const removed = lastToast()
+    rerender({ currentVote: null })
+    rerender({ currentVote: 'abstain' })
+    expect(result.current.vote).toBe('abstain')
+
+    await act(async () => {
+      removed.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).not.toHaveBeenCalled()
+    expect(result.current.vote).toBe('abstain')
+  })
+
   it("échec d'envoi : le vote précédent reste affiché et Réessayer renvoie le même choix", async () => {
     upsertDecisionVote.mockRejectedValueOnce(new Error('Failed to fetch'))
     const { result, onChanged } = setup('abstain')

@@ -1,6 +1,6 @@
 import { Calendar, Film, FileText, Image, Minus, Smartphone, ThumbsDown, ThumbsUp, ToggleLeft } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { differenceInHours, format, parseISO } from 'date-fns'
+import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 
 import type { DecisionTemplateType, DecisionVoteValue } from '@/lib/decisions'
@@ -75,15 +75,18 @@ export function formatShortDate(iso: string): string {
   }
 }
 
-/** Échéance dans moins de 48 h (et pas encore passée) : bandeau ambre. */
+const DEADLINE_SOON_MS = 48 * 60 * 60 * 1000
+
+/**
+ * Échéance dans moins de 48 h et pas encore atteinte : bandeau ambre.
+ * Comparaison d'instants en millisecondes (indépendante du fuseau et des changements d'heure) ;
+ * `differenceInHours` tronquait vers 0 et gardait le bandeau jusqu'à 59 min après l'échéance (BAR-112).
+ */
 export function isDeadlineSoon(iso: string | null, now: Date = new Date()): boolean {
   if (!iso) return false
-  try {
-    const hours = differenceInHours(parseISO(iso), now)
-    return hours >= 0 && hours < 48
-  } catch {
-    return false
-  }
+  const remaining = parseISO(iso).getTime() - now.getTime()
+  // NaN (date invalide) rend les deux comparaisons fausses.
+  return remaining > 0 && remaining < DEADLINE_SOON_MS
 }
 
 export function initials(name: string): string {
