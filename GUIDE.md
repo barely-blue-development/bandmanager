@@ -831,6 +831,8 @@ vercel
 # Configurer les variables d'environnement dans Vercel Dashboard
 ```
 
+> **Les préversions utilisent la base de test (BAR-117).** Dans Vercel, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` et `VITE_SUPABASE_PUBLISHABLE_API_KEY` existent en deux exemplaires : cible `preview` → base « Band Manager – Test » (`fjicharmrcxzngaacgke`), cibles `production` + `development` → base de prod (`vxjavwfqbtmaqayukaan`). Pour modifier l'une de ces variables, éditer **uniquement** l'enregistrement de la cible voulue, sans changer les cases cochées de l'autre ; toute modification côté production passe par un feu vert humain via Tom.
+
 ### Option B : Google Cloud Platform
 
 Utilisez les GitHub Actions créées par Ralph Loop en Phase 15 :
