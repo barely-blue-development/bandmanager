@@ -37,3 +37,68 @@ export async function listAppUsersWithAuthUid(): Promise<AppUserWithAuthUid[]> {
     return [{ ...user, auth_uid: i.auth_uid }]
   })
 }
+
+/** Membre actif du groupe, avec les uid d'authentification qui lui sont rattachés (peut être vide). */
+export interface ActiveMember {
+  email: string
+  name: string
+  authUids: string[]
+}
+
+export interface ActiveMembersResult {
+  members: ActiveMember[]
+  /**
+   * `true` quand la correspondance uid → membre est lisible pour tout le groupe
+   * (admin, ou RLS élargie — cf. BAR-109). Sinon, seul le membre courant est identifiable :
+   * on ne peut pas affirmer qu'un autre membre « n'a pas voté ».
+   */
+  identitiesComplete: boolean
+}
+
+/** Nom affiché d'un membre : prénom (premier mot du nom) ou partie locale de l'e-mail. */
+export function memberDisplayName(user: Pick<AppUser, 'name' | 'email'>): string {
+  const name = user.name?.trim()
+  if (name) return name
+  return user.email.split('@')[0]
+}
+
+export function buildActiveMembers(
+  users: Pick<AppUser, 'email' | 'name' | 'is_active'>[],
+  identities: { auth_uid: string; email: string }[]
+): ActiveMembersResult {
+  const active = users.filter((u) => u.is_active)
+  const uidsByEmail = new Map<string, string[]>()
+  for (const i of identities) {
+    const list = uidsByEmail.get(i.email) ?? []
+    list.push(i.auth_uid)
+    uidsByEmail.set(i.email, list)
+  }
+  const members = active.map((u) => ({
+    email: u.email,
+    name: memberDisplayName(u),
+    authUids: uidsByEmail.get(u.email) ?? [],
+  }))
+  const visibleEmails = new Set(identities.map((i) => i.email))
+  return { members, identitiesComplete: active.length <= 1 || visibleEmails.size > 1 }
+}
+
+/**
+ * Membres actifs du groupe (dénominateur de la participation aux décisions).
+ * Lecture seule avec les droits existants : `app_users` est lisible par tout membre actif ;
+ * `app_user_identities` ne l'est aujourd'hui que pour sa propre ligne (hors admin).
+ */
+export async function listActiveMembers(): Promise<ActiveMembersResult> {
+  if (isE2EMode()) {
+    return buildActiveMembers([getE2EAppUser()], [
+      { auth_uid: '00000000-0000-0000-0000-000000000001', email: getE2EAppUser().email },
+    ])
+  }
+
+  const [usersRes, identitiesRes] = await Promise.all([
+    supabase.from('app_users').select('email, name, is_active').eq('is_active', true).order('name', { ascending: true }),
+    supabase.from('app_user_identities').select('auth_uid, email'),
+  ])
+  if (usersRes.error) throw usersRes.error
+  if (identitiesRes.error) throw identitiesRes.error
+  return buildActiveMembers(usersRes.data ?? [], identitiesRes.data ?? [])
+}

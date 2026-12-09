@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import type { ActiveMember } from '@/lib/app-users'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 export type DecisionStatus = 'open' | 'closed'
@@ -77,7 +78,7 @@ export const TEMPLATE_CONFIG: Record<DecisionTemplateType, TemplateConfig> = {
 export const VOTE_CONFIG: Record<DecisionVoteValue, { label: string; color: string }> = {
   approve: { label: 'Approuver', color: 'text-emerald-500' },
   reject:  { label: 'Refuser',   color: 'text-red-500' },
-  abstain: { label: "S'abstenir", color: 'text-zinc-400' },
+  abstain: { label: "S'abstenir", color: 'text-muted-foreground' },
 }
 
 // --- Decisions ---
@@ -166,6 +167,16 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
   return (data ?? []) as DecisionVote[]
 }
 
+export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'vote'>
+
+/** Tous les votes visibles (une ligne par votant et par décision) — sert à la liste. */
+export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase.from('decision_votes').select('decision_id, user_id, vote')
+  if (error) throw error
+  return (data ?? []) as DecisionVoteSummary[]
+}
+
 export async function upsertDecisionVote(
   decisionId: string,
   userId: string,
@@ -214,4 +225,86 @@ export async function createDecisionComment(
 export async function deleteDecisionComment(id: string): Promise<void> {
   const { error } = await supabase.from('decision_comments').delete().eq('id', id)
   if (error) throw error
+}
+
+// --- Participation & regroupement (fonctions pures, testées) ---
+
+export type MemberVoteStatus = 'voted' | 'pending' | 'unknown'
+
+export interface MemberParticipation {
+  member: ActiveMember
+  status: MemberVoteStatus
+  vote: DecisionVoteValue | null
+}
+
+export interface DecisionParticipation {
+  /** Nombre de membres actifs ayant voté (x de « x/y ont voté »). */
+  voted: number
+  /** Nombre de membres actifs (y). */
+  total: number
+  /** Ordre : en attente d'abord, puis inconnus, puis votants ; alphabétique à l'intérieur. */
+  members: MemberParticipation[]
+  /** Prénoms des membres dont on sait qu'ils n'ont pas voté. */
+  pendingNames: string[]
+  /** `false` si l'on ne peut pas identifier tous les votants (droits de lecture limités). */
+  complete: boolean
+}
+
+const STATUS_ORDER: Record<MemberVoteStatus, number> = { pending: 0, unknown: 1, voted: 2 }
+
+/**
+ * Participation à une décision : le dénominateur est le nombre de **membres actifs**,
+ * pas le nombre de votes. Les votes de personnes qui ne sont plus membres actifs sont ignorés
+ * quand la correspondance est complète.
+ */
+export function computeParticipation(
+  members: ActiveMember[],
+  votes: Pick<DecisionVote, 'user_id' | 'vote'>[],
+  identitiesComplete: boolean
+): DecisionParticipation {
+  const voteByUid = new Map(votes.map((v) => [v.user_id, v.vote]))
+  const rows: MemberParticipation[] = members.map((member) => {
+    const uid = member.authUids.find((u) => voteByUid.has(u))
+    if (uid) return { member, status: 'voted', vote: voteByUid.get(uid) ?? null }
+    if (identitiesComplete || member.authUids.length > 0) return { member, status: 'pending', vote: null }
+    return { member, status: 'unknown', vote: null }
+  })
+  rows.sort(
+    (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.member.name.localeCompare(b.member.name, 'fr')
+  )
+  const total = members.length
+  const voted = identitiesComplete
+    ? rows.filter((r) => r.status === 'voted').length
+    : Math.min(new Set(votes.map((v) => v.user_id)).size, total)
+  return {
+    voted,
+    total,
+    members: rows,
+    pendingNames: identitiesComplete ? rows.filter((r) => r.status === 'pending').map((r) => r.member.name) : [],
+    complete: identitiesComplete,
+  }
+}
+
+export interface GroupedDecisions<T extends Decision = Decision> {
+  /** Ouvertes, sans vote de l'utilisateur courant. */
+  toVote: T[]
+  /** Ouvertes, avec un vote de l'utilisateur courant. */
+  inProgress: T[]
+  closed: T[]
+}
+
+/** Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ». */
+export function groupDecisionsForUser<T extends Decision>(
+  decisions: T[],
+  votes: Pick<DecisionVote, 'decision_id' | 'user_id'>[],
+  userId: string | null | undefined
+): GroupedDecisions<T> {
+  const mine = new Set(votes.filter((v) => !!userId && v.user_id === userId).map((v) => v.decision_id))
+  const result: GroupedDecisions<T> = { toVote: [], inProgress: [], closed: [] }
+  for (const d of decisions) {
+    if (d.status === 'closed') result.closed.push(d)
+    else if (mine.has(d.id)) result.inProgress.push(d)
+    else result.toVote.push(d)
+  }
+  return result
 }

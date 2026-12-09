@@ -1,241 +1,76 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import {
-  ArrowLeft,
-  Calendar,
-  CheckCircle2,
-  ExternalLink,
-  Film,
-  FileText,
-  Image,
-  Lock,
-  MessageSquare,
-  MinusCircle,
-  Music,
-  Plus,
-  Smartphone,
-  ToggleLeft,
-  Trash2,
-  XCircle,
-} from 'lucide-react'
-import { format, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
+import { AlertTriangle, ArrowLeft, Calendar, Lock, MessageSquare, Plus, Trash2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
+import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/hooks/use-toast'
+import { useDecisionVote } from '@/hooks/useDecisionVote'
 import { useAuth } from '@/contexts/AuthContext'
-import { listAppUsersWithAuthUid, type AppUserWithAuthUid } from '@/lib/app-users'
+import {
+  listActiveMembers,
+  listAppUsersWithAuthUid,
+  type ActiveMembersResult,
+  type AppUserWithAuthUid,
+} from '@/lib/app-users'
 import { cn } from '@/lib/utils'
 import {
+  computeParticipation,
+  createDecisionComment,
+  createDecisionVersion,
+  deleteDecision,
+  deleteDecisionComment,
+  deleteDecisionVersion,
   getDecision,
+  listDecisionComments,
   listDecisionVersions,
   listDecisionVotes,
-  listDecisionComments,
-  createDecisionVersion,
-  deleteDecisionVersion,
   updateDecision,
-  deleteDecision,
-  upsertDecisionVote,
-  deleteDecisionVote,
-  createDecisionComment,
-  deleteDecisionComment,
   TEMPLATE_CONFIG,
-  VOTE_CONFIG,
   type Decision,
+  type DecisionComment,
   type DecisionVersion,
   type DecisionVote,
-  type DecisionComment,
   type DecisionVoteValue,
-  type DecisionTemplateType,
 } from '@/lib/decisions'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
+import { ConfirmDialog } from '../ConfirmDialog'
+import { formatDeadline, formatShortDate, isDeadlineSoon, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import { DecisionActionsMenu } from './DecisionActionsMenu'
+import { ParticipationSummary, VoteResults } from './ParticipationSummary'
+import { VersionContent } from './VersionContent'
+import { VoteCard } from './VoteCard'
 
-const TEMPLATE_ICONS: Record<DecisionTemplateType, React.ElementType> = {
-  story:        Smartphone,
-  post:         Image,
-  reel:         Film,
-  date:         Calendar,
-  binary:       ToggleLeft,
-  google_drive: FileText,
+type Confirmation =
+  | { kind: 'close'; missing: number }
+  | { kind: 'decision' }
+  | { kind: 'version'; id: string; number: number }
+  | { kind: 'comment'; id: string }
+
+function errorToast(e: unknown) {
+  toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
 }
 
-const VOTE_ICONS: Record<DecisionVoteValue, React.ElementType> = {
-  approve: CheckCircle2,
-  reject:  XCircle,
-  abstain: MinusCircle,
+function versionLabel(decision: Decision, v: DecisionVersion): string {
+  if (decision.template_type === 'date' && v.date_option) return formatShortDate(v.date_option)
+  return `V${v.version_number}${v.title ? ` — ${v.title}` : ''}`
 }
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return '—'
-  try {
-    return format(parseISO(iso), "d MMMM yyyy 'à' HH'h'mm", { locale: fr })
-  } catch {
-    return iso
-  }
-}
-
-function fmtShortDate(iso: string): string {
-  try {
-    return format(parseISO(iso), 'd MMM yyyy', { locale: fr })
-  } catch {
-    return iso
-  }
-}
-
-function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: string; mimeType: string }) {
-  const isImage = mimeType.startsWith('image/')
-  const driveUrl = `https://drive.google.com/file/d/${fileId}/view`
-  const previewUrl = `https://drive.google.com/file/d/${fileId}/preview`
-
+function DetailSkeleton() {
   return (
-    <div className="overflow-hidden rounded-xl border border-zinc-800">
-      <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2">
-        <FileText className="h-4 w-4 shrink-0 text-[#4285F4]" />
-        <span className="flex-1 truncate text-sm text-zinc-200">{fileName}</span>
-        <a href={driveUrl} target="_blank" rel="noreferrer" className="shrink-0 text-zinc-400 hover:text-white">
-          <ExternalLink className="h-4 w-4" />
-        </a>
+    <div className="space-y-4" aria-busy="true" aria-label="Chargement de la décision">
+      <div className="flex items-center justify-between">
+        <Skeleton className="h-11 w-11" />
+        <Skeleton className="h-11 w-11" />
       </div>
-      {isImage ? (
-        <img
-          src={`https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`}
-          alt={fileName}
-          className="max-h-96 w-full object-contain bg-zinc-950"
-          onError={(e) => {
-            const img = e.currentTarget
-            img.style.display = 'none'
-            const iframe = img.nextElementSibling as HTMLIFrameElement | null
-            if (iframe) iframe.style.display = 'block'
-          }}
-        />
-      ) : null}
-      <iframe
-        src={previewUrl}
-        title={fileName}
-        allow="autoplay"
-        className="w-full bg-zinc-950"
-        style={{
-          height: '24rem',
-          display: isImage ? 'none' : 'block',
-          border: 'none',
-        }}
-      />
-    </div>
-  )
-}
-
-function VersionContent({ version, templateType }: { version: DecisionVersion; templateType: DecisionTemplateType }) {
-  const isMedia = templateType === 'story' || templateType === 'post' || templateType === 'reel'
-
-  return (
-    <div className="space-y-4">
-      {isMedia && version.media_url && (
-        <div className="overflow-hidden rounded-xl border border-zinc-800">
-          <img
-            src={version.media_url}
-            alt="Média"
-            className="max-h-96 w-full object-contain bg-zinc-900"
-            onError={(e) => {
-              const el = e.currentTarget
-              el.style.display = 'none'
-              el.nextElementSibling?.removeAttribute('hidden')
-            }}
-          />
-          <a
-            href={version.media_url}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden flex items-center gap-2 p-3 text-sm text-primary hover:underline"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Ouvrir le média
-          </a>
-        </div>
-      )}
-
-      {isMedia && version.content_urls && version.content_urls.length > 0 && (
-        <div className="space-y-3">
-          {version.content_urls.map((item, i) => (
-            <DriveEmbed
-              key={i}
-              fileId={item.drive_file_id}
-              fileName={item.drive_file_name}
-              mimeType={item.drive_mime_type}
-            />
-          ))}
-        </div>
-      )}
-
-      {isMedia && version.publication_date && (
-        <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-          <Calendar className="h-4 w-4 text-primary shrink-0" />
-          <span className="text-sm text-zinc-300">Publication : <strong>{fmtDate(version.publication_date)}</strong></span>
-        </div>
-      )}
-
-      {isMedia && version.content_text && (
-        <p className="whitespace-pre-wrap text-sm text-zinc-300 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">{version.content_text}</p>
-      )}
-
-      {isMedia && version.music && (
-        <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-3">
-          <Music className="h-4 w-4 text-primary shrink-0" />
-          <span className="text-sm text-zinc-300">{version.music}</span>
-        </div>
-      )}
-
-      {isMedia && version.tags && version.tags.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {version.tags.map((tag) => (
-            <Badge key={tag} variant="secondary" className="text-xs">{tag}</Badge>
-          ))}
-        </div>
-      )}
-
-      {templateType === 'google_drive' && version.google_drive_url && !version.drive_file_id && (
-        <a
-          href={version.google_drive_url}
-          target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-primary hover:bg-zinc-900 transition-colors"
-        >
-          <FileText className="h-5 w-5 shrink-0" />
-          <span className="truncate">{version.google_drive_url}</span>
-          <ExternalLink className="ml-auto h-4 w-4 shrink-0" />
-        </a>
-      )}
-
-      {version.drive_file_id && version.drive_file_name && version.drive_mime_type && (
-        <DriveEmbed
-          fileId={version.drive_file_id}
-          fileName={version.drive_file_name}
-          mimeType={version.drive_mime_type}
-        />
-      )}
-
-      {templateType === 'date' && (
-        <div className="flex items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-          <Calendar className="h-5 w-5 text-primary shrink-0" />
-          {version.date_option
-            ? <span className="text-base font-semibold">{fmtDate(version.date_option)}</span>
-            : <span className="text-sm text-zinc-500 italic">Aucune date renseignée</span>
-          }
-        </div>
-      )}
-
-      {templateType === 'binary' && (
-        <div className="flex items-center gap-3 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-          <ToggleLeft className="h-5 w-5 text-amber-500 shrink-0" />
-          <span className="text-sm text-zinc-300">Répondez par <strong>Oui</strong> (Approuver) ou <strong>Non</strong> (Refuser) ci-dessous.</span>
-        </div>
-      )}
-
-      {version.description && (
-        <p className="whitespace-pre-wrap text-sm text-zinc-300">{version.description}</p>
-      )}
+      <Skeleton className="h-5 w-24" />
+      <Skeleton className="h-8 w-3/4" />
+      <Skeleton className="h-40 rounded-lg" />
+      <Skeleton className="h-24 rounded-lg" />
     </div>
   )
 }
@@ -246,59 +81,38 @@ export default function DecisionDetailPage() {
   const { user } = useAuth()
 
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [decision, setDecision] = useState<Decision | null>(null)
   const [versions, setVersions] = useState<DecisionVersion[]>([])
   const [votes, setVotes] = useState<DecisionVote[]>([])
   const [comments, setComments] = useState<DecisionComment[]>([])
   const [users, setUsers] = useState<AppUserWithAuthUid[]>([])
+  const [activeMembers, setActiveMembers] = useState<ActiveMembersResult>({ members: [], identitiesComplete: false })
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [isAddVersionOpen, setIsAddVersionOpen] = useState(false)
   const [isSavingVersion, setIsSavingVersion] = useState(false)
   const [newComment, setNewComment] = useState('')
   const [isSavingComment, setIsSavingComment] = useState(false)
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
 
   const isCreator = !!user && decision?.created_by === user.id
-
-  const load = async (silent = false) => {
-    if (!id) return
-    try {
-      if (!silent) setIsLoading(true)
-      const [d, v, vt, cm, u] = await Promise.all([
-        getDecision(id),
-        listDecisionVersions(id),
-        listDecisionVotes(id),
-        listDecisionComments(id),
-        listAppUsersWithAuthUid(),
-      ])
-      setDecision(d)
-      setVersions(v)
-      setVotes(vt)
-      setComments(cm)
-      setUsers(u)
-      if (v.length > 0 && !activeVersionId) {
-        const active = v.find((x) => x.is_active) ?? v[v.length - 1]
-        setActiveVersionId(active.id)
-      }
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    } finally {
-      setIsLoading(false)
-    }
-  }
 
   useEffect(() => {
     let cancelled = false
     const run = async () => {
       if (!id) return
+      setIsLoading(true)
+      setLoadError(null)
       try {
-        if (!cancelled) setIsLoading(true)
-        const [d, v, vt, cm, u] = await Promise.all([
+        const [d, v, vt, cm, u, m] = await Promise.all([
           getDecision(id),
           listDecisionVersions(id),
           listDecisionVotes(id),
           listDecisionComments(id),
           listAppUsersWithAuthUid(),
+          listActiveMembers(),
         ])
         if (cancelled) return
         setDecision(d)
@@ -306,70 +120,131 @@ export default function DecisionDetailPage() {
         setVotes(vt)
         setComments(cm)
         setUsers(u)
-        if (v.length > 0) {
-          const active = v.find((x) => x.is_active) ?? v[v.length - 1]
-          setActiveVersionId(active.id)
-        }
+        setActiveMembers(m)
+        if (v.length > 0) setActiveVersionId((v.find((x) => x.is_active) ?? v[v.length - 1]).id)
       } catch (e) {
-        if (!cancelled)
-          toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+        if (!cancelled) setLoadError((e as Error).message)
       } finally {
         if (!cancelled) setIsLoading(false)
       }
     }
     void run()
-    return () => { cancelled = true }
+    return () => {
+      cancelled = true
+    }
+  }, [id, reloadKey])
+
+  const reloadVotes = useCallback(async () => {
+    if (!id) return
+    try {
+      setVotes(await listDecisionVotes(id))
+    } catch {
+      // Le vote lui-même est confirmé ; seule la participation reste à rafraîchir.
+    }
   }, [id])
 
+  const reloadVersions = async () => {
+    if (!id) return
+    setVersions(await listDecisionVersions(id))
+  }
+
+  const reloadComments = async () => {
+    if (!id) return
+    setComments(await listDecisionComments(id))
+  }
+
   const userById = useMemo(() => new Map(users.map((u) => [u.auth_uid, u])), [users])
-  const myVote = useMemo(() => votes.find((v) => v.user_id === user?.id)?.vote ?? null, [votes, user])
+  const serverVote = useMemo(() => votes.find((v) => v.user_id === user?.id)?.vote ?? null, [votes, user])
   const activeVersion = useMemo(
     () => versions.find((v) => v.id === activeVersionId) ?? versions[versions.length - 1] ?? null,
     [versions, activeVersionId]
   )
-
+  const participation = useMemo(
+    () => computeParticipation(activeMembers.members, votes, activeMembers.identitiesComplete),
+    [activeMembers, votes]
+  )
   const voteCounts = useMemo(() => {
-    const counts = { approve: 0, reject: 0, abstain: 0 } as Record<DecisionVoteValue, number>
+    const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
     for (const v of votes) counts[v.vote]++
     return counts
   }, [votes])
 
-  const totalVotes = useMemo(() => Object.values(voteCounts).reduce((a, b) => a + b, 0), [voteCounts])
+  const voteState = useDecisionVote({
+    decisionId: id,
+    userId: user?.id,
+    versionId: activeVersionId,
+    currentVote: serverVote,
+    onChanged: () => void reloadVotes(),
+  })
 
-  const onVote = async (vote: DecisionVoteValue) => {
-    if (!id || !user || decision?.status === 'closed') return
+  const setStatus = async (status: Decision['status']) => {
+    if (!id) return
+    await updateDecision(id, { status })
+    setDecision((d) => (d ? { ...d, status } : d))
+  }
+
+  const closeDecision = async () => {
     try {
-      if (myVote === vote) {
-        await deleteDecisionVote(id, user.id)
-      } else {
-        await upsertDecisionVote(id, user.id, vote, activeVersionId)
-      }
-      await load(true)
+      await setStatus('closed')
+      toast({
+        title: 'Décision clôturée',
+        duration: 5000,
+        action: (
+          <ToastAction
+            altText="Annuler la clôture"
+            onClick={() => {
+              setStatus('open').then(() => toast({ title: 'Décision rouverte' }), errorToast)
+            }}
+          >
+            Annuler
+          </ToastAction>
+        ),
+      })
     } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      errorToast(e)
     }
   }
 
   const onToggleStatus = async () => {
-    if (!id || !decision) return
-    const newStatus = decision.status === 'open' ? 'closed' : 'open'
-    try {
-      await updateDecision(id, { status: newStatus })
-      toast({ title: newStatus === 'closed' ? 'Décision clôturée' : 'Décision rouverte' })
-      await load(true)
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+    if (!decision) return
+    if (decision.status === 'closed') {
+      try {
+        await setStatus('open')
+        toast({ title: 'Décision rouverte' })
+      } catch (e) {
+        errorToast(e)
+      }
+      return
     }
+    const missing = participation.total - participation.voted
+    if (missing > 0) setConfirmation({ kind: 'close', missing })
+    else await closeDecision()
   }
 
-  const onDelete = async () => {
-    if (!id || !window.confirm('Supprimer cette décision et toutes ses données ?')) return
+  const onConfirm = async () => {
+    const c = confirmation
+    setConfirmation(null)
+    if (!c || !id) return
     try {
-      await deleteDecision(id)
-      toast({ title: 'Décision supprimée' })
-      navigate('/decisions')
+      if (c.kind === 'close') {
+        await closeDecision()
+      } else if (c.kind === 'decision') {
+        await deleteDecision(id)
+        toast({ title: 'Décision supprimée' })
+        navigate('/decisions')
+      } else if (c.kind === 'version') {
+        await deleteDecisionVersion(c.id)
+        const remaining = versions.filter((v) => v.id !== c.id)
+        setActiveVersionId(remaining[remaining.length - 1]?.id ?? null)
+        toast({ title: 'Version supprimée' })
+        await reloadVersions()
+      } else {
+        await deleteDecisionComment(c.id)
+        toast({ title: 'Commentaire supprimé' })
+        await reloadComments()
+      }
     } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      errorToast(e)
     }
   }
 
@@ -401,27 +276,11 @@ export default function DecisionDetailPage() {
       toast({ title: 'Version ajoutée' })
       setIsAddVersionOpen(false)
       setActiveVersionId(newVersion.id)
-      await load(true)
+      await reloadVersions()
     } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      errorToast(e)
     } finally {
       setIsSavingVersion(false)
-    }
-  }
-
-  const onDeleteVersion = async (versionId: string) => {
-    if (versions.length <= 1) {
-      toast({ title: 'Impossible', description: 'La décision doit avoir au moins une version.', variant: 'destructive' })
-      return
-    }
-    if (!window.confirm('Supprimer cette version ?')) return
-    try {
-      await deleteDecisionVersion(versionId)
-      const remaining = versions.filter((v) => v.id !== versionId)
-      setActiveVersionId(remaining[remaining.length - 1]?.id ?? null)
-      await load(true)
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
     }
   }
 
@@ -436,29 +295,26 @@ export default function DecisionDetailPage() {
         version_id: activeVersionId,
       })
       setNewComment('')
-      await load(true)
+      await reloadComments()
     } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      errorToast(e)
     } finally {
       setIsSavingComment(false)
     }
   }
 
-  const onDeleteComment = async (commentId: string) => {
-    if (!window.confirm('Supprimer ce commentaire ?')) return
-    try {
-      await deleteDecisionComment(commentId)
-      await load(true)
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    }
-  }
+  if (isLoading) return <DetailSkeleton />
 
-  if (isLoading) {
+  if (loadError) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-      </div>
+      <Card>
+        <CardContent className="space-y-3 py-8 text-center">
+          <p className="text-sm text-muted-foreground">Impossible de charger la décision.</p>
+          <Button variant="outline" className="min-h-11" onClick={() => setReloadKey((k) => k + 1)}>
+            Réessayer
+          </Button>
+        </CardContent>
+      </Card>
     )
   }
 
@@ -473,272 +329,217 @@ export default function DecisionDetailPage() {
   const TemplateIcon = TEMPLATE_ICONS[decision.template_type]
   const config = TEMPLATE_CONFIG[decision.template_type]
   const isClosed = decision.status === 'closed'
+  const deadline = formatDeadline(decision.deadline)
+  const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline)
+
+  const confirmProps = (() => {
+    switch (confirmation?.kind) {
+      case 'close':
+        return {
+          title: 'Clôturer la décision ?',
+          description: `${confirmation.missing} membre${confirmation.missing > 1 ? "s n'ont" : " n'a"} pas encore voté. Clôturer quand même ?`,
+          confirmLabel: 'Clôturer',
+          destructive: false,
+        }
+      case 'version':
+        return {
+          title: `Supprimer la version ${confirmation.number} ?`,
+          description: 'Cette version sera supprimée définitivement.',
+          confirmLabel: 'Supprimer',
+          destructive: true,
+        }
+      case 'comment':
+        return {
+          title: 'Supprimer ce commentaire ?',
+          description: 'Le commentaire sera supprimé définitivement.',
+          confirmLabel: 'Supprimer',
+          destructive: true,
+        }
+      default:
+        return {
+          title: `Supprimer « ${decision.title} » ?`,
+          description: 'Les votes, versions et commentaires seront supprimés définitivement.',
+          confirmLabel: 'Supprimer',
+          destructive: true,
+        }
+    }
+  })()
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-3">
-        <Button variant="ghost" className="-ml-2" onClick={() => navigate('/decisions')}>
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Retour
+    <div className="space-y-4">
+      {/* En-tête : retour + menu ⋯ */}
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="-ml-2 h-11 w-11"
+          aria-label="Retour aux décisions"
+          onClick={() => navigate('/decisions')}
+        >
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </Button>
         {isCreator && (
-          <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void onToggleStatus()}
-              className={isClosed ? 'border-emerald-600/30 text-emerald-500 hover:bg-emerald-500/10' : ''}
-            >
-              <Lock className="mr-2 h-4 w-4" />
-              {isClosed ? 'Rouvrir' : 'Clôturer'}
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => void onDelete()}>
-              <Trash2 className="mr-2 h-4 w-4" />
-              Supprimer
-            </Button>
-          </div>
+          <DecisionActionsMenu
+            isClosed={isClosed}
+            onToggleStatus={() => void onToggleStatus()}
+            onDelete={() => setConfirmation({ kind: 'decision' })}
+          />
         )}
       </div>
 
-      {/* Title card */}
-      <Card className="border-primary/20 bg-primary/5">
-        <CardHeader className="pb-3">
-          <CardTitle className="space-y-3">
-            <div className="flex flex-wrap items-start gap-3">
-              <div className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white', config.color)}>
-                <TemplateIcon className="h-5 w-5" />
-              </div>
-              <div className="flex-1 space-y-1">
-                <h2 className="text-2xl font-bold leading-tight">{decision.title}</h2>
-                <div className="flex flex-wrap items-center gap-2 text-sm">
-                  <Badge variant="secondary">{config.label}</Badge>
-                  {isClosed && <Badge variant="secondary" className="bg-zinc-800">Clôturée</Badge>}
-                </div>
-              </div>
-            </div>
-            {decision.description && (
-              <p className="text-sm text-muted-foreground whitespace-pre-wrap">{decision.description}</p>
-            )}
-            {decision.deadline && (
-              <div className="flex items-center gap-1.5 text-xs text-zinc-400">
-                <Calendar className="h-3.5 w-3.5" />
-                <span>Échéance : {fmtDate(decision.deadline)}</span>
-              </div>
-            )}
-          </CardTitle>
-        </CardHeader>
+      {/* Titre */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant="outline" className="gap-1.5 font-medium">
+            <TemplateIcon className={cn('h-3.5 w-3.5', TEMPLATE_ICON_COLOR[decision.template_type])} aria-hidden="true" />
+            {config.label}
+          </Badge>
+          {isClosed && (
+            <Badge variant="outline" className="gap-1 font-medium">
+              <Lock className="h-3 w-3" aria-hidden="true" />
+              Clôturée
+            </Badge>
+          )}
+        </div>
+        <h1 className="text-xl font-bold leading-tight sm:text-2xl">{decision.title}</h1>
+        {deadline &&
+          (deadlineSoon ? (
+            <p className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+              Échéance proche : {deadline}
+            </p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              Échéance : {deadline}
+            </p>
+          ))}
+      </div>
+
+      {/* Ton vote — visible sans défiler */}
+      <VoteCard state={voteState} isClosed={isClosed} />
+
+      {/* Participation puis résultats */}
+      <Card>
+        <CardContent className="space-y-5 p-4">
+          <ParticipationSummary participation={participation} />
+          <VoteResults counts={voteCounts} />
+        </CardContent>
       </Card>
 
+      {decision.description && (
+        <p className="whitespace-pre-wrap text-sm text-muted-foreground">{decision.description}</p>
+      )}
+
       {/* Versions */}
-      <section className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-lg font-bold">Versions</h3>
+      <section className="space-y-3 pt-2">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">Versions</h2>
           {isCreator && !isClosed && (
-            <Button size="sm" variant="outline" onClick={() => setIsAddVersionOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
+            <Button variant="outline" className="min-h-11" onClick={() => setIsAddVersionOpen(true)}>
+              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
               Ajouter une version
             </Button>
           )}
         </div>
 
-        {/* Version tabs */}
         {versions.length > 1 && (
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Choisir une version">
             {versions.map((v) => (
               <button
                 key={v.id}
+                type="button"
+                aria-pressed={activeVersionId === v.id}
                 onClick={() => setActiveVersionId(v.id)}
                 className={cn(
-                  'rounded-full border px-3 py-1 text-xs font-semibold transition-colors',
+                  'min-h-11 rounded-full border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   activeVersionId === v.id
                     ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-600'
+                    : 'border-border bg-muted text-muted-foreground hover:bg-accent'
                 )}
               >
-                {decision.template_type === 'date' && v.date_option
-                  ? fmtShortDate(v.date_option)
-                  : `V${v.version_number}${v.title ? ` — ${v.title}` : ''}`}
+                {versionLabel(decision, v)}
               </button>
             ))}
           </div>
         )}
 
         {activeVersion && (
-          <Card className="border-zinc-800 bg-zinc-900/40">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center justify-between text-base">
-                <span>
-                  {decision.template_type === 'date' && activeVersion.date_option
-                    ? fmtShortDate(activeVersion.date_option)
-                    : `V${activeVersion.version_number}${activeVersion.title ? ` — ${activeVersion.title}` : ''}`}
-                </span>
+          <Card>
+            <CardHeader className="p-4 pb-2">
+              <CardTitle className="flex items-center justify-between gap-2 text-base">
+                <span>{versionLabel(decision, activeVersion)}</span>
                 {isCreator && versions.length > 1 && (
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-zinc-500 hover:text-destructive"
-                    onClick={() => void onDeleteVersion(activeVersion.id)}
+                    className="-my-2 -mr-2 h-11 w-11 text-muted-foreground hover:text-destructive"
+                    aria-label={`Supprimer la version ${activeVersion.version_number}`}
+                    onClick={() =>
+                      setConfirmation({ kind: 'version', id: activeVersion.id, number: activeVersion.version_number })
+                    }
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-5 w-5" aria-hidden="true" />
                   </Button>
                 )}
               </CardTitle>
-              <p className="text-xs text-zinc-500">
-                Ajoutée le {fmtShortDate(activeVersion.created_at)}
-              </p>
+              <p className="text-xs text-muted-foreground">Ajoutée le {formatShortDate(activeVersion.created_at)}</p>
             </CardHeader>
-            <CardContent>
+            <CardContent className="p-4 pt-0">
               <VersionContent version={activeVersion} templateType={decision.template_type} />
             </CardContent>
           </Card>
         )}
       </section>
 
-      {/* Votes */}
-      <section className="space-y-4">
-        <h3 className="text-lg font-bold">Votes</h3>
-
-        {/* Vote buttons */}
-        {!isClosed && (
-          <div className="grid grid-cols-3 gap-3">
-            {(['approve', 'abstain', 'reject'] as DecisionVoteValue[]).map((v) => {
-              const cfg = VOTE_CONFIG[v]
-              const isActive = myVote === v
-              return (
-                <button
-                  key={v}
-                  onClick={() => void onVote(v)}
-                  className={cn(
-                    'flex w-full items-center justify-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold whitespace-nowrap transition-all',
-                    isActive
-                      ? v === 'approve' ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400'
-                        : v === 'reject' ? 'border-red-500 bg-red-500/15 text-red-400'
-                        : 'border-zinc-400 bg-zinc-700/40 text-zinc-300'
-                      : 'border-zinc-800 bg-zinc-900/50 text-zinc-400 hover:border-zinc-600'
-                  )}
-                >
-                  {cfg.label}
-                </button>
-              )
-            })}
-          </div>
-        )}
-
-        {/* Vote bar */}
-        {totalVotes > 0 && (
-          <Card className="border-zinc-800 bg-zinc-900/40">
-            <CardContent className="pt-4 space-y-3">
-              <div className="flex gap-1 rounded-full overflow-hidden h-3">
-                {voteCounts.approve > 0 && (
-                  <div
-                    className="bg-emerald-500 transition-all"
-                    style={{ width: `${(voteCounts.approve / totalVotes) * 100}%` }}
-                  />
-                )}
-                {voteCounts.abstain > 0 && (
-                  <div
-                    className="bg-zinc-500 transition-all"
-                    style={{ width: `${(voteCounts.abstain / totalVotes) * 100}%` }}
-                  />
-                )}
-                {voteCounts.reject > 0 && (
-                  <div
-                    className="bg-red-500 transition-all"
-                    style={{ width: `${(voteCounts.reject / totalVotes) * 100}%` }}
-                  />
-                )}
-              </div>
-              <div className="grid grid-cols-3 text-center">
-                <div className="flex flex-col items-center gap-0.5">
-                  <span className="text-base font-bold text-emerald-400">{voteCounts.approve}</span>
-                  <span className="text-xs text-emerald-400/80">approbation{voteCounts.approve > 1 ? 's' : ''}</span>
-                </div>
-                <div className="flex flex-col items-center gap-0.5">
-                  <span className="text-base font-bold text-zinc-400">{voteCounts.abstain}</span>
-                  <span className="text-xs text-zinc-400/80">abstention{voteCounts.abstain > 1 ? 's' : ''}</span>
-                </div>
-                <div className="flex flex-col items-center gap-0.5">
-                  <span className="text-base font-bold text-red-400">{voteCounts.reject}</span>
-                  <span className="text-xs text-red-400/80">refus</span>
-                </div>
-              </div>
-
-              {/* Who voted */}
-              <div className="flex flex-wrap gap-2 pt-1">
-                {votes.map((v) => {
-                  const u = userById.get(v.user_id)
-                  const VIcon = VOTE_ICONS[v.vote]
-                  return (
-                    <div
-                      key={v.id}
-                      className="flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/50 px-2.5 py-1 text-xs"
-                    >
-                      <VIcon className={cn('h-3 w-3', VOTE_CONFIG[v.vote].color)} />
-                      <span className="text-zinc-300">{u?.name ?? 'Membre'}</span>
-                    </div>
-                  )
-                })}
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {isClosed && totalVotes === 0 && (
-          <p className="text-sm text-zinc-500">Aucun vote enregistré.</p>
-        )}
-      </section>
-
-      {/* Comments */}
-      <section className="space-y-4">
-        <h3 className="flex items-center gap-2 text-lg font-bold">
-          <MessageSquare className="h-5 w-5" />
+      {/* Commentaires */}
+      <section className="space-y-3 pt-2">
+        <h2 className="flex items-center gap-2 text-lg font-bold">
+          <MessageSquare className="h-5 w-5" aria-hidden="true" />
           Commentaires
-          {comments.length > 0 && (
-            <Badge variant="secondary" className="bg-zinc-900 text-zinc-400">{comments.length}</Badge>
-          )}
-        </h3>
+          {comments.length > 0 && <Badge variant="secondary">{comments.length}</Badge>}
+        </h2>
 
         <div className="space-y-3">
           {comments.map((c) => {
             const author = userById.get(c.user_id)
+            const authorName = author?.name ?? 'Membre'
             const isOwn = c.user_id === user?.id
-            const vNum = c.version_id
-              ? versions.find((v) => v.id === c.version_id)?.version_number
-              : null
+            const vNum = c.version_id ? versions.find((v) => v.id === c.version_id)?.version_number : null
             return (
               <div key={c.id} className="flex gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-xs font-bold text-zinc-300">
-                  {(author?.name ?? '?')[0].toUpperCase()}
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
+                  {(authorName[0] ?? '?').toUpperCase()}
                 </div>
-                <div className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900/40 p-3">
+                <div className="flex-1 rounded-lg border border-border bg-card p-3">
                   <div className="mb-1 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-semibold text-zinc-300">{author?.name ?? 'Membre'}</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold">{authorName}</span>
                       {vNum && (
-                        <Badge variant="outline" className="h-4 px-1 text-[10px]">V{vNum}</Badge>
+                        <Badge variant="outline" className="px-1.5 py-0 text-xs">
+                          V{vNum}
+                        </Badge>
                       )}
-                      <span className="text-[10px] text-zinc-500">{fmtShortDate(c.created_at)}</span>
+                      <span className="text-xs text-muted-foreground">{formatShortDate(c.created_at)}</span>
                     </div>
                     {isOwn && (
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-zinc-600 hover:text-destructive"
-                        onClick={() => void onDeleteComment(c.id)}
+                        className="-my-2 -mr-2 h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
+                        aria-label={`Supprimer ton commentaire du ${formatShortDate(c.created_at)}`}
+                        onClick={() => setConfirmation({ kind: 'comment', id: c.id })}
                       >
-                        <Trash2 className="h-3 w-3" />
+                        <Trash2 className="h-5 w-5" aria-hidden="true" />
                       </Button>
                     )}
                   </div>
-                  <p className="whitespace-pre-wrap text-sm text-zinc-200">{c.content}</p>
+                  <p className="whitespace-pre-wrap text-sm">{c.content}</p>
                 </div>
               </div>
             )
           })}
-          {comments.length === 0 && (
-            <p className="text-sm text-zinc-500">Aucun commentaire. Soyez le premier !</p>
-          )}
+          {comments.length === 0 && <p className="text-sm text-muted-foreground">Aucun commentaire pour l&apos;instant.</p>}
         </div>
 
         {!isClosed && (
@@ -747,13 +548,14 @@ export default function DecisionDetailPage() {
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               placeholder="Ajouter un commentaire…"
+              aria-label="Ajouter un commentaire"
               rows={3}
-              className="border-zinc-800 bg-zinc-900/50"
             />
             <div className="flex justify-end">
               <Button
-                size="sm"
+                className="min-h-11"
                 disabled={!newComment.trim() || isSavingComment}
+                aria-busy={isSavingComment || undefined}
                 onClick={() => void submitComment()}
               >
                 {isSavingComment ? 'Envoi…' : 'Commenter'}
@@ -770,6 +572,13 @@ export default function DecisionDetailPage() {
         versionNumber={versions.length + 1}
         onSubmit={submitVersion}
         isSubmitting={isSavingVersion}
+      />
+
+      <ConfirmDialog
+        open={confirmation !== null}
+        onOpenChange={(open) => !open && setConfirmation(null)}
+        {...confirmProps}
+        onConfirm={() => void onConfirm()}
       />
     </div>
   )

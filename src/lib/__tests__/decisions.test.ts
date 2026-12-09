@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+
+import { buildActiveMembers, type ActiveMember } from '@/lib/app-users'
+import { computeParticipation, groupDecisionsForUser, type Decision } from '@/lib/decisions'
+
+const paul: ActiveMember = { email: 'paul@x.fr', name: 'Paul', authUids: ['uid-paul'] }
+const lea: ActiveMember = { email: 'lea@x.fr', name: 'Léa', authUids: ['uid-lea'] }
+const ines: ActiveMember = { email: 'ines@x.fr', name: 'Inès', authUids: ['uid-ines'] }
+
+function decision(id: string, status: Decision['status'] = 'open'): Decision {
+  return {
+    id,
+    title: `Décision ${id}`,
+    description: null,
+    template_type: 'binary',
+    status,
+    created_by: 'uid-paul',
+    deadline: null,
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+  } as Decision
+}
+
+describe('computeParticipation', () => {
+  it('prend les membres actifs comme dénominateur et liste les absents en premier', () => {
+    const p = computeParticipation([paul, lea, ines], [{ user_id: 'uid-ines', vote: 'approve' }], true)
+    expect(p.voted).toBe(1)
+    expect(p.total).toBe(3)
+    expect(p.pendingNames).toEqual(['Léa', 'Paul'])
+    expect(p.members.map((m) => [m.member.name, m.status])).toEqual([
+      ['Léa', 'pending'],
+      ['Paul', 'pending'],
+      ['Inès', 'voted'],
+    ])
+    expect(p.members[2].vote).toBe('approve')
+  })
+
+  it("ignore le vote d'une personne qui n'est plus membre active", () => {
+    const p = computeParticipation(
+      [paul, lea],
+      [
+        { user_id: 'uid-paul', vote: 'reject' },
+        { user_id: 'uid-ancien-membre', vote: 'approve' },
+      ],
+      true
+    )
+    expect(p.voted).toBe(1)
+    expect(p.total).toBe(2)
+  })
+
+  it('reconnaît un membre qui a plusieurs identités de connexion', () => {
+    const multi: ActiveMember = { ...paul, authUids: ['uid-google', 'uid-mail'] }
+    const p = computeParticipation([multi], [{ user_id: 'uid-mail', vote: 'abstain' }], true)
+    expect(p.voted).toBe(1)
+    expect(p.pendingNames).toEqual([])
+  })
+
+  it('état vide : personne n’a voté', () => {
+    const p = computeParticipation([paul, lea], [], true)
+    expect(p.voted).toBe(0)
+    expect(p.total).toBe(2)
+    expect(p.pendingNames).toEqual(['Léa', 'Paul'])
+  })
+
+  it("sans la correspondance complète (BAR-109), ne désigne pas d'absent à tort", () => {
+    // Seul le membre courant (Inès) est identifiable ; deux votes reçus, dont un d'un autre membre.
+    const visible: ActiveMember[] = [paul, lea, ines].map((m) => (m === ines ? m : { ...m, authUids: [] }))
+    const p = computeParticipation(
+      visible,
+      [
+        { user_id: 'uid-ines', vote: 'approve' },
+        { user_id: 'uid-inconnu', vote: 'reject' },
+      ],
+      false
+    )
+    expect(p.voted).toBe(2)
+    expect(p.total).toBe(3)
+    expect(p.pendingNames).toEqual([])
+    expect(p.complete).toBe(false)
+    expect(p.members.find((m) => m.member.name === 'Inès')?.status).toBe('voted')
+    expect(p.members.filter((m) => m.status === 'unknown')).toHaveLength(2)
+  })
+})
+
+describe('groupDecisionsForUser (« À toi de voter »)', () => {
+  const decisions = [decision('a'), decision('b'), decision('c', 'closed'), decision('d')]
+  const votes = [
+    { decision_id: 'b', user_id: 'uid-ines' },
+    { decision_id: 'c', user_id: 'uid-ines' },
+    { decision_id: 'd', user_id: 'uid-paul' },
+  ]
+
+  it("place en tête les décisions ouvertes où je n'ai pas voté", () => {
+    const g = groupDecisionsForUser(decisions, votes, 'uid-ines')
+    expect(g.toVote.map((d) => d.id)).toEqual(['a', 'd'])
+    expect(g.inProgress.map((d) => d.id)).toEqual(['b'])
+    expect(g.closed.map((d) => d.id)).toEqual(['c'])
+  })
+
+  it('sans utilisateur, toutes les décisions ouvertes sont à voter', () => {
+    const g = groupDecisionsForUser(decisions, votes, undefined)
+    expect(g.toVote.map((d) => d.id)).toEqual(['a', 'b', 'd'])
+  })
+})
+
+describe('buildActiveMembers', () => {
+  const users = [
+    { email: 'paul@x.fr', name: 'Paul', is_active: true },
+    { email: 'lea@x.fr', name: '', is_active: true },
+    { email: 'old@x.fr', name: 'Ancien', is_active: false },
+  ]
+
+  it('ne garde que les membres actifs et affiche la partie locale de l’e-mail à défaut de nom', () => {
+    const r = buildActiveMembers(users, [
+      { auth_uid: 'u1', email: 'paul@x.fr' },
+      { auth_uid: 'u2', email: 'lea@x.fr' },
+    ])
+    expect(r.members.map((m) => m.name)).toEqual(['Paul', 'lea'])
+    expect(r.identitiesComplete).toBe(true)
+  })
+
+  it("signale une correspondance incomplète quand seule sa propre identité est lisible", () => {
+    const r = buildActiveMembers(users, [{ auth_uid: 'u1', email: 'paul@x.fr' }])
+    expect(r.identitiesComplete).toBe(false)
+    expect(r.members.find((m) => m.email === 'lea@x.fr')?.authUids).toEqual([])
+  })
+})
