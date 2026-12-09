@@ -55,7 +55,7 @@ export interface ActiveMembersResult {
   identitiesComplete: boolean
 }
 
-/** Nom affiché d'un membre : prénom (premier mot du nom) ou partie locale de l'e-mail. */
+/** Nom affiché d'un membre : nom complet (sans espaces superflus), sinon partie locale de l'e-mail. */
 export function memberDisplayName(user: Pick<AppUser, 'name' | 'email'>): string {
   const name = user.name?.trim()
   if (name) return name
