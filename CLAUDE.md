@@ -25,7 +25,7 @@ npm run test:e2e:headed  # Playwright headed
 npm run supabase:start    # Start local Supabase stack
 npm run supabase:stop
 npm run supabase:reset    # Reset DB + re-apply all migrations + seed
-npm run supabase:migrate  # supabase db push — NEVER against prod (see "Migration history" below)
+npm run supabase:migrate  # supabase db push — prod only after --dry-run + human go-ahead (see "Migration history" below)
 npm run supabase:gen-types  # Regenerate src/types/supabase.ts from local schema
 ```
 
@@ -122,19 +122,16 @@ Rules:
 - Replay check (no Docker needed): `node supabase/tests/harness/replay-migrations.mjs` replays the folder on PGlite and prints the schema fingerprint (`supabase/tests/harness/schema_fingerprint.sql`, read-only catalogue query, also runnable on any Supabase project via `execute_sql`). `src/test/rls/bar70_baseline.test.ts` pins the prod fingerprint (baseline) and the test-DB fingerprint (full folder): when a new migration changes the schema, update `BASE_TEST_08_12` with the fingerprint taken on the test DB after applying it there.
 - Apply on the test DB (`fjicharmrcxzngaacgke`) with the **same version** as the file name; the MCP `apply_migration` tool generates its own version, so prefer `supabase db push --db-url <test>` or record the mapping.
 
-**Prod `supabase_migrations.schema_migrations` is out of sync** (12 rows: `00001`, truncated versions `20260127`, `20260129`, `20260130`, `20260213`, `20260227`, `20260310`, `20260506`, `20260518`, `20260519`, `20260608`, plus `20261204190918`). Until it is repaired, **`supabase db push` against prod is forbidden** (it would try to replay the baseline). Repair procedure — **do not run it without an explicit human go-ahead obtained via Tom**; it only rewrites the history table, not the schema:
+**Prod history repaired on 09/12/2026 (BAR-81)**: prod `supabase_migrations.schema_migrations` now holds only `20261204190919` (`baseline_prod`). The 12 legacy rows (`00001`, truncated `20260127` … `20260608`, `20261204190918`) were removed with `supabase migration repair --status reverted`, then the baseline was recorded with `--status applied 20261204190919`. Only the history table changed: the schema fingerprint was `f65599f54f5f2ce111d30af7ef591e3d` before and after.
+
+Deploying pending migrations to prod (`supabase db push --linked`) is no longer forbidden, but always:
 
 ```sh
 supabase link --project-ref vxjavwfqbtmaqayukaan
-supabase migration list --linked            # before: note the output in the task
-# 1. check prod still matches the baseline: run schema_fingerprint.sql on prod,
-#    expected total f65599f54f5f2ce111d30af7ef591e3d (else stop: prod drifted)
-# 2. forget the old versions (deletes rows from schema_migrations, no DDL)
-supabase migration repair --linked --status reverted \
-  00001 20260127 20260129 20260130 20260213 20260227 20260310 20260506 20260518 20260519 20260608 20261204190918
-# 3. record the baseline as already applied (inserts one row, no DDL)
-supabase migration repair --linked --status applied 20261204190919
-supabase migration list --linked            # after: baseline applied, 20261207171500 & 20261208140000 pending
+supabase migration list --linked            # remote must end with the last version already in prod
+supabase db push --linked --dry-run         # paste the list of migrations it would apply in the task
+# then, ONLY after a separate explicit human go-ahead obtained via Tom for that task:
+supabase db push --linked
 ```
 
-Then pending migrations go to prod with `supabase db push --linked --dry-run` first, and only with a separate human go-ahead.
+Never use `--include-all`, never `migration repair` again without a go-ahead, and check the test DB first (same versions). After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
