@@ -57,7 +57,13 @@ Ce ne sont **pas** des migrations : rien ne s'applique automatiquement.
    `cron.job_run_details` (statut `succeeded`, `1 row`), lecture du journal et
    retrait de la tâche temporaire.
 
-## Étape 2 : prod **[PROD]**
+## Étape 2 : prod **[PROD]** — faite le 09/12/2026 (feu vert humain sur BAR-88)
+
+Résultat : `pg_cron` 1.6.4 installé, fonction présente, `0` ligne à purger,
+tâche `activity-log-purge` (jobid 1) active sous `postgres`. `anon`,
+`authenticated` et `service_role` n'ont pas accès au schéma `cron` ; seul
+`service_role` peut exécuter la fonction. Advisors : rien de nouveau.
+Reste le contrôle 2.4 après la première exécution (10/12/2026, 03:15 UTC).
 
 Seulement après relecture de la PR et feu vert humain via Tom :
 
