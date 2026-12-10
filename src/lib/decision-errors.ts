@@ -31,14 +31,20 @@ function decouvrir(err: unknown): ErreurDecouverte {
   return { code: '', message: '' }
 }
 
-// Erreurs levées par la migration 20261209143000_decisions_droits_base : le
-// message Postgres est l'identifiant ci-dessous.
+// Erreurs levées par les migrations 20261209143000_decisions_droits_base et
+// 20261210100000_decisions_versions_votes_durcissement : le message Postgres
+// est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_closed', MESSAGE_DECISION_CLOSE],
   ['decision_deadline_passed', MESSAGE_ECHEANCE_PASSEE],
   ['decision_created_by_immutable', 'Le créateur d’une décision ne peut pas être modifié.'],
   ['decision_version_immutable', 'Le numéro et l’auteur d’une version ne peuvent pas être modifiés.'],
   ['decision_vote_immutable', 'Un vote ne peut pas être déplacé vers une autre décision.'],
+  // BAR-124 (20261210100000_decisions_versions_votes_durcissement).
+  [
+    'decision_version_locked',
+    'Cette version a déjà reçu des votes, ou la décision est close : elle ne peut plus être modifiée ni supprimée.',
+  ],
   ['decision_title_required', 'Le titre de la décision est obligatoire.'],
   ['decision_requires_version', 'Une décision doit avoir au moins une version.'],
   ['decision_version_invalid', 'Le contenu de la version est invalide.'],

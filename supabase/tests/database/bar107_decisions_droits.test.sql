@@ -221,12 +221,14 @@ select is((select vote::text from public.decision_votes
             where decision_id = '00000000-0000-0000-0000-0000001070dc'), 'approve',
   'le vote sur la décision close est intact');
 
--- Cascades : supprimer une version (version_id -> null) puis la décision close.
+-- Cascades : une version votée ne se supprime plus seule (BAR-124), mais la
+-- décision close se supprime entière, votes et versions compris.
 select pg_temp.login('00000000-0000-0000-0000-000000107b01');
 set local role authenticated;
-select lives_ok(
+select throws_ok(
   $$delete from public.decision_versions where id = '00000000-0000-0000-0000-0000001070e3'$$,
-  'supprimer une version d''une décision close reste possible (vote rattaché remis à null)');
+  '42501', 'decision_version_locked',
+  'une version votée d''une décision close ne se supprime pas seule (BAR-124)');
 select lives_ok(
   $$delete from public.decisions where id = '00000000-0000-0000-0000-0000001070dc'$$,
   'le créateur peut supprimer une décision close, votes compris');

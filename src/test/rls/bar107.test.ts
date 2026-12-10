@@ -194,11 +194,13 @@ describe('BAR-107 : décisions — droits imposés par la base', () => {
     expect(await val(db, `select vote::text as v from public.decision_votes where decision_id = $1`, [D_CLOSE])).toBe('approve')
   })
 
-  it('supprimer une version ou une décision close reste possible (cascades)', async () => {
+  it('une décision close se supprime entière ; sa version votée, non (BAR-124)', async () => {
     await as(db, U_CREATEUR, async () => {
-      expect((await db.query(`delete from public.decision_versions where id = $1`, [V_CLOSE_2])).affectedRows).toBe(1)
+      await expect(db.query(`delete from public.decision_versions where id = $1`, [V_CLOSE_2])).rejects.toThrow(
+        'decision_version_locked',
+      )
     })
-    expect(await val(db, `select version_id as v from public.decision_votes where decision_id = $1`, [D_CLOSE])).toBeNull()
+    expect(await val(db, `select version_id as v from public.decision_votes where decision_id = $1`, [D_CLOSE])).toBe(V_CLOSE_2)
     await as(db, U_CREATEUR, async () => {
       expect((await db.query(`delete from public.decisions where id = $1`, [D_CLOSE])).affectedRows).toBe(1)
     })

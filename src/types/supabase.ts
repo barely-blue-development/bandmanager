@@ -1030,11 +1030,11 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "decision_votes_version_id_fkey"
-            columns: ["version_id"]
+            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
+            columns: ["version_id", "decision_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "decision_id"]
           },
         ]
       }
@@ -1815,6 +1815,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      decision_version_verrouillee: {
+        Args: { p_version_id: string }
+        Returns: boolean
       }
       get_activity_log: {
         Args: {
