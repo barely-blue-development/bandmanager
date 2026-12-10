@@ -4,15 +4,27 @@
 // client OAuth, clé service-role…) ne doit donc jamais porter ce préfixe : il
 // va dans les secrets des fonctions edge Supabase (`supabase secrets set`).
 //
-// Le script échoue si un nom VITE_ contenant SECRET ou SERVICE_ROLE apparaît
-// dans le code du front ou dans le modèle d'environnement. Il tourne avec
-// `npm run lint`, donc dans la CI.
+// Le script échoue si un nom VITE_ contenant SECRET, SERVICE_ROLE, PRIVATE,
+// PASSWORD ou TOKEN (sans tenir compte de la casse) apparaît dans le code du
+// front ou dans le modèle d'environnement. Il tourne avec `npm run lint`, donc
+// dans la CI.
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+// fileURLToPath décode le chemin (espaces, accents, Windows) : avec
+// `.pathname`, un dépôt placé dans « /tmp/dossier é » n'était pas trouvé et le
+// script sortait en vert sans rien lire.
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TARGETS = ["src", "index.html", "vite.config.ts", ".env.example"];
-const FORBIDDEN = /VITE_[A-Za-z0-9_]*(SECRET|SERVICE_ROLE)[A-Za-z0-9_]*/g;
+const FORBIDDEN =
+  /VITE_[A-Za-z0-9_]*(SECRET|SERVICE_ROLE|PRIVATE|PASSWORD|TOKEN)[A-Za-z0-9_]*/gi;
+
+// Un garde-fou qui ne lit rien ne doit jamais passer au vert.
+if (!existsSync(join(ROOT, "src"))) {
+  console.error(`check-public-env : dossier src/ introuvable sous ${ROOT}.`);
+  process.exit(1);
+}
 
 function* walk(path) {
   if (!existsSync(path)) return;
