@@ -38,6 +38,7 @@ import {
   type DecisionVoteValue,
 } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
+import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { formatDeadline, formatShortDate, isDeadlineSoon, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
@@ -259,11 +260,11 @@ export default function DecisionDetailPage() {
         description: draft.description || null,
         media_url: draft.media_url || null,
         google_drive_url: draft.google_drive_url || null,
-        date_option: draft.date_option || null,
+        date_option: parisInputToIso(draft.date_option),
         drive_file_id: draft.drive_file_id || null,
         drive_file_name: draft.drive_file_name || null,
         drive_mime_type: draft.drive_mime_type || null,
-        publication_date: draft.publication_date || null,
+        publication_date: parisInputToIso(draft.publication_date),
         content_urls: draft.content_files.length
           ? draft.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
           : null,

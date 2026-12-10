@@ -4,6 +4,7 @@ import { format, parseISO } from 'date-fns'
 import { fr } from 'date-fns/locale'
 
 import type { DecisionTemplateType, DecisionVoteValue } from '@/lib/decisions'
+import { toParisWallClockDate } from '@/lib/paris-time'
 
 /** Ordre d'affichage des boutons de vote (BAR-104 : système inchangé). */
 export const VOTE_ORDER: DecisionVoteValue[] = ['approve', 'abstain', 'reject']
@@ -55,13 +56,14 @@ export const VOTE_STYLES: Record<DecisionVoteValue, { text: string; selected: st
 }
 
 /**
- * L'échéance d'une décision est un instant (date + heure), pas une date calendaire de concert :
- * on l'affiche dans le fuseau du navigateur.
+ * L'échéance d'une décision (comme la date proposée ou la date de publication) est un
+ * instant : on l'affiche à l'heure de Paris, celle de la saisie, quel que soit le fuseau
+ * du navigateur (BAR-35).
  */
 export function formatDeadline(iso: string | null, pattern = "d MMM yyyy 'à' HH'h'mm"): string | null {
   if (!iso) return null
   try {
-    return format(parseISO(iso), pattern, { locale: fr })
+    return format(toParisWallClockDate(parseISO(iso)), pattern, { locale: fr })
   } catch {
     return null
   }
@@ -69,7 +71,7 @@ export function formatDeadline(iso: string | null, pattern = "d MMM yyyy 'à' HH
 
 export function formatShortDate(iso: string): string {
   try {
-    return format(parseISO(iso), 'd MMM yyyy', { locale: fr })
+    return format(toParisWallClockDate(parseISO(iso)), 'd MMM yyyy', { locale: fr })
   } catch {
     return iso
   }
