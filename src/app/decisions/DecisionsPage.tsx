@@ -13,7 +13,6 @@ import { listActiveMembers, type ActiveMembersResult } from '@/lib/app-users'
 import {
   computeParticipation,
   createDecision,
-  createDecisionVersion,
   groupDecisionsForUser,
   listAllDecisionVotes,
   listDecisions,
@@ -22,6 +21,7 @@ import {
   type DecisionTemplateType,
   type DecisionVoteSummary,
 } from '@/lib/decisions'
+import { messageErreurDecision } from '@/lib/decision-errors'
 import { cn } from '@/lib/utils'
 import { CreateDecisionDialog, type DecisionDraft } from './CreateDecisionDialog'
 import { DecisionCard } from './DecisionCard'
@@ -58,7 +58,7 @@ export default function DecisionsPage() {
         setVotes(v)
         setMembers(m)
       } catch (e) {
-        if (!cancelled) setLoadError((e as Error).message)
+        if (!cancelled) setLoadError(messageErreurDecision(e))
       } finally {
         if (!cancelled) setIsLoading(false)
       }
@@ -92,42 +92,39 @@ export default function DecisionsPage() {
     if (!user) return
     setIsSaving(true)
     try {
-      const decision = await createDecision({
-        title: draft.title,
-        description: draft.description || null,
-        template_type: draft.template_type,
-        status: 'open',
-        created_by: user.id,
-        deadline: draft.deadline || null,
-      })
-
-      await createDecisionVersion({
-        decision_id: decision.id,
-        version_number: 1,
-        title: draft.version.title || null,
-        description: draft.version.description || null,
-        media_url: draft.version.media_url || null,
-        google_drive_url: draft.version.google_drive_url || null,
-        date_option: draft.version.date_option || null,
-        drive_file_id: draft.version.drive_file_id || null,
-        drive_file_name: draft.version.drive_file_name || null,
-        drive_mime_type: draft.version.drive_mime_type || null,
-        publication_date: draft.version.publication_date || null,
-        content_urls: draft.version.content_files.length
-          ? draft.version.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
-          : null,
-        content_text: draft.version.content_text || null,
-        music: draft.version.music || null,
-        tags: draft.version.tags ? draft.version.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
-        is_active: true,
-        created_by: user.id,
-      })
+      // Décision et première version en une seule transaction (BAR-107).
+      await createDecision(
+        {
+          title: draft.title,
+          description: draft.description || null,
+          template_type: draft.template_type,
+          deadline: draft.deadline || null,
+        },
+        [{
+          title: draft.version.title || null,
+          description: draft.version.description || null,
+          media_url: draft.version.media_url || null,
+          google_drive_url: draft.version.google_drive_url || null,
+          date_option: draft.version.date_option || null,
+          drive_file_id: draft.version.drive_file_id || null,
+          drive_file_name: draft.version.drive_file_name || null,
+          drive_mime_type: draft.version.drive_mime_type || null,
+          publication_date: draft.version.publication_date || null,
+          content_urls: draft.version.content_files.length
+            ? draft.version.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
+            : null,
+          content_text: draft.version.content_text || null,
+          music: draft.version.music || null,
+          tags: draft.version.tags ? draft.version.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
+          is_active: true,
+        }]
+      )
 
       toast({ title: 'Décision créée' })
       setIsCreateOpen(false)
       setReloadKey((k) => k + 1)
     } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+      toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
     } finally {
       setIsSaving(false)
     }

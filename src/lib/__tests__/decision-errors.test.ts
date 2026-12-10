@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest'
+import {
+  MESSAGE_DECISION_CLOSE,
+  MESSAGE_DROITS_DECISION,
+  MESSAGE_ECHEANCE_PASSEE,
+  MESSAGE_INCONNU,
+  MESSAGE_RESEAU,
+  MESSAGE_SESSION,
+  messageErreurDecision,
+} from '../decision-errors'
+import { DecisionRefusError } from '../decisions'
+
+// Forme des erreurs renvoyées par supabase-js (PostgrestError).
+const pg = (code: string, message: string) => ({ code, message, details: null, hint: null })
+
+describe('messageErreurDecision (BAR-107)', () => {
+  it('traduit un refus de droits RLS', () => {
+    expect(
+      messageErreurDecision(pg('42501', 'new row violates row-level security policy for table "decision_versions"'))
+    ).toBe(MESSAGE_DROITS_DECISION)
+    expect(messageErreurDecision(pg('42501', 'permission denied for function create_decision'))).toBe(
+      MESSAGE_DROITS_DECISION
+    )
+  })
+
+  it('traduit le refus silencieux (aucune ligne modifiée)', () => {
+    expect(messageErreurDecision(new DecisionRefusError())).toBe(MESSAGE_DROITS_DECISION)
+  })
+
+  it('traduit une décision close', () => {
+    expect(messageErreurDecision(pg('P0001', 'decision_closed'))).toBe(MESSAGE_DECISION_CLOSE)
+  })
+
+  it("traduit une échéance passée", () => {
+    expect(messageErreurDecision(pg('P0001', 'decision_deadline_passed'))).toBe(MESSAGE_ECHEANCE_PASSEE)
+  })
+
+  it('reconnaît les gardes de la base avant le code générique 42501', () => {
+    expect(messageErreurDecision(pg('42501', 'decision_created_by_immutable'))).toMatch(/créateur/)
+    expect(messageErreurDecision(pg('42501', 'decision_version_immutable'))).toMatch(/version/)
+  })
+
+  it('traduit les validations de create_decision', () => {
+    expect(messageErreurDecision(pg('22023', 'decision_title_required'))).toBe(
+      'Le titre de la décision est obligatoire.'
+    )
+    expect(messageErreurDecision(pg('22023', 'decision_requires_version'))).toBe(
+      'Une décision doit avoir au moins une version.'
+    )
+    expect(messageErreurDecision(pg('22007', 'invalid input syntax for type timestamp with time zone: "x"'))).toMatch(
+      /invalide/
+    )
+  })
+
+  it('traduit les erreurs réseau et les délais dépassés', () => {
+    expect(messageErreurDecision(new TypeError('Failed to fetch'))).toBe(MESSAGE_RESEAU)
+    expect(messageErreurDecision(new TypeError('NetworkError when attempting to fetch resource.'))).toBe(MESSAGE_RESEAU)
+    expect(messageErreurDecision(new TypeError('Load failed'))).toBe(MESSAGE_RESEAU)
+    expect(messageErreurDecision(new Error('Supabase fetch timeout after 20000ms'))).toBe(MESSAGE_RESEAU)
+  })
+
+  it('traduit une session expirée', () => {
+    expect(messageErreurDecision(pg('PGRST301', 'JWT expired'))).toBe(MESSAGE_SESSION)
+  })
+
+  it("n'affiche jamais un message inconnu tel quel", () => {
+    const brut = 'duplicate key value violates something weird'
+    expect(messageErreurDecision(pg('XX000', brut))).toBe(MESSAGE_INCONNU)
+    expect(messageErreurDecision(new Error('boom'))).toBe(MESSAGE_INCONNU)
+    expect(messageErreurDecision(undefined)).toBe(MESSAGE_INCONNU)
+    expect(messageErreurDecision(null, 'Autre défaut')).toBe('Autre défaut')
+  })
+
+  it("ne confond pas un identifiant contenu dans un mot plus long", () => {
+    expect(messageErreurDecision(pg('XX000', 'xdecision_closedx'))).toBe(MESSAGE_INCONNU)
+  })
+})

@@ -43,16 +43,22 @@ const PROD_04_12 = {
   total: 'f65599f54f5f2ce111d30af7ef591e3d',
 }
 
+// Base de test fjicharmrcxzngaacgke après 20261209143000_decisions_droits_base
+// (BAR-107). Relevée le 09/12/2026 : la base de test porte aussi
+// 20261209120000_identites_membres_actifs (BAR-109, pas encore dans dev) ; le
+// rejeu PGlite dossier + BAR-109 y donne exactement l’empreinte de la base de
+// test (total ee3b31b2f0219a83716038963cd8e757). Valeurs ci-dessous : dossier
+// de cette branche seul (sans BAR-109).
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
-  contraintes: '3d28046ad79b7a2e1d2a915852491a22',
-  fonctions: 'da30bcdbef7d488074072828e734f67a',
-  index: '0245cff1919839a5007de47461671a17',
-  politiques: '4601afc9a3b145ce3f6b67f01ab28bef',
+  contraintes: '69999f77a40ad21c3264fa4ecc9ba123',
+  fonctions: '59c85240b4669240a779a17604379585',
+  index: 'e1bf3bcb15b231cd0275fbb7dd76bf07',
+  politiques: '6229610774c4d1288959a8037c3b174c',
   'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
-  triggers: 'db5ae8cf894b59a07bc05e22e4fb21e0',
+  triggers: 'b30a003b8d540cd7233bfdfd111b6226',
   types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: '34680dd0ebb0ffc5c2c31edba43ceaeb',
+  total: '53c23cce04f0c765da4285476157797c',
 }
 
 async function baseVierge() {

@@ -20,8 +20,8 @@ import {
 import { cn } from '@/lib/utils'
 import {
   computeParticipation,
+  addDecisionVersion,
   createDecisionComment,
-  createDecisionVersion,
   deleteDecision,
   deleteDecisionComment,
   deleteDecisionVersion,
@@ -37,6 +37,7 @@ import {
   type DecisionVote,
   type DecisionVoteValue,
 } from '@/lib/decisions'
+import { messageErreurDecision } from '@/lib/decision-errors'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { formatDeadline, formatShortDate, isDeadlineSoon, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
@@ -52,7 +53,7 @@ type Confirmation =
   | { kind: 'comment'; id: string }
 
 function errorToast(e: unknown) {
-  toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
+  toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
 }
 
 function versionLabel(decision: Decision, v: DecisionVersion): string {
@@ -123,7 +124,7 @@ export default function DecisionDetailPage() {
         setActiveMembers(m)
         if (v.length > 0) setActiveVersionId((v.find((x) => x.is_active) ?? v[v.length - 1]).id)
       } catch (e) {
-        if (!cancelled) setLoadError((e as Error).message)
+        if (!cancelled) setLoadError(messageErreurDecision(e))
       } finally {
         if (!cancelled) setIsLoading(false)
       }
@@ -252,9 +253,8 @@ export default function DecisionDetailPage() {
     if (!id || !user) return
     setIsSavingVersion(true)
     try {
-      const newVersion = await createDecisionVersion({
-        decision_id: id,
-        version_number: versions.length + 1,
+      // Numéro et auteur attribués par la base (BAR-107).
+      const newVersion = await addDecisionVersion(id, {
         title: draft.title || null,
         description: draft.description || null,
         media_url: draft.media_url || null,
@@ -271,7 +271,6 @@ export default function DecisionDetailPage() {
         music: draft.music || null,
         tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
         is_active: false,
-        created_by: user.id,
       })
       toast({ title: 'Version ajoutée' })
       setIsAddVersionOpen(false)
