@@ -51,6 +51,9 @@ const PROD_04_12 = {
 // de cette branche seul (sans BAR-109).
 // Puis 20261210140000_decision_version_verrouillee_membres (BAR-124, revue
 // BAR-33) : seule l’empreinte « fonctions » change (rejeu PGlite du 10/12/2026).
+// Relevée ensuite sur la base de test (10/12/2026, version 20261210140000) :
+// total 6081c1e6eafbc3617ee83eccba224fdd, identique au rejeu PGlite
+// dossier + BAR-109.
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
   contraintes: '9044f3e82dcd776a9056558b42d41623',
