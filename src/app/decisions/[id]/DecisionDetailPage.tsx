@@ -80,7 +80,7 @@ function DetailSkeleton() {
 export default function DecisionDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, isAdmin } = useAuth()
 
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -100,6 +100,8 @@ export default function DecisionDetailPage() {
   const [reloadKey, setReloadKey] = useState(0)
 
   const isCreator = !!user && decision?.created_by === user.id
+  // BAR-134 : la base autorise la gestion au créateur ou à un admin (lot 0) ; l'écran suit.
+  const canManage = isCreator || isAdmin
 
   useEffect(() => {
     let cancelled = false
@@ -378,7 +380,7 @@ export default function DecisionDetailPage() {
         >
           <ArrowLeft className="h-5 w-5" aria-hidden="true" />
         </Button>
-        {isCreator && (
+        {canManage && (
           <DecisionActionsMenu
             isClosed={isClosed}
             onToggleStatus={() => void onToggleStatus()}
@@ -435,7 +437,7 @@ export default function DecisionDetailPage() {
       <section className="space-y-3 pt-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-bold">Versions</h2>
-          {isCreator && !isClosed && (
+          {canManage && !isClosed && (
             <Button variant="outline" className="min-h-11" onClick={() => setIsAddVersionOpen(true)}>
               <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
               Ajouter une version
@@ -469,7 +471,7 @@ export default function DecisionDetailPage() {
             <CardHeader className="p-4 pb-2">
               <CardTitle className="flex items-center justify-between gap-2 text-base">
                 <span>{versionLabel(decision, activeVersion)}</span>
-                {isCreator && versions.length > 1 && (
+                {canManage && versions.length > 1 && (
                   <Button
                     variant="ghost"
                     size="icon"

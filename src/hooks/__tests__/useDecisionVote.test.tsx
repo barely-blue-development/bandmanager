@@ -159,6 +159,19 @@ describe('useDecisionVote', () => {
     expect(result.current.failure).toBeNull()
   })
 
+  it('refus de la base : failure.refusal renseigné et retry sans effet (BAR-134)', async () => {
+    upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })
+    const { result } = setup()
+    await act(() => result.current.cast('approve'))
+    expect(result.current.failure).toEqual({
+      action: 'vote',
+      value: 'approve',
+      refusal: 'Cette décision est close : les votes sont fermés.',
+    })
+    await act(() => result.current.retry())
+    expect(upsertDecisionVote).toHaveBeenCalledTimes(1)
+  })
+
   it('échec du retrait : le vote reste en place', async () => {
     deleteDecisionVote.mockRejectedValueOnce(new Error('offline'))
     const { result } = setup('approve')
@@ -216,6 +229,25 @@ describe('VoteCard', () => {
     await user.click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Refuser' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('vote refusé par la base (décision close) : message lisible, sans Réessayer (BAR-134)', async () => {
+    upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Cette décision est close : les votes sont fermés.')
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+  })
+
+  it('vote refusé par la base (échéance passée) : message lisible (BAR-134)', async () => {
+    upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_deadline_passed' })
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole('button', { name: 'Refuser' }))
+    expect(screen.getByRole('alert')).toHaveTextContent("L'échéance de cette décision est passée")
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
   })
 
   it('décision clôturée : pas de boutons, texte « Vote clos »', () => {
