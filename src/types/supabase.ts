@@ -1746,6 +1746,36 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_decision_version: {
+        Args: { p_decision_id: string; p_version?: Json }
+        Returns: {
+          content_text: string | null
+          content_urls: Json | null
+          created_at: string
+          created_by: string | null
+          date_option: string | null
+          decision_id: string
+          description: string | null
+          drive_file_id: string | null
+          drive_file_name: string | null
+          drive_mime_type: string | null
+          google_drive_url: string | null
+          id: string
+          is_active: boolean
+          media_url: string | null
+          music: string | null
+          publication_date: string | null
+          tags: string[] | null
+          title: string | null
+          version_number: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_versions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       count_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -1759,6 +1789,32 @@ export type Database = {
           p_to?: string
         }
         Returns: number
+      }
+      create_decision: {
+        Args: {
+          p_deadline?: string
+          p_description?: string
+          p_template_type: Database["public"]["Enums"]["decision_template_type"]
+          p_title: string
+          p_versions?: Json
+        }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          deadline: string | null
+          description: string | null
+          id: string
+          status: Database["public"]["Enums"]["decision_status"]
+          template_type: Database["public"]["Enums"]["decision_template_type"]
+          title: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decisions"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       get_activity_log: {
         Args: {

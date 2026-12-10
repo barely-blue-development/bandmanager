@@ -1,6 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
 import type { ActiveMember } from '@/lib/app-users'
+import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
+import type { Json } from '@/types/supabase'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 export type DecisionStatus = 'open' | 'closed'
@@ -100,10 +102,53 @@ export async function getDecision(id: string): Promise<Decision | null> {
   return data as Decision | null
 }
 
+// La RLS ne lève pas d'erreur quand un update ou un delete ne touche aucune
+// ligne (BAR-107 : non-créateur, décision supprimée entre-temps) : on demande
+// les lignes touchées et on transforme « zéro » en refus explicite.
+export class DecisionRefusError extends Error {
+  readonly code = CODE_REFUS_SILENCIEUX
+  constructor() {
+    super(CODE_REFUS_SILENCIEUX)
+    this.name = 'DecisionRefusError'
+  }
+}
+
+function exigerUneLigne(rows: unknown[] | null): void {
+  if (!rows || rows.length === 0) throw new DecisionRefusError()
+}
+
+/** Contenu d'une version, tel qu'attendu par les RPC create_decision / add_decision_version. */
+export type DecisionVersionDraft = Partial<
+  Pick<
+    DecisionVersion,
+    | 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option'
+    | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'publication_date'
+    | 'content_urls' | 'content_text' | 'music' | 'tags' | 'is_active'
+  >
+>
+
+export interface DecisionDraftInput {
+  title: string
+  description: string | null
+  template_type: DecisionTemplateType
+  deadline: string | null
+}
+
+/**
+ * Crée la décision et ses versions en une seule transaction (RPC create_decision,
+ * BAR-107). Le créateur, le statut et les numéros de version sont fixés par la base.
+ */
 export async function createDecision(
-  draft: Omit<Decision, 'id' | 'created_at' | 'updated_at'>
+  draft: DecisionDraftInput,
+  versions: DecisionVersionDraft[]
 ): Promise<Decision> {
-  const { data, error } = await supabase.from('decisions').insert(draft).select().single()
+  const { data, error } = await supabase.rpc('create_decision', {
+    p_title: draft.title,
+    p_template_type: draft.template_type,
+    p_description: draft.description ?? undefined,
+    p_deadline: draft.deadline ?? undefined,
+    p_versions: versions as unknown as Json,
+  })
   if (error) throw error
   return data as Decision
 }
@@ -112,13 +157,15 @@ export async function updateDecision(
   id: string,
   patch: Partial<Pick<Decision, 'title' | 'description' | 'status' | 'deadline'>>
 ): Promise<void> {
-  const { error } = await supabase.from('decisions').update(patch).eq('id', id)
+  const { data, error } = await supabase.from('decisions').update(patch).eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 export async function deleteDecision(id: string): Promise<void> {
-  const { error } = await supabase.from('decisions').delete().eq('id', id)
+  const { data, error } = await supabase.from('decisions').delete().eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 // --- Versions ---
@@ -134,25 +181,35 @@ export async function listDecisionVersions(decisionId: string): Promise<Decision
   return (data ?? []) as DecisionVersion[]
 }
 
-export async function createDecisionVersion(
-  draft: Omit<DecisionVersion, 'id' | 'created_at'>
+/**
+ * Ajoute une version (RPC add_decision_version, BAR-107) : le numéro et l'auteur
+ * sont attribués par la base, sans collision entre deux ajouts simultanés.
+ */
+export async function addDecisionVersion(
+  decisionId: string,
+  version: DecisionVersionDraft
 ): Promise<DecisionVersion> {
-  const { data, error } = await supabase.from('decision_versions').insert(draft).select().single()
+  const { data, error } = await supabase.rpc('add_decision_version', {
+    p_decision_id: decisionId,
+    p_version: version as unknown as Json,
+  })
   if (error) throw error
-  return data as DecisionVersion
+  return data as unknown as DecisionVersion
 }
 
 export async function updateDecisionVersion(
   id: string,
   patch: Partial<Pick<DecisionVersion, 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option' | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'publication_date' | 'content_urls' | 'content_text' | 'music' | 'tags' | 'is_active'>>
 ): Promise<void> {
-  const { error } = await supabase.from('decision_versions').update(patch).eq('id', id)
+  const { data, error } = await supabase.from('decision_versions').update(patch).eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 export async function deleteDecisionVersion(id: string): Promise<void> {
-  const { error } = await supabase.from('decision_versions').delete().eq('id', id)
+  const { data, error } = await supabase.from('decision_versions').delete().eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 // --- Votes ---
