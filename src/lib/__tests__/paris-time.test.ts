@@ -90,8 +90,16 @@ describe('aller-retour saisie → stockage → affichage', () => {
 
   it('formats de la carte et du détail de version', () => {
     const stocke = parisInputToIso('2026-12-10T18:00')!
-    expect(formatDeadline(stocke, "d MMM 'à' HH'h'mm")).toBe('10 déc. à 18h00')
-    expect(formatDeadline(stocke, "d MMMM yyyy 'à' HH'h'mm")).toBe('10 décembre 2026 à 18h00')
+    expect(formatDeadline(stocke, 'dayMonthTime')).toBe('10 déc. à 18h00')
+    expect(formatDeadline(stocke, 'longDateTime')).toBe('10 décembre 2026 à 18h00')
     expect(formatShortDate(parisInputToIso('2026-12-10T23:30')!)).toBe('10 déc. 2026')
+  })
+
+  it('heure de Paris même si le fuseau du navigateur change d’heure ce jour-là', () => {
+    // 14 mars 2027 : passage à l'heure d'été à New York (02:00 → 03:00 locale).
+    // 01:30Z = 02h30 à Paris, heure qui n'existe pas à New York ce jour-là :
+    // l'ancien affichage (date reconstruite dans le fuseau du navigateur) donnait 03h30.
+    expect(formatDeadline('2027-03-14T01:30:00+00:00')).toBe('14 mars 2027 à 02h30')
+    expect(formatShortDate('2026-12-31T23:30:00Z')).toBe('1 janv. 2027')
   })
 })
