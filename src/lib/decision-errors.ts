@@ -1,0 +1,84 @@
+// BAR-107 : messages d'erreur lisibles, en français, pour l'onglet Décisions.
+// Même esprit que auth-errors.ts (BAR-73) : les messages bruts de PostgREST ou
+// de Postgres (« new row violates row-level security policy… ») ne sont jamais
+// affichés tels quels. Tout cas inconnu reçoit un message générique.
+
+export const MESSAGE_DROITS_DECISION =
+  "Seul le créateur de la décision ou un administrateur peut faire cette action."
+export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes sont fermés.'
+export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
+export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
+export const MESSAGE_SESSION = 'Votre session a expiré. Reconnectez-vous puis réessayez.'
+export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un instant.'
+
+/** Code renvoyé par src/lib/decisions.ts quand la base n'a modifié aucune ligne. */
+export const CODE_REFUS_SILENCIEUX = 'decision_forbidden'
+
+interface ErreurDecouverte {
+  code: string
+  message: string
+}
+
+function decouvrir(err: unknown): ErreurDecouverte {
+  if (typeof err === 'string') return { code: '', message: err }
+  if (err && typeof err === 'object') {
+    const e = err as { code?: unknown; message?: unknown; name?: unknown }
+    return {
+      code: typeof e.code === 'string' ? e.code : '',
+      message: [e.name, e.message].filter((x) => typeof x === 'string').join(' '),
+    }
+  }
+  return { code: '', message: '' }
+}
+
+// Erreurs levées par les migrations 20261209143000_decisions_droits_base et
+// 20261210100000_decisions_versions_votes_durcissement : le message Postgres
+// est l'identifiant ci-dessous.
+const PAR_IDENTIFIANT: Array<[string, string]> = [
+  ['decision_closed', MESSAGE_DECISION_CLOSE],
+  ['decision_deadline_passed', MESSAGE_ECHEANCE_PASSEE],
+  ['decision_created_by_immutable', 'Le créateur d’une décision ne peut pas être modifié.'],
+  ['decision_version_immutable', 'Le numéro et l’auteur d’une version ne peuvent pas être modifiés.'],
+  ['decision_vote_immutable', 'Un vote ne peut pas être déplacé vers une autre décision.'],
+  // BAR-124 (20261210100000_decisions_versions_votes_durcissement).
+  [
+    'decision_version_locked',
+    'Cette version a déjà reçu des votes, ou la décision est close : elle ne peut plus être modifiée ni supprimée.',
+  ],
+  ['decision_title_required', 'Le titre de la décision est obligatoire.'],
+  ['decision_requires_version', 'Une décision doit avoir au moins une version.'],
+  ['decision_version_invalid', 'Le contenu de la version est invalide.'],
+  [CODE_REFUS_SILENCIEUX, MESSAGE_DROITS_DECISION],
+]
+
+/**
+ * Traduit une erreur Supabase de l'onglet Décisions en message français.
+ * `parDefaut` est renvoyé pour toute erreur non reconnue.
+ */
+export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU): string {
+  const { code, message } = decouvrir(err)
+
+  for (const [id, texte] of PAR_IDENTIFIANT) {
+    if (code === id || new RegExp(`\\b${id}\\b`).test(message)) return texte
+  }
+
+  // Droits : refus RLS (42501) ou absence de privilège.
+  if (code === '42501' || /row-level security|permission denied/i.test(message)) {
+    return MESSAGE_DROITS_DECISION
+  }
+  // Valeur saisie invalide (date, nombre, uuid…).
+  if (['22007', '22008', '22P02'].includes(code)) {
+    return 'Une valeur saisie est invalide (une date, par exemple). Vérifiez le formulaire.'
+  }
+  // Doublon (vote ou numéro de version déjà pris).
+  if (code === '23505') return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
+  // Élément supprimé entre-temps.
+  if (code === '23503' || code === 'PGRST116') return "Cette décision n'existe plus ou n'est plus accessible."
+  // Session.
+  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired|invalid jwt/i.test(message)) return MESSAGE_SESSION
+  // Réseau : fetch qui échoue (Chrome, Firefox, Safari) ou délai dépassé.
+  if (/failed to fetch|networkerror|network request failed|load failed|timeout|aborterror/i.test(message)) {
+    return MESSAGE_RESEAU
+  }
+  return parDefaut
+}

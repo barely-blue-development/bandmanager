@@ -15,7 +15,8 @@ test.describe('Carte (E2E mode)', () => {
     await page.getByTestId('venue-name').fill('La Flèche')
     await page.getByTestId('venue-type').click()
     await page.getByRole('option', { name: 'Salle' }).click()
-    await page.getByTestId('venue-address').fill('10 rue de la Paix')
+    // Le champ Adresse a été retiré du formulaire (9591900) : l'adresse vient de l'autocomplétion
+    // Google Places. La ville suffit à géocoder le lieu (coordonnées factices en mode E2E).
     await page.getByTestId('venue-city').fill('Paris')
     await page.getByTestId('venue-submit').click()
     await expect(page.getByText('Lieu créé', { exact: true })).toBeVisible()

@@ -31,7 +31,9 @@ test.describe('Authentication (E2E mode)', () => {
   test('bottom navigation is visible on mobile app pages', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 })
     await page.goto('/concerts?__e2e')
-    await expect(page.locator('nav')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Concerts' })).toBeVisible()
+    // Deux <nav> existent (DesktopNav masquée sous md, MobileNav) : on cible la barre du bas.
+    const mobileNav = page.getByRole('navigation', { name: 'Navigation mobile' })
+    await expect(mobileNav).toBeVisible()
+    await expect(mobileNav.getByRole('link', { name: 'Concerts' })).toBeVisible()
   })
 })

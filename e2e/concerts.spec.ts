@@ -39,7 +39,6 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('concert-doors').fill('19:00')
     await page.getByTestId('concert-soundcheck').fill('18:00')
     await page.getByTestId('concert-start').fill('20:30')
-    await page.getByTestId('concert-cachet').fill('100')
 
     await page.getByTestId('concert-submit').click()
     await expect(page.getByText('Concert créé', { exact: true })).toBeVisible()
@@ -48,12 +47,33 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByRole('link', { name: 'Le Molodoï' }).click()
     await expect(page.getByTestId('concert-detail')).toBeVisible()
 
+    // La fiche concert est désormais organisée en sections repliées par défaut
+    // (Informations : parking/captation ; Finances : transactions/balance ; Horaires : passages).
+    await page.getByTestId('concert-section-info').click()
+    await page.getByTestId('concert-section-finances').click()
+    await page.getByTestId('concert-section-horaires').click()
+
+    // Le champ « Cachet » a disparu du formulaire de concert (9591900) : les recettes sont
+    // désormais des transactions dont le groupe est bénéficiaire, saisies depuis la fiche.
+    await page.getByTestId('income-add').click()
+    await page.getByTestId('income-description').fill('Cachet')
+    await page.getByTestId('income-amount').fill('100')
+    // Chaque transaction a un payeur et un bénéficiaire : la salle paie le cachet au groupe.
+    await page.getByTestId('transaction-payer-toggle').click()
+    await page.getByTestId('transaction-payer-option').filter({ hasText: 'Le Molodoï' }).click()
+    await page.getByTestId('income-submit').click()
+    await expect(page.getByText('Transaction ajoutée', { exact: true })).toBeVisible()
+
     // Add manual expense
     await page.getByTestId('expense-add').click()
     await page.getByTestId('expense-description').fill('Essence')
     await page.getByTestId('expense-amount').fill('20')
+    // Le groupe paie (par défaut) ; le bénéficiaire est un tiers saisi via « Autre ».
+    await page.getByTestId('transaction-beneficiary-toggle').click()
+    await page.getByTestId('transaction-beneficiary-name').fill('Station-service')
     await page.getByTestId('expense-submit').click()
-    await expect(page.getByText('Dépense ajoutée', { exact: true })).toBeVisible()
+    // Dépenses et recettes partagent désormais le même toast « Transaction ajoutée ».
+    await expect(page.getByText('Transaction ajoutée', { exact: true })).toBeVisible()
 
     // Configure parking with price => synced expense
     await page.getByTestId('parking-manage').click()

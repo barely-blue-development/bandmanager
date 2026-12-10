@@ -4,7 +4,7 @@ import { navItems } from './nav-items'
 
 export function MobileNav() {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 safe-bottom md:hidden shadow-[0_-1px_10px_rgba(0,0,0,0.2)]">
+    <nav aria-label="Navigation mobile" className="fixed bottom-0 left-0 right-0 z-50 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 safe-bottom md:hidden shadow-[0_-1px_10px_rgba(0,0,0,0.2)]">
       <div className="flex h-16 items-center overflow-x-auto scrollbar-none scroll-smooth px-2 gap-1">
         {navItems.map(({ to, icon: Icon, label }) => (
           <NavLink

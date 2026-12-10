@@ -120,7 +120,7 @@ export function AddVersionDialog({
 
   return (
     <Dialog open={open} modal={dialogModal} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg border-zinc-800 bg-zinc-950">
+      <DialogContent className="max-w-lg border-border bg-background">
         <DialogHeader>
           <DialogTitle>
             Ajouter une version — V{versionNumber} ({TEMPLATE_CONFIG[templateType].label})
@@ -134,7 +134,7 @@ export function AddVersionDialog({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={`Version ${versionNumber}`}
-              className="border-zinc-800 bg-zinc-900/50"
+              className="border-border bg-muted"
             />
           </div>
 
@@ -145,7 +145,7 @@ export function AddVersionDialog({
                 value={driveUrl}
                 onChange={(e) => setDriveUrl(e.target.value)}
                 placeholder="https://drive.google.com/…"
-                className="border-zinc-800 bg-zinc-900/50"
+                className="border-border bg-muted"
               />
             </div>
           )}
@@ -157,7 +157,7 @@ export function AddVersionDialog({
                 type="datetime-local"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="border-zinc-800 bg-zinc-900/50"
+                className="border-border bg-muted"
               />
             </div>
           )}
@@ -171,23 +171,23 @@ export function AddVersionDialog({
                   type="datetime-local"
                   value={publicationDate}
                   onChange={(e) => setPublicationDate(e.target.value)}
-                  className="border-zinc-800 bg-zinc-900/50"
+                  className="border-border bg-muted"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label>Liste de contenus</Label>
                 {contentFiles.map((file, i) => (
-                  <div key={i} className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+                  <div key={i} className="flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2">
                     <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
-                    <span className="flex-1 truncate text-sm text-zinc-200">{file.name}</span>
+                    <span className="flex-1 truncate text-sm text-foreground">{file.name}</span>
                     <button
                       type="button"
                       onClick={() => removeContentFile(i)}
-                      className="shrink-0 text-zinc-400 hover:text-zinc-200"
-                      aria-label="Retirer le fichier"
+                      className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Retirer ${file.name}`}
                     >
-                      <X className="h-4 w-4" />
+                      <X className="h-5 w-5" />
                     </button>
                   </div>
                 ))}
@@ -195,7 +195,7 @@ export function AddVersionDialog({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                  className="w-full border-border bg-muted hover:bg-accent"
                   onClick={addContentFile}
                 >
                   <Plus className="mr-1.5 h-3.5 w-3.5 text-[#4285F4]" />
@@ -210,19 +210,19 @@ export function AddVersionDialog({
                   onChange={(e) => setContentText(e.target.value)}
                   placeholder="Texte de la publication…"
                   rows={3}
-                  className="border-zinc-800 bg-zinc-900/50"
+                  className="border-border bg-muted"
                 />
               </div>
 
               <div className="space-y-2">
                 <Label>Musique</Label>
                 <div className="relative">
-                  <Music className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
+                  <Music className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={music}
                     onChange={(e) => setMusic(e.target.value)}
                     placeholder="Artiste — Titre"
-                    className="border-zinc-800 bg-zinc-900/50 pl-9"
+                    className="border-border bg-muted pl-9"
                   />
                 </div>
               </div>
@@ -233,7 +233,7 @@ export function AddVersionDialog({
                   value={tags}
                   onChange={(e) => setTags(e.target.value)}
                   placeholder="rock, live, studio, …"
-                  className="border-zinc-800 bg-zinc-900/50"
+                  className="border-border bg-muted"
                 />
               </div>
             </>
@@ -243,23 +243,23 @@ export function AddVersionDialog({
           <div className="space-y-2">
             <Label>Fichier Google Drive (optionnel)</Label>
             {driveFile ? (
-              <div className="flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/50 px-3 py-2">
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-muted px-3 py-2">
                 <HardDrive className="h-4 w-4 shrink-0 text-[#4285F4]" />
-                <span className="flex-1 truncate text-sm text-zinc-200">{driveFile.name}</span>
+                <span className="flex-1 truncate text-sm text-foreground">{driveFile.name}</span>
                 <button
                   type="button"
                   onClick={() => setDriveFile(null)}
-                  className="shrink-0 text-zinc-400 hover:text-zinc-200"
-                  aria-label="Retirer le fichier"
+                  className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Retirer ${driveFile.name}`}
                 >
-                  <X className="h-4 w-4" />
+                  <X className="h-5 w-5" />
                 </button>
               </div>
             ) : (
               <Button
                 type="button"
                 variant="outline"
-                className="w-full border-zinc-700 bg-zinc-900/50 hover:bg-zinc-800"
+                className="w-full border-border bg-muted hover:bg-accent"
                 onClick={handlePickerClick}
               >
                 <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
@@ -276,7 +276,7 @@ export function AddVersionDialog({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Notes sur cette version…"
               rows={3}
-              className="border-zinc-800 bg-zinc-900/50"
+              className="border-border bg-muted"
             />
           </div>
 

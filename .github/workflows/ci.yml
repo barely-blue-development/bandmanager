@@ -68,3 +68,46 @@ jobs:
       # Aucune variable d'environnement n'est nécessaire à la compilation :
       # les VITE_* manquantes valent `undefined` dans le bundle de CI (jamais déployé).
       - run: npm run build
+
+  e2e:
+    name: E2E (Playwright)
+    # ubuntu-latest = 26.04, non supporté par Playwright 1.58 (« does not support
+    # chromium on ubuntu26.04-x64 ») : on fige 24.04 pour ce job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # Non bloquant tant que la suite est rouge sur dev (22/24 en échec, harnais
+    # inactif sous NODE_ENV=production : BAR-74 / PR #46). À retirer ensuite.
+    continue-on-error: true
+    # Aucun secret : le harnais e2e (src/lib/e2e.ts) simule le backend Supabase.
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - name: Version de Playwright
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - name: Cache des navigateurs Playwright
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # Les deux projets (chromium, Mobile Chrome) utilisent Chromium.
+      - name: Installer Chromium et ses dépendances système
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      # Le cache ne contient que le navigateur : les paquets système restent à installer.
+      - name: Installer les dépendances système (cache présent)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      - run: npm run test:e2e
+      - name: Publier le rapport Playwright
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7

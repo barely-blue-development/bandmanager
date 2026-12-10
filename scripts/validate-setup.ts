@@ -228,11 +228,6 @@ function validateEnvironmentVariables(): void {
       validate: (v) => !isPlaceholder(v) && v.length > 10,
     },
     {
-      name: "VITE_SPOTIFY_CLIENT_SECRET",
-      description: "Client Secret Spotify",
-      validate: (v) => !isPlaceholder(v) && v.length > 10,
-    },
-    {
       name: "VITE_LANGUAGETOOL_API_URL",
       description: "URL API LanguageTool",
       validate: (v) => v.includes("languagetool"),
@@ -531,49 +526,10 @@ async function validateMcpConnectivity(): Promise<void> {
     }
   }
 
-  // Test Spotify API connectivity
-  const spotifyClientId = env.VITE_SPOTIFY_CLIENT_ID;
-  const spotifyClientSecret = env.VITE_SPOTIFY_CLIENT_SECRET;
-  if (spotifyClientId && spotifyClientSecret && !isPlaceholder(spotifyClientId)) {
-    try {
-      const authString = Buffer.from(`${spotifyClientId}:${spotifyClientSecret}`).toString("base64");
-      const response = await fetch("https://accounts.spotify.com/api/token", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Authorization: `Basic ${authString}`,
-        },
-        body: "grant_type=client_credentials",
-        signal: AbortSignal.timeout(10000),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        if (data.access_token) {
-          logResult({
-            name: "Spotify API Connectivité",
-            status: "pass",
-            message: "Authentification Spotify réussie (client credentials)",
-          });
-        }
-      } else {
-        const errorData = await response.json().catch(() => ({}));
-        logResult({
-          name: "Spotify API Connectivité",
-          status: "fail",
-          message: `Échec authentification Spotify: ${response.status}`,
-          details: [errorData.error_description || errorData.error || "Vérifiez vos credentials"],
-        });
-      }
-    } catch (e) {
-      logResult({
-        name: "Spotify API Connectivité",
-        status: "fail",
-        message: "Impossible de contacter l'API Spotify",
-        details: [String(e)],
-      });
-    }
-  }
+  // Pas de test de connectivité Spotify ici : il exigerait le secret client,
+  // qui n'a pas sa place dans le .env du front (préfixe VITE_ = public, BAR-123).
+  // Si une intégration Spotify en a besoin, le secret va dans les secrets des
+  // fonctions edge Supabase et le test se fait côté fonction edge.
 
   // Test Google Maps API connectivity
   const mapsApiKey = env.VITE_GOOGLE_MAPS_API_KEY;

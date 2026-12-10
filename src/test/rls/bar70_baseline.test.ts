@@ -43,16 +43,27 @@ const PROD_04_12 = {
   total: 'f65599f54f5f2ce111d30af7ef591e3d',
 }
 
+// Base de test fjicharmrcxzngaacgke après 20261210100000_decisions_versions_votes_durcissement
+// (BAR-124). Relevée le 10/12/2026 : la base de test porte aussi
+// 20261209120000_identites_membres_actifs (BAR-109, pas encore dans dev) ; le
+// rejeu PGlite dossier + BAR-109 y donne exactement l’empreinte de la base de
+// test (total 8f5c21849a3c8f446f4dee32f34e284f). Valeurs ci-dessous : dossier
+// de cette branche seul (sans BAR-109).
+// Puis 20261210140000_decision_version_verrouillee_membres (BAR-124, revue
+// BAR-33) : seule l’empreinte « fonctions » change (rejeu PGlite du 10/12/2026).
+// Relevée ensuite sur la base de test (10/12/2026, version 20261210140000) :
+// total 6081c1e6eafbc3617ee83eccba224fdd, identique au rejeu PGlite
+// dossier + BAR-109.
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
-  contraintes: '3d28046ad79b7a2e1d2a915852491a22',
-  fonctions: 'da30bcdbef7d488074072828e734f67a',
-  index: '0245cff1919839a5007de47461671a17',
-  politiques: '4601afc9a3b145ce3f6b67f01ab28bef',
+  contraintes: '9044f3e82dcd776a9056558b42d41623',
+  fonctions: '00c4c90da0246cc02467ec976cb9b4b7',
+  index: 'e7f251e791ff8d1d47490d85153c90d3',
+  politiques: '6229610774c4d1288959a8037c3b174c',
   'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
-  triggers: 'db5ae8cf894b59a07bc05e22e4fb21e0',
+  triggers: '10a9dce0bc017de6f73284fa903f4169',
   types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: '34680dd0ebb0ffc5c2c31edba43ceaeb',
+  total: '1e5d5fbce480fa9476a00b28541272fd',
 }
 
 async function baseVierge() {

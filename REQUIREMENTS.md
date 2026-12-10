@@ -1114,7 +1114,7 @@ SLACK_WEBHOOK_URL=
 # LanguageTool
 LANGUAGETOOL_API_URL=
 
-# Spotify
+# Spotify (secret de fonction edge : `supabase secrets set`, jamais de préfixe VITE_)
 SPOTIFY_CLIENT_ID=
 SPOTIFY_CLIENT_SECRET=
 

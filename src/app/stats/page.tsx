@@ -131,7 +131,7 @@ export default function StatsPage() {
                   <div className="flex justify-between items-end text-sm font-medium">
                     <div className="flex flex-col">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Recettes</span>
-                      <span className="text-green-600 dark:text-green-500 font-semibold">{formatEUR(dashboard.kpis.revenueTotal)}</span>
+                      <span className="text-green-600 dark:text-green-500 font-semibold" data-testid="kpi-revenue-total">{formatEUR(dashboard.kpis.revenueTotal)}</span>
                     </div>
                     <div className="flex flex-col items-center">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Balance</span>
@@ -144,7 +144,7 @@ export default function StatsPage() {
                     </div>
                     <div className="flex flex-col text-right">
                       <span className="text-muted-foreground text-xs uppercase tracking-wider">Dépenses</span>
-                      <span className="text-destructive font-semibold">{formatEUR(dashboard.kpis.expensesTotal)}</span>
+                      <span className="text-destructive font-semibold" data-testid="kpi-expenses-total">{formatEUR(dashboard.kpis.expensesTotal)}</span>
                     </div>
                   </div>
 

@@ -1,5 +1,8 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import type { ActiveMember } from '@/lib/app-users'
+import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
+import type { Json } from '@/types/supabase'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 export type DecisionStatus = 'open' | 'closed'
@@ -77,7 +80,7 @@ export const TEMPLATE_CONFIG: Record<DecisionTemplateType, TemplateConfig> = {
 export const VOTE_CONFIG: Record<DecisionVoteValue, { label: string; color: string }> = {
   approve: { label: 'Approuver', color: 'text-emerald-500' },
   reject:  { label: 'Refuser',   color: 'text-red-500' },
-  abstain: { label: "S'abstenir", color: 'text-zinc-400' },
+  abstain: { label: "S'abstenir", color: 'text-muted-foreground' },
 }
 
 // --- Decisions ---
@@ -99,10 +102,53 @@ export async function getDecision(id: string): Promise<Decision | null> {
   return data as Decision | null
 }
 
+// La RLS ne lève pas d'erreur quand un update ou un delete ne touche aucune
+// ligne (BAR-107 : non-créateur, décision supprimée entre-temps) : on demande
+// les lignes touchées et on transforme « zéro » en refus explicite.
+export class DecisionRefusError extends Error {
+  readonly code = CODE_REFUS_SILENCIEUX
+  constructor() {
+    super(CODE_REFUS_SILENCIEUX)
+    this.name = 'DecisionRefusError'
+  }
+}
+
+function exigerUneLigne(rows: unknown[] | null): void {
+  if (!rows || rows.length === 0) throw new DecisionRefusError()
+}
+
+/** Contenu d'une version, tel qu'attendu par les RPC create_decision / add_decision_version. */
+export type DecisionVersionDraft = Partial<
+  Pick<
+    DecisionVersion,
+    | 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option'
+    | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'publication_date'
+    | 'content_urls' | 'content_text' | 'music' | 'tags' | 'is_active'
+  >
+>
+
+export interface DecisionDraftInput {
+  title: string
+  description: string | null
+  template_type: DecisionTemplateType
+  deadline: string | null
+}
+
+/**
+ * Crée la décision et ses versions en une seule transaction (RPC create_decision,
+ * BAR-107). Le créateur, le statut et les numéros de version sont fixés par la base.
+ */
 export async function createDecision(
-  draft: Omit<Decision, 'id' | 'created_at' | 'updated_at'>
+  draft: DecisionDraftInput,
+  versions: DecisionVersionDraft[]
 ): Promise<Decision> {
-  const { data, error } = await supabase.from('decisions').insert(draft).select().single()
+  const { data, error } = await supabase.rpc('create_decision', {
+    p_title: draft.title,
+    p_template_type: draft.template_type,
+    p_description: draft.description ?? undefined,
+    p_deadline: draft.deadline ?? undefined,
+    p_versions: versions as unknown as Json,
+  })
   if (error) throw error
   return data as Decision
 }
@@ -111,13 +157,15 @@ export async function updateDecision(
   id: string,
   patch: Partial<Pick<Decision, 'title' | 'description' | 'status' | 'deadline'>>
 ): Promise<void> {
-  const { error } = await supabase.from('decisions').update(patch).eq('id', id)
+  const { data, error } = await supabase.from('decisions').update(patch).eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 export async function deleteDecision(id: string): Promise<void> {
-  const { error } = await supabase.from('decisions').delete().eq('id', id)
+  const { data, error } = await supabase.from('decisions').delete().eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 // --- Versions ---
@@ -133,25 +181,35 @@ export async function listDecisionVersions(decisionId: string): Promise<Decision
   return (data ?? []) as DecisionVersion[]
 }
 
-export async function createDecisionVersion(
-  draft: Omit<DecisionVersion, 'id' | 'created_at'>
+/**
+ * Ajoute une version (RPC add_decision_version, BAR-107) : le numéro et l'auteur
+ * sont attribués par la base, sans collision entre deux ajouts simultanés.
+ */
+export async function addDecisionVersion(
+  decisionId: string,
+  version: DecisionVersionDraft
 ): Promise<DecisionVersion> {
-  const { data, error } = await supabase.from('decision_versions').insert(draft).select().single()
+  const { data, error } = await supabase.rpc('add_decision_version', {
+    p_decision_id: decisionId,
+    p_version: version as unknown as Json,
+  })
   if (error) throw error
-  return data as DecisionVersion
+  return data as unknown as DecisionVersion
 }
 
 export async function updateDecisionVersion(
   id: string,
   patch: Partial<Pick<DecisionVersion, 'title' | 'description' | 'media_url' | 'google_drive_url' | 'date_option' | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'publication_date' | 'content_urls' | 'content_text' | 'music' | 'tags' | 'is_active'>>
 ): Promise<void> {
-  const { error } = await supabase.from('decision_versions').update(patch).eq('id', id)
+  const { data, error } = await supabase.from('decision_versions').update(patch).eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 export async function deleteDecisionVersion(id: string): Promise<void> {
-  const { error } = await supabase.from('decision_versions').delete().eq('id', id)
+  const { data, error } = await supabase.from('decision_versions').delete().eq('id', id).select('id')
   if (error) throw error
+  exigerUneLigne(data)
 }
 
 // --- Votes ---
@@ -164,6 +222,16 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
     .eq('decision_id', decisionId)
   if (error) throw error
   return (data ?? []) as DecisionVote[]
+}
+
+export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'vote'>
+
+/** Tous les votes visibles (une ligne par votant et par décision) — sert à la liste. */
+export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase.from('decision_votes').select('decision_id, user_id, vote')
+  if (error) throw error
+  return (data ?? []) as DecisionVoteSummary[]
 }
 
 export async function upsertDecisionVote(
@@ -214,4 +282,86 @@ export async function createDecisionComment(
 export async function deleteDecisionComment(id: string): Promise<void> {
   const { error } = await supabase.from('decision_comments').delete().eq('id', id)
   if (error) throw error
+}
+
+// --- Participation & regroupement (fonctions pures, testées) ---
+
+export type MemberVoteStatus = 'voted' | 'pending' | 'unknown'
+
+export interface MemberParticipation {
+  member: ActiveMember
+  status: MemberVoteStatus
+  vote: DecisionVoteValue | null
+}
+
+export interface DecisionParticipation {
+  /** Nombre de membres actifs ayant voté (x de « x/y ont voté »). */
+  voted: number
+  /** Nombre de membres actifs (y). */
+  total: number
+  /** Ordre : en attente d'abord, puis inconnus, puis votants ; alphabétique à l'intérieur. */
+  members: MemberParticipation[]
+  /** Prénoms des membres dont on sait qu'ils n'ont pas voté. */
+  pendingNames: string[]
+  /** `false` si l'on ne peut pas identifier tous les votants (droits de lecture limités). */
+  complete: boolean
+}
+
+const STATUS_ORDER: Record<MemberVoteStatus, number> = { pending: 0, unknown: 1, voted: 2 }
+
+/**
+ * Participation à une décision : le dénominateur est le nombre de **membres actifs**,
+ * pas le nombre de votes. Les votes de personnes qui ne sont plus membres actifs sont ignorés
+ * quand la correspondance est complète.
+ */
+export function computeParticipation(
+  members: ActiveMember[],
+  votes: Pick<DecisionVote, 'user_id' | 'vote'>[],
+  identitiesComplete: boolean
+): DecisionParticipation {
+  const voteByUid = new Map(votes.map((v) => [v.user_id, v.vote]))
+  const rows: MemberParticipation[] = members.map((member) => {
+    const uid = member.authUids.find((u) => voteByUid.has(u))
+    if (uid) return { member, status: 'voted', vote: voteByUid.get(uid) ?? null }
+    if (identitiesComplete || member.authUids.length > 0) return { member, status: 'pending', vote: null }
+    return { member, status: 'unknown', vote: null }
+  })
+  rows.sort(
+    (a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.member.name.localeCompare(b.member.name, 'fr')
+  )
+  const total = members.length
+  const voted = identitiesComplete
+    ? rows.filter((r) => r.status === 'voted').length
+    : Math.min(new Set(votes.map((v) => v.user_id)).size, total)
+  return {
+    voted,
+    total,
+    members: rows,
+    pendingNames: identitiesComplete ? rows.filter((r) => r.status === 'pending').map((r) => r.member.name) : [],
+    complete: identitiesComplete,
+  }
+}
+
+export interface GroupedDecisions<T extends Decision = Decision> {
+  /** Ouvertes, sans vote de l'utilisateur courant. */
+  toVote: T[]
+  /** Ouvertes, avec un vote de l'utilisateur courant. */
+  inProgress: T[]
+  closed: T[]
+}
+
+/** Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ». */
+export function groupDecisionsForUser<T extends Decision>(
+  decisions: T[],
+  votes: Pick<DecisionVote, 'decision_id' | 'user_id'>[],
+  userId: string | null | undefined
+): GroupedDecisions<T> {
+  const mine = new Set(votes.filter((v) => !!userId && v.user_id === userId).map((v) => v.decision_id))
+  const result: GroupedDecisions<T> = { toVote: [], inProgress: [], closed: [] }
+  for (const d of decisions) {
+    if (d.status === 'closed') result.closed.push(d)
+    else if (mine.has(d.id)) result.inProgress.push(d)
+    else result.toVote.push(d)
+  }
+  return result
 }
