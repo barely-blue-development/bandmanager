@@ -22,6 +22,7 @@ import {
   type DecisionVoteSummary,
 } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
+import { parisInputToIso } from '@/lib/paris-time'
 import { cn } from '@/lib/utils'
 import { CreateDecisionDialog, type DecisionDraft } from './CreateDecisionDialog'
 import { DecisionCard } from './DecisionCard'
@@ -98,18 +99,19 @@ export default function DecisionsPage() {
           title: draft.title,
           description: draft.description || null,
           template_type: draft.template_type,
-          deadline: draft.deadline || null,
+          // Heure de Paris → instant UTC (BAR-35).
+          deadline: parisInputToIso(draft.deadline),
         },
         [{
           title: draft.version.title || null,
           description: draft.version.description || null,
           media_url: draft.version.media_url || null,
           google_drive_url: draft.version.google_drive_url || null,
-          date_option: draft.version.date_option || null,
+          date_option: parisInputToIso(draft.version.date_option),
           drive_file_id: draft.version.drive_file_id || null,
           drive_file_name: draft.version.drive_file_name || null,
           drive_mime_type: draft.version.drive_mime_type || null,
-          publication_date: draft.version.publication_date || null,
+          publication_date: parisInputToIso(draft.version.publication_date),
           content_urls: draft.version.content_files.length
             ? draft.version.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
             : null,

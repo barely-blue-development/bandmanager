@@ -10,9 +10,10 @@
  */
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { PARIS_TIME_ZONE, parisOffsetMinutes } from '@/lib/paris-time'
 import type { Database } from '@/types/supabase'
 
-export const ACTIVITY_TIME_ZONE = 'Europe/Paris'
+export const ACTIVITY_TIME_ZONE = PARIS_TIME_ZONE
 export const ACTIVITY_PAGE_SIZE = 50
 
 type GetActivityLogFn = Database['public']['Functions']['get_activity_log']
@@ -121,19 +122,6 @@ export function parisYmd(instant: Date): string {
     month: '2-digit',
     day: '2-digit',
   }).format(instant)
-}
-
-/** Décalage de Paris (en minutes, ex. 60 ou 120) à un instant donné. */
-function parisOffsetMinutes(instant: Date): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: ACTIVITY_TIME_ZONE,
-    timeZoneName: 'longOffset',
-  }).formatToParts(instant)
-  const tz = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT'
-  const match = /GMT([+-])(\d{2}):?(\d{2})?/.exec(tz)
-  if (!match) return 0
-  const sign = match[1] === '-' ? -1 : 1
-  return sign * (Number(match[2]) * 60 + Number(match[3] ?? 0))
 }
 
 /** Ajoute `days` jours à une date calendaire (sans passer par un fuseau). */
