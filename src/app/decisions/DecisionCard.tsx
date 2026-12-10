@@ -20,7 +20,7 @@ interface DecisionCardProps {
 export function DecisionCard({ decision, myVote, voted, total, highlight = false }: DecisionCardProps) {
   const Icon = TEMPLATE_ICONS[decision.template_type]
   const isClosed = decision.status === 'closed'
-  const deadline = formatDeadline(decision.deadline, "d MMM 'à' HH'h'mm")
+  const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
 
   return (
     <Link

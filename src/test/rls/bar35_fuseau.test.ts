@@ -67,7 +67,7 @@ describe('BAR-35 : instant stocké pour une saisie à l’heure de Paris', () =>
   }, 120_000)
   afterAll(() => db.close())
 
-  it('avant le correctif : la valeur brute du champ était lue comme de l’UTC (18:00Z = 19h00 à Paris)', async () => {
+  it('une valeur brute sans fuseau est lue comme de l’UTC par la base (raison du correctif : 18:00Z = 19h00 à Paris)', async () => {
     const r = await creer(db, '2027-12-10T18:00', '2027-12-10T18:00', '2027-12-10T18:00')
     expect(r.deadline).toBe('2027-12-10T18:00Z')
   })

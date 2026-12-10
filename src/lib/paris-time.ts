@@ -83,11 +83,54 @@ export function isoToParisInput(iso: string | null | undefined): string {
 }
 
 /**
- * Date « locale » du navigateur dont les champs (jour, heure…) sont ceux de Paris à
- * cet instant : à passer à `format` de date-fns pour afficher l'heure de Paris.
- * Ne pas l'utiliser pour des calculs d'instants.
+ * Formats d'affichage d'un instant à l'heure de Paris :
+ * - `date` : « 10 déc. 2026 »
+ * - `dateTime` : « 10 déc. 2026 à 18h00 »
+ * - `dayMonthTime` : « 10 déc. à 18h00 » (carte)
+ * - `longDateTime` : « 10 décembre 2026 à 18h00 » (détail de version)
  */
-export function toParisWallClockDate(instant: Date): Date {
-  const w = parisWallClock(instant)
-  return new Date(w.year, w.month - 1, w.day, w.hour, w.minute)
+export type ParisDateStyle = 'date' | 'dateTime' | 'dayMonthTime' | 'longDateTime'
+
+const PARIS_FORMATTERS = {
+  short: new Intl.DateTimeFormat('fr-FR', {
+    timeZone: PARIS_TIME_ZONE,
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }),
+  long: new Intl.DateTimeFormat('fr-FR', {
+    timeZone: PARIS_TIME_ZONE,
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }),
+}
+
+/**
+ * Affiche un instant à l'heure de Paris. Le formatage se fait directement dans le
+ * fuseau de Paris (`Intl`) : on ne reconstruit jamais de date dans le fuseau du
+ * navigateur, qui décalait l'heure quand ce fuseau changeait lui-même d'heure ce
+ * jour-là (ex. 14 mars à New York, remarque de revue BAR-35).
+ * Instant invalide → `RangeError`.
+ */
+export function formatParis(instant: Date, style: ParisDateStyle): string {
+  const formatter = style === 'longDateTime' ? PARIS_FORMATTERS.long : PARIS_FORMATTERS.short
+  const parts = formatter.formatToParts(instant)
+  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? ''
+  const day = `${get('day')} ${get('month')}`
+  const time = `${get('hour')}h${get('minute')}`
+  switch (style) {
+    case 'date':
+      return `${day} ${get('year')}`
+    case 'dayMonthTime':
+      return `${day} à ${time}`
+    default:
+      return `${day} ${get('year')} à ${time}`
+  }
 }

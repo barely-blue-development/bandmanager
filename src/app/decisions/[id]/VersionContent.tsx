@@ -5,7 +5,7 @@ import type { DecisionTemplateType, DecisionVersion } from '@/lib/decisions'
 import { formatDeadline } from '../decision-ui'
 
 function fmtDate(iso: string | null): string {
-  return formatDeadline(iso, "d MMMM yyyy 'à' HH'h'mm") ?? '—'
+  return formatDeadline(iso, 'longDateTime') ?? '—'
 }
 
 function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: string; mimeType: string }) {

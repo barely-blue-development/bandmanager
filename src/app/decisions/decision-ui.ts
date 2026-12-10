@@ -1,10 +1,9 @@
 import { Calendar, Film, FileText, Image, Minus, Smartphone, ThumbsDown, ThumbsUp, ToggleLeft } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { format, parseISO } from 'date-fns'
-import { fr } from 'date-fns/locale'
+import { parseISO } from 'date-fns'
 
 import type { DecisionTemplateType, DecisionVoteValue } from '@/lib/decisions'
-import { toParisWallClockDate } from '@/lib/paris-time'
+import { formatParis, type ParisDateStyle } from '@/lib/paris-time'
 
 /** Ordre d'affichage des boutons de vote (BAR-104 : système inchangé). */
 export const VOTE_ORDER: DecisionVoteValue[] = ['approve', 'abstain', 'reject']
@@ -60,10 +59,10 @@ export const VOTE_STYLES: Record<DecisionVoteValue, { text: string; selected: st
  * instant : on l'affiche à l'heure de Paris, celle de la saisie, quel que soit le fuseau
  * du navigateur (BAR-35).
  */
-export function formatDeadline(iso: string | null, pattern = "d MMM yyyy 'à' HH'h'mm"): string | null {
+export function formatDeadline(iso: string | null, style: ParisDateStyle = 'dateTime'): string | null {
   if (!iso) return null
   try {
-    return format(toParisWallClockDate(parseISO(iso)), pattern, { locale: fr })
+    return formatParis(parseISO(iso), style)
   } catch {
     return null
   }
@@ -71,7 +70,7 @@ export function formatDeadline(iso: string | null, pattern = "d MMM yyyy 'à' HH
 
 export function formatShortDate(iso: string): string {
   try {
-    return format(toParisWallClockDate(parseISO(iso)), 'd MMM yyyy', { locale: fr })
+    return formatParis(parseISO(iso), 'date')
   } catch {
     return iso
   }
