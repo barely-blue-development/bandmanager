@@ -38,6 +38,7 @@ describe('messageErreurDecision (BAR-107)', () => {
   it('reconnaît les gardes de la base avant le code générique 42501', () => {
     expect(messageErreurDecision(pg('42501', 'decision_created_by_immutable'))).toMatch(/créateur/)
     expect(messageErreurDecision(pg('42501', 'decision_version_immutable'))).toMatch(/version/)
+    expect(messageErreurDecision(pg('42501', 'decision_version_locked'))).toMatch(/déjà reçu des votes/)
   })
 
   it('traduit les validations de create_decision', () => {
