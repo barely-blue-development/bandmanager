@@ -49,16 +49,18 @@ const PROD_04_12 = {
 // rejeu PGlite dossier + BAR-109 y donne exactement l’empreinte de la base de
 // test (total 8f5c21849a3c8f446f4dee32f34e284f). Valeurs ci-dessous : dossier
 // de cette branche seul (sans BAR-109).
+// Puis 20261210140000_decision_version_verrouillee_membres (BAR-124, revue
+// BAR-33) : seule l’empreinte « fonctions » change (rejeu PGlite du 10/12/2026).
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
   contraintes: '9044f3e82dcd776a9056558b42d41623',
-  fonctions: '8ed1791ae5123426f3bb86071d7eb800',
+  fonctions: '00c4c90da0246cc02467ec976cb9b4b7',
   index: 'e7f251e791ff8d1d47490d85153c90d3',
   politiques: '6229610774c4d1288959a8037c3b174c',
   'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
   triggers: '10a9dce0bc017de6f73284fa903f4169',
   types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: 'd54f32e333b4768ab744da8fa54743e8',
+  total: '1e5d5fbce480fa9476a00b28541272fd',
 }
 
 async function baseVierge() {

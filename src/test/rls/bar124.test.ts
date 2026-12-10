@@ -21,6 +21,8 @@ const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 const ROLLBACK = read('supabase/rollback/20261210100000_decisions_versions_votes_durcissement_rollback.sql')
+const GARDE = read('supabase/migrations/20261210140000_decision_version_verrouillee_membres.sql')
+const GARDE_ROLLBACK = read('supabase/rollback/20261210140000_decision_version_verrouillee_membres_rollback.sql')
 
 const U_CREATEUR = '00000000-0000-0000-0000-000000124b01'
 const U_AUTRE = '00000000-0000-0000-0000-000000124c01'
@@ -176,6 +178,38 @@ describe('BAR-124 : versions votées verrouillées, votes cohérents', () => {
       await tmp.close()
     }
   }, 120_000)
+})
+
+// Revue sécurité BAR-33 : decision_version_verrouillee ne répond qu'aux membres actifs.
+describe('BAR-124 : decision_version_verrouillee réservée aux membres actifs', () => {
+  const U_ANCIEN = '00000000-0000-0000-0000-000000124f01'
+  let db: PGlite
+  const verrouillee = () =>
+    as(db, U_ANCIEN, () => val<boolean>(db, `select public.decision_version_verrouillee($1) as v`, [V_A1]))
+
+  beforeAll(async () => {
+    db = await nouvelleBase()
+    await db.exec(`
+      insert into public.app_users (email, name, role, is_active) values ('ancien@bar124.test','Ancien','member',false);
+      insert into auth.users (id, email, email_confirmed_at) values ('${U_ANCIEN}','ancien@bar124.test',now());
+      insert into public.app_user_identities (auth_uid, email) values ('${U_ANCIEN}','ancien@bar124.test')
+      on conflict (auth_uid) do nothing;`)
+  }, 120_000)
+  afterAll(() => db.close())
+
+  it('un membre actif voit la version votée verrouillée, un ancien membre obtient false', async () => {
+    expect(
+      await as(db, U_AUTRE, () => val<boolean>(db, `select public.decision_version_verrouillee($1) as v`, [V_A1])),
+    ).toBe(true)
+    expect(await verrouillee()).toBe(false)
+  })
+
+  it('le retour arrière retire la garde, puis la migration se rejoue', async () => {
+    await db.exec(GARDE_ROLLBACK)
+    expect(await verrouillee()).toBe(true)
+    await db.exec(GARDE)
+    expect(await verrouillee()).toBe(false)
+  })
 })
 
 // Le fichier pgTAP lui-même, exécuté sur PGlite avec le mini-pgTAP de BAR-6

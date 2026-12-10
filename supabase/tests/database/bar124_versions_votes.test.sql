@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(27);
+select plan(30);
 
 -- ---------------------------------------------------------------------------
 -- Données de test (en tant que postgres)
@@ -18,16 +18,19 @@ select plan(27);
 insert into public.app_users (email, name, role, is_active) values
   ('admin@bar124.test', 'Admin', 'admin', true),
   ('createur@bar124.test', 'Créateur', 'member', true),
-  ('autre@bar124.test', 'Autre', 'member', true);
+  ('autre@bar124.test', 'Autre', 'member', true),
+  ('ancien@bar124.test', 'Ancien', 'member', false);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-0000-0000-000000124a01', 'admin@bar124.test', now()),
   ('00000000-0000-0000-0000-000000124b01', 'createur@bar124.test', now()),
-  ('00000000-0000-0000-0000-000000124c01', 'autre@bar124.test', now());
+  ('00000000-0000-0000-0000-000000124c01', 'autre@bar124.test', now()),
+  ('00000000-0000-0000-0000-000000124f01', 'ancien@bar124.test', now());
 insert into public.app_user_identities (auth_uid, email) values
   ('00000000-0000-0000-0000-000000124a01', 'admin@bar124.test'),
   ('00000000-0000-0000-0000-000000124b01', 'createur@bar124.test'),
-  ('00000000-0000-0000-0000-000000124c01', 'autre@bar124.test')
+  ('00000000-0000-0000-0000-000000124c01', 'autre@bar124.test'),
+  ('00000000-0000-0000-0000-000000124f01', 'ancien@bar124.test')
 on conflict (auth_uid) do nothing;
 
 -- DA : ouverte, A1 votée, A2 sans vote. DB : ouverte, B1. DC : close, C1 sans
@@ -188,6 +191,20 @@ select is((select count(*)::int from public.decision_votes
 -- ---------------------------------------------------------------------------
 select is(has_function_privilege('anon', 'public.decision_version_verrouillee(uuid)', 'execute'), false,
   'anon ne peut pas appeler decision_version_verrouillee');
+
+-- Un compte authentifié qui n'est pas membre actif n'apprend rien (BAR-33).
+select pg_temp.login('00000000-0000-0000-0000-000000124f01');
+set local role authenticated;
+select is(public.decision_version_verrouillee('00000000-0000-0000-0000-0000001240a2'), false,
+  'non-membre : decision_version_verrouillee renvoie false sur une version votée');
+reset role;
+select pg_temp.login('00000000-0000-0000-0000-000000124c01');
+set local role authenticated;
+select is(public.decision_version_verrouillee('00000000-0000-0000-0000-0000001240a2'), true,
+  'membre actif : decision_version_verrouillee renvoie true sur une version votée');
+select is(public.decision_version_verrouillee('00000000-0000-0000-0000-0000001240e1'), false,
+  'membre actif : decision_version_verrouillee renvoie false sur une version libre');
+reset role;
 
 select finish();
 rollback;
