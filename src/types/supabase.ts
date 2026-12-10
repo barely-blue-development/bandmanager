@@ -1851,6 +1851,10 @@ export type Database = {
         }[]
       }
       get_user_email: { Args: never; Returns: string }
+      identite_visible_par_membre: {
+        Args: { p_email: string }
+        Returns: boolean
+      }
       is_active_user: { Args: never; Returns: boolean }
       is_admin_user: { Args: never; Returns: boolean }
       log_sign_out: { Args: never; Returns: undefined }

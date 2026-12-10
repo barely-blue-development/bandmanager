@@ -54,16 +54,20 @@ const PROD_04_12 = {
 // Relevée ensuite sur la base de test (10/12/2026, version 20261210140000) :
 // total 6081c1e6eafbc3617ee83eccba224fdd, identique au rejeu PGlite
 // dossier + BAR-109.
+// Puis 20261210180000_identites_membres_actifs (BAR-109, renumérotée depuis
+// 20261209120000 pour rester postérieure à toutes les versions de dev) : seules
+// « fonctions » et « politiques » changent ; total 6081c1e6eafbc3617ee83eccba224fdd,
+// celui de la base de test qui porte déjà cette migration.
 const BASE_TEST_08_12 = {
   colonnes: '47f90c29b4d658cbcce00838a05d2b99',
   contraintes: '9044f3e82dcd776a9056558b42d41623',
-  fonctions: '00c4c90da0246cc02467ec976cb9b4b7',
+  fonctions: '55c16975ccc17d5cc6906ace07019949',
   index: 'e7f251e791ff8d1d47490d85153c90d3',
-  politiques: '6229610774c4d1288959a8037c3b174c',
+  politiques: '527b82f08143391ce00adad8283449da',
   'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
   triggers: '10a9dce0bc017de6f73284fa903f4169',
   types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: '1e5d5fbce480fa9476a00b28541272fd',
+  total: '6081c1e6eafbc3617ee83eccba224fdd',
 }
 
 async function baseVierge() {
