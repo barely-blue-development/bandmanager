@@ -6,10 +6,11 @@
   "description": "Application PWA mobile-first pour la gestion de groupes musicaux - Fusion de Gigator et Validator",
   "scripts": {
     "validate": "npx tsx scripts/validate-setup.ts",
+    "check:public-env": "node scripts/check-public-env.mjs",
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "node scripts/check-public-env.mjs && eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
     "lint:fix": "eslint . --ext ts,tsx --fix",
     "format": "prettier --write \"src/**/*.{ts,tsx,json,css,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,json,css,md}\"",

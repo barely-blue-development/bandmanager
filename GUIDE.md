@@ -107,11 +107,12 @@ VITE_GOOGLE_MAPS_API_KEY=AIzaSy...
 
 # Spotify (REQUIS)
 VITE_SPOTIFY_CLIENT_ID=abc123...
-VITE_SPOTIFY_CLIENT_SECRET=def456...
 
 # LanguageTool (OPTIONNEL - API publique gratuite par défaut)
 VITE_LANGUAGETOOL_API_URL=https://api.languagetool.org/v2
 ```
+
+> ⚠️ Toute variable `VITE_*` est publique : elle part dans le bundle envoyé au navigateur. Aucun secret (secret client OAuth, clé service-role…) ne doit porter ce préfixe. Les secrets vont dans les secrets des fonctions edge Supabase (`supabase secrets set NOM=...`). `npm run lint` échoue si un tel nom apparaît dans `src/` ou `.env.example` (`scripts/check-public-env.mjs`).
 
 ---
 
