@@ -1,6 +1,7 @@
 import { Calendar, Film, FileText, Image, Minus, Smartphone, ThumbsDown, ThumbsUp, ToggleLeft } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { parseISO } from 'date-fns'
+import { formatDistanceStrict, parseISO } from 'date-fns'
+import { fr } from 'date-fns/locale'
 
 import type { DecisionTemplateType, DecisionVoteValue } from '@/lib/decisions'
 import { formatParis, type ParisDateStyle } from '@/lib/paris-time'
@@ -92,4 +93,12 @@ export function isDeadlineSoon(iso: string | null, now: Date = new Date()): bool
 
 export function initials(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase()
+}
+
+/** « il y a 5 minutes » : date relative d'un instant (brouillon modifié…). */
+export function formatRelative(iso: string, now: Date = new Date()): string {
+  const date = parseISO(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  if (now.getTime() - date.getTime() < 60 * 1000) return "à l'instant"
+  return formatDistanceStrict(date, now, { addSuffix: true, locale: fr })
 }

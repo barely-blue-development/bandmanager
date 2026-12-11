@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 import type { Decision } from '@/lib/decisions'
+import { emptyDraft, loadDraft, saveDraft } from '@/lib/decision-draft'
 
 const listDecisions = vi.fn()
 const listAllDecisionVotes = vi.fn()
@@ -54,6 +55,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   listDecisions.mockReset().mockResolvedValue([
     decision('a', 'Affiche du concert'),
     decision('b', 'Setlist de Nantes'),
@@ -96,5 +98,29 @@ describe('DecisionsPage', () => {
     expect(await screen.findByText('Impossible de charger les décisions.')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByRole('link', { name: /Affiche du concert/ })).toBeInTheDocument()
+  })
+
+  it('sans brouillon : bouton « Nouvelle décision » vers l’écran plein écran', async () => {
+    renderPage()
+    await screen.findByRole('region', { name: /À toi de voter/ })
+    expect(screen.getByRole('link', { name: 'Nouvelle décision' })).toHaveAttribute('href', '/decisions/new')
+    expect(screen.queryByTestId('decision-draft-card')).toBeNull()
+  })
+
+  it('avec un brouillon : « Reprendre le brouillon » et carte supprimable (BAR-141)', async () => {
+    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche de Lyon' })
+    renderPage()
+    await screen.findByRole('region', { name: /À toi de voter/ })
+    expect(screen.getByRole('link', { name: 'Reprendre le brouillon' })).toHaveAttribute('href', '/decisions/new')
+    const card = screen.getByTestId('decision-draft-card')
+    expect(card).toHaveTextContent('Affiche de Lyon')
+    expect(card).toHaveTextContent("modifié à l'instant")
+
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Supprimer le brouillon' }))
+    await user.click(await screen.findByRole('button', { name: 'Supprimer' }))
+    expect(screen.queryByTestId('decision-draft-card')).toBeNull()
+    expect(loadDraft('uid-ines')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Nouvelle décision' })).toBeInTheDocument()
   })
 })
