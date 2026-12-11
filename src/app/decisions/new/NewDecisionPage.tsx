@@ -104,9 +104,17 @@ export function NewDecisionPage() {
   }, [])
 
   const close = () => {
-    flush()
+    const saved = flush()
     if (!isDraftEmpty(draft)) {
-      toast({ title: 'Brouillon gardé', description: 'Tu le retrouveras dans « Nouvelle décision ».' })
+      toast(
+        saved
+          ? { title: 'Brouillon gardé', description: 'Tu le retrouveras dans « Nouvelle décision ».' }
+          : {
+              variant: 'destructive',
+              title: 'Brouillon non enregistré',
+              description: "L'appareil a refusé l'enregistrement : tes dernières modifications n'ont pas été gardées.",
+            }
+      )
     }
     navigate('/decisions')
   }

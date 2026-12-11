@@ -34,7 +34,14 @@ function participationLabel(voted: number, total: number): string {
 }
 
 /** « x/y ont voté » + barre + avatars des membres actifs (BAR-104, parcours §4 / visuel §6). */
-export function ParticipationSummary({ participation }: { participation: DecisionParticipation }) {
+export function ParticipationSummary({
+  participation,
+  isClosed = false,
+}: {
+  participation: DecisionParticipation
+  /** Décision close : plus d'appel à voter (BAR-154). */
+  isClosed?: boolean
+}) {
   const [expanded, setExpanded] = useState(false)
   const listId = useId()
   const { voted, total, members, pendingNames } = participation
@@ -61,7 +68,11 @@ export function ParticipationSummary({ participation }: { participation: Decisio
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
       </div>
 
-      {voted === 0 && <p className="text-sm text-muted-foreground">Personne n&apos;a encore voté — sois le premier.</p>}
+      {voted === 0 && (
+        <p className="text-sm text-muted-foreground" data-testid="participation-empty">
+          {isClosed ? 'Aucun vote' : <>Personne n&apos;a encore voté — sois le premier.</>}
+        </p>
+      )}
 
       {members.length > 0 && (
         <button

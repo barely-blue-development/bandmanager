@@ -56,7 +56,16 @@ function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: 
   )
 }
 
-export function VersionContent({ version, templateType }: { version: DecisionVersion; templateType: DecisionTemplateType }) {
+export function VersionContent({
+  version,
+  templateType,
+  isClosed = false,
+}: {
+  version: DecisionVersion
+  templateType: DecisionTemplateType
+  /** Décision close : la consigne de vote n'a plus lieu d'être (BAR-154). */
+  isClosed?: boolean
+}) {
   const isMedia = templateType === 'story' || templateType === 'post' || templateType === 'reel'
 
   return (
@@ -155,8 +164,8 @@ export function VersionContent({ version, templateType }: { version: DecisionVer
         </div>
       )}
 
-      {templateType === 'binary' && (
-        <div className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4">
+      {templateType === 'binary' && !isClosed && (
+        <div data-testid="version-vote-hint" className="flex items-center gap-3 rounded-xl border border-amber-500/30 bg-amber-50 dark:bg-amber-500/10 p-4">
           <ToggleLeft className="h-5 w-5 shrink-0 text-amber-700 dark:text-amber-400" />
           <span className="text-sm text-foreground">Répondez par <strong>Oui</strong> (Approuver) ou <strong>Non</strong> (Refuser) dans « Ton vote ».</span>
         </div>

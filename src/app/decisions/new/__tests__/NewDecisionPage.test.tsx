@@ -98,6 +98,23 @@ describe('NewDecisionPage (BAR-141)', () => {
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Brouillon gardé' }))
   })
 
+  it("fermer n'annonce pas « Brouillon gardé » quand l'appareil refuse l'écriture (BAR-154)", () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('plein', 'QuotaExceededError')
+    })
+    try {
+      renderPage()
+      fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'Setlist' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Fermer (le brouillon est conservé)' }))
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Brouillon non enregistré', variant: 'destructive' })
+      )
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'Brouillon gardé' }))
+    } finally {
+      setItem.mockRestore()
+    }
+  })
+
   it('« Recommencer à zéro » efface le brouillon après confirmation', async () => {
     saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Ancien' })
     renderPage()
