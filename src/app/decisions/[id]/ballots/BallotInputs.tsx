@@ -59,7 +59,7 @@ export function AvailabilityBallot({
               <p className="text-base font-medium">{label}</p>
               {missing?.has(option.id) && <Missing text="À remplir" />}
             </div>
-            <div role="radiogroup" aria-label={label} className="grid grid-cols-3 gap-2">
+            <div role="radiogroup" aria-label={label} className="grid grid-cols-3 gap-1.5 sm:gap-2">
               {AVAILABILITY_ORDER.map((value, index) => {
                 const checked = current === value
                 const Icon = AVAILABILITY_STYLES[value].icon
@@ -75,12 +75,12 @@ export function AvailabilityBallot({
                     onKeyDown={onRadioKeys}
                     data-testid={`ballot-date-${i}-${value}`}
                     className={cn(
-                      'flex h-11 min-w-0 items-center justify-center gap-1 rounded-md border border-input bg-card px-1 text-sm font-semibold text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60',
-                      checked && cn('border-2', AVAILABILITY_STYLES[value].selected)
+                      'flex h-11 min-w-0 items-center justify-center gap-0.5 whitespace-nowrap rounded-md border border-input bg-card px-0.5 text-[13px] font-semibold sm:gap-1 sm:px-1 sm:text-sm text-foreground transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60',
+                      checked && cn('border-2 disabled:opacity-100', AVAILABILITY_STYLES[value].selected)
                     )}
                   >
-                    {checked && <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                    <span className="truncate">{AVAILABILITY_LABEL[value]}</span>
+                    {checked && <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />}
+                    <span>{AVAILABILITY_LABEL[value]}</span>
                   </button>
                 )
               })}
@@ -127,7 +127,7 @@ export function ChoiceBallot({
             data-testid={`ballot-option-${i}`}
             className={cn(
               'flex min-h-14 w-full items-center gap-3 rounded-lg border border-input bg-card px-4 py-2 text-left text-base transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60',
-              checked && 'border-2 border-primary bg-primary/10 px-[15px] hover:bg-primary/10'
+              checked && 'border-2 border-primary bg-primary/10 px-[15px] hover:bg-primary/10 disabled:opacity-100'
             )}
           >
             <span aria-hidden="true" className="flex h-11 w-6 shrink-0 items-center justify-center">

@@ -41,9 +41,13 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
     if (!canEdit) return
     const root = document.documentElement
     const previous = root.style.scrollPaddingBottom
+    const previousPadding = document.body.style.paddingBottom
     root.style.scrollPaddingBottom = '12rem'
+    // Réserve la hauteur de la barre fixe en bas de page (rien de masqué sous elle).
+    document.body.style.paddingBottom = '8rem'
     return () => {
       root.style.scrollPaddingBottom = previous
+      document.body.style.paddingBottom = previousPadding
     }
   }, [canEdit])
 
@@ -120,7 +124,7 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
             </p>
             {hasVote && !editing && !isClosed && !sending && (
               <Button type="button" variant="link" className="min-h-11 px-1" onClick={state.startEditing} data-testid="ballot-edit">
-                · Modifier
+                Modifier
               </Button>
             )}
           </div>
@@ -167,8 +171,6 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
 
       {canEdit && (
         <>
-          {/* Réserve la hauteur de la barre fixe pour ne rien masquer en bas de page. */}
-          <div aria-hidden="true" className="h-28 md:hidden" />
           <div
             className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
             data-testid="ballot-action-bar"

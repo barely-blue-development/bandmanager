@@ -88,6 +88,8 @@ export function useDecisionBallot({
   const [pending, setPending] = useState<'vote' | 'remove' | null>(null)
   const [failure, setFailure] = useState<BallotFailure>(null)
   const [showMissing, setShowMissing] = useState(false)
+  // Le membre a touché la saisie : un vote relu du serveur ne l'écrase plus.
+  const [dirty, setDirty] = useState(false)
   const busy = useRef(false)
 
   // Vote relu du serveur (autre appareil, nouvelle version, changement de système…) :
@@ -95,7 +97,8 @@ export function useDecisionBallot({
   if (!ballotsEqual(serverBallot, syncedFrom) && pending === null) {
     setSyncedFrom(serverBallot)
     setConfirmed(serverBallot)
-    if (!editing || isBallotEmpty(serverBallot) || draft.system !== serverBallot.system) {
+    // Saisie intacte (ex. votes pas encore chargés au premier rendu) : on adopte le vote relu.
+    if (!dirty || !editing || isBallotEmpty(serverBallot) || draft.system !== serverBallot.system) {
       setDraft(serverBallot)
       setEditing(isBallotEmpty(serverBallot))
     }
@@ -112,18 +115,21 @@ export function useDecisionBallot({
 
   const setBallot = useCallback((next: Ballot) => {
     setDraft(next)
+    setDirty(true)
     setFailure(null)
   }, [])
 
   const startEditing = useCallback(() => {
     setDraft(confirmed)
     setEditing(true)
+    setDirty(false)
     setShowMissing(false)
   }, [confirmed])
 
   const cancelEditing = useCallback(() => {
     setDraft(confirmed)
     setEditing(isBallotEmpty(confirmed))
+    setDirty(false)
     setShowMissing(false)
     setFailure(null)
   }, [confirmed])
@@ -149,6 +155,7 @@ export function useDecisionBallot({
       await castDecisionBallot(decisionId, versionId, sent)
       setConfirmed(sent)
       setEditing(false)
+      setDirty(false)
       setShowMissing(false)
       toast({ title: hasVote ? 'Vote modifié' : 'Vote enregistré' })
       onChanged?.()
@@ -174,6 +181,7 @@ export function useDecisionBallot({
       setConfirmed(empty)
       setDraft(empty)
       setEditing(true)
+      setDirty(false)
       toast({ title: 'Vote retiré' })
       onChanged?.()
     } catch (err) {

@@ -181,6 +181,23 @@ describe('Disponibilités', () => {
     expect(screen.getByTestId('ballot-progress')).toHaveTextContent('1 date sur 2 remplie')
   })
 
+  it('vote chargé après le premier rendu : il est affiché, pas un bulletin vide', () => {
+    const { rerender } = render(<Harness system="availability" options={DATES} />)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'no' } }} />)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui, 1 Non')
+    expect(screen.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
+  })
+
+  it('saisie en cours : un vote relu du serveur ne l’écrase pas', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Harness system="availability" options={DATES} />)
+    await user.click(screen.getByTestId('ballot-date-0-maybe'))
+    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'yes' } }} />)
+    expect(screen.getByTestId('ballot-date-0-maybe')).toHaveAttribute('aria-checked', 'true')
+  })
+
   it('« Retirer mon vote » passe par retract_decision_vote', async () => {
     const user = userEvent.setup()
     render(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'yes' } }} />)
