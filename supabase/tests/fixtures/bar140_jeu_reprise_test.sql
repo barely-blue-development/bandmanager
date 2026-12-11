@@ -8,8 +8,8 @@
 --   R4 google_drive close, aucun vote                               -> rejeté (zéro vote)
 --   R5 google_drive ouverte sans version                            -> version 1 créée
 --   R6 reel close, vote sans version (cas BAR-124)                  -> rattaché, adopté
---   R7 post ouverte, échéance passée, 1 pour                        -> close par la tâche (deadline)
---   R8 binary ouverte, les 4 membres actifs ont voté                -> close par la tâche (all_voted)
+--   R7 post ouverte, échéance passée, 1 pour                        -> close par la tâche (auto_deadline)
+--   R8 binary ouverte, les 4 membres actifs ont voté                -> close par la tâche (auto_all_voted)
 -- Relançable : supprime d'abord les décisions [BAR-140 reprise].
 begin;
 delete from public.decisions where title like '[BAR-140 reprise]%';

@@ -6,6 +6,7 @@ import {
   MESSAGE_INCONNU,
   MESSAGE_RESEAU,
   MESSAGE_SESSION,
+  DECISION_VOTE_REFUS,
   messageErreurDecision,
 } from '../decision-errors'
 import { DecisionRefusError } from '../decisions'
@@ -93,5 +94,12 @@ describe('messageErreurDecision — moteur de vote (BAR-140)', () => {
     expect(messageErreurDecision(pg('42501', 'decision_settings_locked'))).toMatch(/votes/)
     expect(messageErreurDecision(pg('42501', 'decision_close_forbidden'))).toBe(MESSAGE_DROITS_DECISION)
     expect(messageErreurDecision(pg('22023', 'decision_privacy_unavailable'))).toMatch(/anonyme/)
+  })
+
+  it('chaque code de refus de vote a son propre message, distinct du message générique', () => {
+    const messages = DECISION_VOTE_REFUS.map((c) => messageErreurDecision(pg('P0001', c)))
+    expect(new Set(messages).size).toBe(DECISION_VOTE_REFUS.length)
+    for (const m of messages) expect(m).not.toBe(MESSAGE_INCONNU)
+    expect(messageErreurDecision(pg('42501', 'decision_vote_not_member'))).toMatch(/membres actifs/)
   })
 })

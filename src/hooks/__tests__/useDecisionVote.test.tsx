@@ -69,7 +69,7 @@ describe('useDecisionVote', () => {
   it('retrait explicite puis Annuler ré-enregistre le vote précédent', async () => {
     const { result } = setup('reject')
     await act(() => result.current.remove())
-    expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'u1')
+    expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'u1', 'v1')
     expect(result.current.vote).toBeNull()
 
     const removed = lastToast() as { title: string; duration?: number; action?: ReactElement<{ onClick: () => void }> }

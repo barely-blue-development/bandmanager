@@ -161,7 +161,7 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
     setPending('remove')
     setFailure(null)
     try {
-      await deleteDecisionVote(decisionId, userId)
+      await deleteDecisionVote(decisionId, userId, versionId)
       const removalRevision = ++revision.current
       setVote(null)
       toast({
@@ -182,7 +182,7 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
       busy.current = false
       setPending(null)
     }
-  }, [decisionId, userId, vote, restore, onChanged])
+  }, [decisionId, userId, versionId, vote, restore, onChanged])
 
   const retry = useCallback(async () => {
     if (!failure || failure.refusal) return

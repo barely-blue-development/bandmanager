@@ -14,6 +14,21 @@ export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un inst
 /** Code renvoyé par src/lib/decisions.ts quand la base n'a modifié aucune ligne. */
 export const CODE_REFUS_SILENCIEUX = 'decision_forbidden'
 
+/**
+ * BAR-140 : codes de refus d'un vote ou d'un retrait de vote (message de l'erreur
+ * Postgres, `error.message` côté supabase-js), dans l'ordre où la base les teste.
+ */
+export const DECISION_VOTE_REFUS = [
+  'decision_vote_not_member', // 42501 : non-membre ou ancien membre
+  'decision_closed', // P0001 : décision clôturée
+  'decision_deadline_passed', // P0001 : échéance atteinte (même si la clôture auto n'est pas passée)
+  'decision_version_required', // 22023 : aucune version envoyée
+  'decision_version_not_found', // P0002 : version d'une autre décision
+  'decision_version_outdated', // P0001 : une version plus récente a été publiée
+  'decision_choice_invalid', // 22023 : choix incompatible avec le système de vote
+] as const
+export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
+
 interface ErreurDecouverte {
   code: string
   message: string
@@ -53,6 +68,8 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_status_via_rpc', 'Utilisez « Clôturer » pour clore la décision.'],
   ['decision_subject_required', 'Le sujet de la décision est obligatoire.'],
   ['decision_version_required', 'Choisissez la version sur laquelle voter.'],
+  ['decision_version_not_found', "Cette version n'appartient pas à la décision. Rechargez la page."],
+  ['decision_vote_not_member', 'Seuls les membres actifs du groupe peuvent voter.'],
   ['decision_choice_invalid', 'Ce choix ne correspond pas au système de vote de la décision.'],
   ['decision_not_found', "Cette décision n'existe plus ou n'est plus accessible."],
   ['decision_closed', MESSAGE_DECISION_CLOSE],

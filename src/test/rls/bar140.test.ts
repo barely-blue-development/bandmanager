@@ -102,8 +102,16 @@ async function creer(
   })
 }
 
-const voter = (db: PGlite, who: string, d: string, vote: string, version: string | null = null) =>
-  as(db, who, () => db.query(`select public.cast_decision_vote($1, $2::public.decision_vote_value, $3)`, [d, vote, version]))
+// Dernière version d'une décision (lue hors API, comme l'écran l'affiche).
+const derniere = (db: PGlite, d: string) =>
+  val<string>(db, `select id as v from public.decision_versions where decision_id = $1 order by version_number desc limit 1`, [d])
+
+// Vote comme l'écran : sur la version affichée. Sans `version`, la dernière ;
+// `null` envoie explicitement une version absente.
+const voter = async (db: PGlite, who: string, d: string, vote: string, version?: string | null) => {
+  const v = version === undefined ? await derniere(db, d) : version
+  return as(db, who, () => db.query(`select public.cast_decision_vote($1, $2::public.decision_vote_value, $3)`, [d, vote, v]))
+}
 
 const cloturer = (db: PGlite, who: string, d: string) =>
   as(db, who, async () => (await db.query<Record<string, unknown>>(`select * from public.close_decision($1)`, [d])).rows[0])
@@ -218,20 +226,20 @@ describe('BAR-140 : reprise des décisions existantes', () => {
 
   it('décisions closes : résultat calculé et figé (adopté, égalité = rejet, zéro vote = rejet)', async () => {
     const r = await db.query<Record<string, unknown>>(
-      `select decision_id, verdict::text, tally, voters_count, active_members_count, version_number,
+      `select decision_id, verdict::text, tally, voters_count, active_members_count, non_voters_count, version_number,
               close_reason::text, closed_by, closed_at, migrated
          from public.decision_results order by decision_id`,
     )
     const closedAt = new Date('2026-11-01T10:00:00Z')
     expect(r.rows).toEqual([
       { decision_id: D(2), verdict: 'adopted', tally: { approve: 2, reject: 1, abstain: 0 }, voters_count: 3,
-        active_members_count: 4, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
+        active_members_count: 4, non_voters_count: 1, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
       { decision_id: D(3), verdict: 'rejected', tally: { approve: 1, reject: 1, abstain: 1 }, voters_count: 3,
-        active_members_count: 4, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
+        active_members_count: 4, non_voters_count: 1, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
       { decision_id: D(4), verdict: 'rejected', tally: { approve: 0, reject: 0, abstain: 0 }, voters_count: 0,
-        active_members_count: 4, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
+        active_members_count: 4, non_voters_count: 4, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
       { decision_id: D(6), verdict: 'adopted', tally: { approve: 1, reject: 0, abstain: 0 }, voters_count: 1,
-        active_members_count: 4, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
+        active_members_count: 4, non_voters_count: 3, version_number: 1, close_reason: 'manual', closed_by: null, closed_at: closedAt, migrated: true },
     ])
   })
 
@@ -239,7 +247,7 @@ describe('BAR-140 : reprise des décisions existantes', () => {
     expect(await statut(db, D(7))).toBe('open')
     expect(await val(db, `select public.decisions_close_due() as v`)).toBe(1)
     const r = await resultat(db, D(7))
-    expect(r).toMatchObject({ close_reason: 'deadline', verdict: 'adopted', migrated: false })
+    expect(r).toMatchObject({ close_reason: 'auto_deadline', verdict: 'adopted', migrated: false })
   })
 })
 
@@ -263,6 +271,7 @@ describe('BAR-140 : verdict calculé par le serveur', () => {
       tally: { approve: 1, reject: 0, abstain: 1 },
       voters_count: 2,
       active_members_count: 4,
+      non_voters_count: 2,
       version_number: 1,
       version_id: d.v,
       close_reason: 'manual',
@@ -352,16 +361,16 @@ describe('BAR-140 : votes rattachés à une version, remise à zéro', () => {
       ).rejects.toThrow('decision_vote_immutable')
     })
 
-    // Vote sur la v2 (explicite ou par défaut), changement puis retrait.
+    // Vote sur la v2, changement puis retrait.
     await voter(db, U_M1, d.id, 'reject', v2)
-    await voter(db, U_M1, d.id, 'approve')
+    await voter(db, U_M1, d.id, 'approve', v2)
     expect(
       await val(db, `select count(*)::int as v from public.decision_votes where decision_id = $1 and user_id = $2`, [
         d.id,
         U_M1,
       ]),
     ).toBe(2)
-    expect(await as(db, U_M1, () => val(db, `select public.retract_decision_vote($1) as v`, [d.id]))).toBe(true)
+    expect(await as(db, U_M1, () => val(db, `select public.retract_decision_vote($1, $2) as v`, [d.id, v2]))).toBe(true)
     await voter(db, U_M2, d.id, 'reject')
 
     // Le résultat ne compte que la dernière version.
@@ -384,14 +393,14 @@ describe('BAR-140 : votes rattachés à une version, remise à zéro', () => {
         ]),
       ).rejects.toThrow(/row-level security/)
     })
-    await expect(voter(db, U_ANCIEN, d.id, 'approve')).rejects.toThrow(/row-level security/)
+    await expect(voter(db, U_ANCIEN, d.id, 'approve')).rejects.toThrow('decision_vote_not_member')
   })
 
   it('choice est refusé pour le système approve_reject', async () => {
     const d = await creer(db)
     await as(db, U_M1, async () => {
       await expect(
-        db.query(`select public.cast_decision_vote($1, 'approve', null, '{"score": 3}'::jsonb)`, [d.id]),
+        db.query(`select public.cast_decision_vote($1, 'approve', $2, '{"score": 3}'::jsonb)`, [d.id, d.v]),
       ).rejects.toThrow('decision_choice_invalid')
     })
   })
@@ -411,7 +420,7 @@ describe('BAR-140 : clôture automatique', () => {
     await voter(db, U_M2, d.id, 'reject')
     expect(await statut(db, d.id)).toBe('closed')
     expect(await resultat(db, d.id)).toMatchObject({
-      close_reason: 'all_voted',
+      close_reason: 'auto_all_voted',
       closed_by: null,
       verdict: 'adopted',
       tally: { approve: 3, reject: 1, abstain: 0 },
@@ -457,7 +466,7 @@ describe('BAR-140 : clôture automatique', () => {
 
     expect(await val(db, `select public.decisions_close_due() as v`)).toBeGreaterThanOrEqual(1)
     const r = await resultat(db, d.id)
-    expect(r).toMatchObject({ close_reason: 'deadline', closed_by: null, verdict: 'adopted', tally: { approve: 1, reject: 0, abstain: 0 } })
+    expect(r).toMatchObject({ close_reason: 'auto_deadline', closed_by: null, verdict: 'adopted', tally: { approve: 1, reject: 0, abstain: 0 } })
     expect(r.closed_at).toEqual(echeance)
   })
 
@@ -679,6 +688,162 @@ describe('BAR-140 : droits imposés par la base', () => {
 })
 
 // ---------------------------------------------------------------------------
+// Critères du parcours de Zoé (BAR-137 / BAR-138)
+// ---------------------------------------------------------------------------
+describe('BAR-140 : critères du parcours (codes de refus, résultat, historique, échéance)', () => {
+  let db: PGlite
+  const U_INCONNU = uid(9) // compte authentifié sans fiche membre
+  beforeAll(async () => {
+    db = await base()
+  }, 120_000)
+  afterAll(() => db.close())
+
+  const retirer = (who: string, d: string, v: string | null) =>
+    as(db, who, () => db.query(`select public.retract_decision_vote($1, $2)`, [d, v]))
+
+  it('vote et retrait : un code distinct par refus (non-membre, close, échéance, version absente / étrangère / dépassée)', async () => {
+    const d = await creer(db, { deadline: new Date(Date.now() + 3600_000).toISOString() })
+    const autre = await creer(db)
+
+    // Non-membre : ancien membre, ou compte sans fiche.
+    for (const who of [U_ANCIEN, U_INCONNU]) {
+      await expect(voter(db, who, d.id, 'approve', d.v)).rejects.toThrow('decision_vote_not_member')
+      await expect(retirer(who, d.id, d.v)).rejects.toThrow('decision_vote_not_member')
+    }
+    // Version absente, version d'une autre décision.
+    await expect(voter(db, U_M1, d.id, 'approve', null)).rejects.toThrow('decision_version_required')
+    await expect(retirer(U_M1, d.id, null)).rejects.toThrow('decision_version_required')
+    await expect(voter(db, U_M1, d.id, 'approve', autre.v)).rejects.toThrow('decision_version_not_found')
+    await expect(retirer(U_M1, d.id, autre.v)).rejects.toThrow('decision_version_not_found')
+    // Version dépassée.
+    await voter(db, U_M1, d.id, 'approve', d.v)
+    await as(db, U_CREATEUR, () => db.query(`select public.add_decision_version($1, '{"title":"V2"}')`, [d.id]))
+    await expect(voter(db, U_M1, d.id, 'reject', d.v)).rejects.toThrow('decision_version_outdated')
+    await expect(retirer(U_M1, d.id, d.v)).rejects.toThrow('decision_version_outdated')
+    const v2 = (await derniere(db, d.id))!
+    // Échéance passée (décision encore ouverte).
+    await db.query(`update public.decisions set deadline = now() - interval '1 minute' where id = $1`, [d.id])
+    await expect(voter(db, U_M1, d.id, 'approve', v2)).rejects.toThrow('decision_deadline_passed')
+    await expect(retirer(U_M1, d.id, v2)).rejects.toThrow('decision_deadline_passed')
+    // Décision clôturée (le code « close » l'emporte sur l'échéance).
+    await cloturer(db, U_CREATEUR, d.id)
+    await expect(voter(db, U_M1, d.id, 'approve', v2)).rejects.toThrow('decision_closed')
+    await expect(retirer(U_M1, d.id, v2)).rejects.toThrow('decision_closed')
+  })
+
+  it('vote refusé dès l’échéance (now() = deadline), même si la clôture automatique n’est pas passée', async () => {
+    const d = await creer(db, { deadline: new Date(Date.now() + 3600_000).toISOString() })
+    const claims = JSON.stringify({ sub: U_M1, role: 'authenticated' })
+    // Une seule transaction : now() est identique pour l'échéance et le vote.
+    await expect(
+      db.exec(`begin;
+        update public.decisions set deadline = now() where id = '${d.id}';
+        select set_config('request.jwt.claims', '${claims}', true);
+        set local role authenticated;
+        select public.cast_decision_vote('${d.id}', 'approve', '${d.v}');
+        commit;`),
+    ).rejects.toThrow('decision_deadline_passed')
+    await db.exec('rollback')
+    // Hors transaction : l'échéance est passée, la tâche n'a pas tourné.
+    await db.query(`update public.decisions set deadline = now() where id = $1`, [d.id])
+    await expect(voter(db, U_M1, d.id, 'approve', d.v)).rejects.toThrow('decision_deadline_passed')
+    expect(await statut(db, d.id)).toBe('open')
+    expect(await resultat(db, d.id)).toBeUndefined()
+    // Passage suivant de la tâche : clôture à l'échéance.
+    await db.query(`select public.decisions_close_due()`)
+    expect(await resultat(db, d.id)).toMatchObject({ close_reason: 'auto_deadline', closed_by: null })
+  })
+
+  it('le résultat figé expose verdict, décompte (dont non-votants), version, closed_at, mode et closed_by', async () => {
+    // Clôture « tout le monde a voté ».
+    const a = await creer(db)
+    for (const u of [U_CREATEUR, U_ADMIN, U_M1]) await voter(db, u, a.id, 'approve')
+    await voter(db, U_M2, a.id, 'abstain')
+    const ra = await resultat(db, a.id)
+    expect(ra).toMatchObject({
+      verdict: 'adopted',
+      tally: { approve: 3, reject: 0, abstain: 1 },
+      voters_count: 4,
+      active_members_count: 4,
+      non_voters_count: 0,
+      version_id: a.v,
+      version_number: 1,
+      close_reason: 'auto_all_voted',
+      closed_by: null,
+    })
+    expect(ra.closed_at).toBeInstanceOf(Date)
+
+    // Clôture manuelle par un admin, sur la v2.
+    const b = await creer(db, { versions: 2 })
+    await voter(db, U_M1, b.id, 'reject')
+    const rb = await cloturer(db, U_ADMIN, b.id)
+    expect(rb).toMatchObject({
+      verdict: 'rejected',
+      tally: { approve: 0, reject: 1, abstain: 0 },
+      voters_count: 1,
+      non_voters_count: 3,
+      version_id: b.v,
+      version_number: 2,
+      close_reason: 'manual',
+      closed_by: U_ADMIN,
+    })
+    // Les membres lisent ces champs.
+    expect(
+      await as(db, U_M2, () =>
+        db.query(
+          `select verdict, tally, voters_count, non_voters_count, version_id, version_number, closed_at, close_reason, closed_by
+             from public.decision_results where decision_id = $1`,
+          [b.id],
+        ),
+      ).then((r) => r.rows.length),
+    ).toBe(1)
+  })
+
+  it('chaque membre relit ses propres votes sur les versions précédentes', async () => {
+    const d = await creer(db)
+    await voter(db, U_M1, d.id, 'approve')
+    await as(db, U_CREATEUR, () => db.query(`select public.add_decision_version($1, '{"title":"V2"}')`, [d.id]))
+    await voter(db, U_M1, d.id, 'reject')
+    await as(db, U_CREATEUR, () => db.query(`select public.add_decision_version($1, '{"title":"V3"}')`, [d.id]))
+    const lus = await as(db, U_M1, () =>
+      db.query<{ version_number: number; vote: string }>(
+        `select v.version_number, vo.vote::text as vote
+           from public.decision_votes vo join public.decision_versions v on v.id = vo.version_id
+          where vo.decision_id = $1 and vo.user_id = auth.uid()
+          order by v.version_number`,
+        [d.id],
+      ),
+    )
+    expect(lus.rows).toEqual([
+      { version_number: 1, vote: 'approve' },
+      { version_number: 2, vote: 'reject' },
+    ])
+    // Ils ne comptent plus : aucun vote sur la v3.
+    expect(
+      await as(db, U_M1, () =>
+        val(db, `select count(*)::int as v from public.decision_current_votes where decision_id = $1`, [d.id]),
+      ),
+    ).toBe(0)
+  })
+
+  it('création idempotente : un renvoi (même client_request_id) renvoie la décision existante, sans doublon de version', async () => {
+    const cle = '22222222-3333-4444-5555-666666666666'
+    const creerAvecCle = (titre: string) =>
+      as(db, U_M1, () =>
+        db.query<{ id: string; title: string }>(
+          `select id, title from public.create_decision(p_title => $2, p_subject => 'question',
+                    p_versions => '[{"title":"V1"},{"title":"V2"}]', p_client_request_id => $1)`,
+          [cle, titre],
+        ),
+      ).then((r) => r.rows[0])
+    const a = await creerAvecCle('Premier envoi')
+    const b = await creerAvecCle('Renvoi')
+    expect(b).toEqual(a)
+    expect(await val(db, `select count(*)::int as v from public.decision_versions where decision_id = $1`, [a.id])).toBe(2)
+  })
+})
+
+// ---------------------------------------------------------------------------
 // Tâche pg_cron (script d'exploitation) — pg_cron simulé, comme bar20_cron
 // ---------------------------------------------------------------------------
 describe('BAR-140 : script pg_cron de clôture automatique', () => {
@@ -698,12 +863,12 @@ describe('BAR-140 : script pg_cron de clôture automatique', () => {
   }, 120_000)
   afterAll(() => db.close())
 
-  it('planifie une seule tâche toutes les 5 minutes, relançable, puis la retire', async () => {
+  it('planifie une seule tâche toutes les minutes, relançable, puis la retire', async () => {
     await db.exec(sansExtension(CRON))
     await db.exec(sansExtension(CRON))
     const jobs = (await db.query<{ jobname: string; schedule: string; command: string }>(`select jobname, schedule, command from cron.job`)).rows
     expect(jobs).toEqual([
-      { jobname: 'decisions-cloture-auto', schedule: '*/5 * * * *', command: 'select public.decisions_close_due()' },
+      { jobname: 'decisions-cloture-auto', schedule: '* * * * *', command: 'select public.decisions_close_due()' },
     ])
     // La commande planifiée s'exécute telle quelle.
     await db.exec(jobs[0].command)

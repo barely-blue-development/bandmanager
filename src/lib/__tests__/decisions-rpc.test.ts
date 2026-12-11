@@ -159,8 +159,8 @@ describe('moteur de vote (BAR-140)', () => {
 
   it('le retrait passe par retract_decision_vote', async () => {
     rpcMock.mockResolvedValue({ data: true, error: null })
-    await deleteDecisionVote('d1', 'u1')
-    expect(rpcMock).toHaveBeenCalledWith('retract_decision_vote', { p_decision_id: 'd1', p_version_id: undefined })
+    await deleteDecisionVote('d1', 'u1', 'v2')
+    expect(rpcMock).toHaveBeenCalledWith('retract_decision_vote', { p_decision_id: 'd1', p_version_id: 'v2' })
   })
 
   it('une version dépassée remonte l’erreur de la base', async () => {

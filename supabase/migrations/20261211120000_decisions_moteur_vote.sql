@@ -24,7 +24,7 @@
 --    si approve > reject, sinon rejected (égalité et zéro vote = rejet).
 -- 4. Clôture : close_decision (créateur ou admin) ; automatique quand tous les
 --    membres actifs ont voté sur la dernière version (trigger après vote) et à
---    l'échéance (decisions_close_due, appelée par pg_cron :
+--    l'échéance (decisions_close_due, appelée par pg_cron chaque minute :
 --    supabase/ops/decisions_cloture_auto_cron.sql, hors migration). Clôture
 --    définitive : aucune réouverture, statut modifiable par les RPC seulement.
 -- 5. Création idempotente (client_request_id), vote / retrait par RPC
@@ -51,7 +51,7 @@ begin;
 create type public.decision_subject as enum ('question', 'date', 'options', 'social_post', 'document');
 create type public.decision_vote_system as enum ('approve_reject');
 create type public.decision_privacy as enum ('nominative', 'anonymous');
-create type public.decision_close_reason as enum ('manual', 'deadline', 'all_voted');
+create type public.decision_close_reason as enum ('manual', 'auto_deadline', 'auto_all_voted');
 create type public.decision_verdict as enum ('adopted', 'rejected');
 
 -- Sujet correspondant à un ancien template_type (reprise et transition).
@@ -204,6 +204,7 @@ create table public.decision_results (
   tally jsonb not null,
   voters_count integer not null,
   active_members_count integer not null,
+  non_voters_count integer not null,
   closed_at timestamptz not null,
   close_reason public.decision_close_reason not null,
   closed_by uuid,
@@ -222,7 +223,9 @@ create index decision_results_version_id_decision_id_idx
 
 comment on table public.decision_results is
   'BAR-140 : résultat figé d''une décision close, écrit uniquement par public.decision_freeze_result. '
-  'tally approve_reject : {"approve": n, "reject": n, "abstain": n}. closed_by : auth.uid() de l''auteur d''une clôture manuelle '
+  'tally approve_reject : {"approve": n, "reject": n, "abstain": n}. voters_count : votants sur la version '
+  '(anciens membres compris) ; non_voters_count : membres actifs sans vote sur la version. '
+  'close_reason : manual | auto_deadline | auto_all_voted. closed_by : auth.uid() de l''auteur d''une clôture manuelle '
   '(null pour une clôture automatique ou une reprise). migrated : décision close avant le lot 2.';
 
 alter table public.decision_results enable row level security;
@@ -359,6 +362,7 @@ declare
   v_reject integer := 0;
   v_abstain integer := 0;
   v_voters integer := 0;
+  v_non_voters integer := 0;
 begin
   perform public.decision_lock(p_decision_id);
 
@@ -389,9 +393,21 @@ begin
      where vo.version_id = v_version.id;
   end if;
 
+  -- Membres actifs sans vote sur la version, par aucune de leurs identités.
+  select count(*)::integer into v_non_voters
+    from public.app_users u
+   where u.is_active
+     and not exists (
+           select 1
+             from public.app_user_identities i
+             join public.decision_votes vo on vo.user_id = i.auth_uid
+            where i.email = u.email
+              and vo.version_id = v_version.id
+         );
+
   insert into public.decision_results (
     decision_id, version_id, version_number, vote_system, verdict, tally,
-    voters_count, active_members_count, closed_at, close_reason, closed_by, migrated
+    voters_count, active_members_count, non_voters_count, closed_at, close_reason, closed_by, migrated
   ) values (
     d.id,
     v_version.id,
@@ -402,6 +418,7 @@ begin
     jsonb_build_object('approve', v_approve, 'reject', v_reject, 'abstain', v_abstain),
     v_voters,
     (select count(*)::integer from public.app_users u where u.is_active),
+    v_non_voters,
     coalesce(p_closed_at, pg_catalog.now()),
     p_reason,
     case when p_reason = 'manual' then p_closed_by end,
@@ -434,20 +451,20 @@ begin
   if not found or d.status = 'closed' or not d.auto_close_when_all_voted then
     return false;
   end if;
-  if d.deadline is not null and pg_catalog.now() > d.deadline then
+  if d.deadline is not null and pg_catalog.now() >= d.deadline then
     return false; -- l'échéance l'emporte : decisions_close_due s'en charge.
   end if;
   if not public.decision_all_voted(public.decision_latest_version_id(p_decision_id)) then
     return false;
   end if;
-  perform public.decision_freeze_result(p_decision_id, 'all_voted');
+  perform public.decision_freeze_result(p_decision_id, 'auto_all_voted');
   return true;
 end;
 $$;
 
 revoke all on function public.decision_close_if_all_voted(uuid) from public, anon, authenticated;
 
--- Appelée par pg_cron (toutes les 5 min). Idempotente. Clôt les décisions
+-- Appelée par pg_cron (toutes les minutes). Idempotente. Clôt les décisions
 -- ouvertes dont l'échéance est passée (closed_at = l'échéance), puis celles où
 -- tous les membres actifs ont voté. Une erreur sur une décision n'empêche pas
 -- les autres (WARNING dans les journaux). Renvoie le nombre de décisions closes.
@@ -470,7 +487,7 @@ begin
      order by d.deadline
   loop
     begin
-      perform public.decision_freeze_result(rec.id, 'deadline', null, rec.deadline);
+      perform public.decision_freeze_result(rec.id, 'auto_deadline', null, rec.deadline);
       n := n + 1;
     exception when others then
       raise warning 'BAR-140 decisions_close_due : décision % non close (échéance) : %', rec.id, sqlerrm;
@@ -567,7 +584,7 @@ begin
   end if;
 
   if new.deadline is distinct from old.deadline then
-    if old.deadline is not null and pg_catalog.now() > old.deadline then
+    if old.deadline is not null and pg_catalog.now() >= old.deadline then
       raise exception 'decision_deadline_passed'
         using errcode = 'P0001', hint = 'L''échéance est passée : elle ne peut plus être modifiée.';
     end if;
@@ -611,7 +628,7 @@ begin
     raise exception 'decision_closed'
       using errcode = 'P0001', hint = 'La décision est close : aucune nouvelle version.';
   end if;
-  if v_deadline is not null and pg_catalog.now() > v_deadline then
+  if v_deadline is not null and pg_catalog.now() >= v_deadline then
     raise exception 'decision_deadline_passed'
       using errcode = 'P0001', hint = 'L''échéance est passée : aucune nouvelle version.';
   end if;
@@ -630,7 +647,11 @@ create trigger decision_versions_garde_ouverte
 -- ---------------------------------------------------------------------------
 -- Remplace la fonction de 20261209143000 (même trigger, même nom). Ajouts :
 -- verrou par décision, version obligatoire et à jour, historique figé, choix
--- conforme au système.
+-- conforme au système. Chaque refus a son code (message de l'exception), testé
+-- dans cet ordre : decision_vote_not_member, decision_closed,
+-- decision_deadline_passed (dès l'échéance, sans attendre la tâche planifiée),
+-- decision_version_required, decision_version_not_found,
+-- decision_version_outdated.
 create or replace function public.decision_votes_ouverts()
 returns trigger
 language plpgsql
@@ -649,6 +670,13 @@ begin
     raise exception 'decision_vote_immutable'
       using errcode = '42501',
             hint = 'Un vote ne change ni de décision, ni de version, ni d''auteur.';
+  end if;
+
+  -- Non-membre (ou ancien membre) : refus explicite, avant toute lecture de la
+  -- décision (qui lui est invisible). La RLS refuserait aussi, mais sans code.
+  if current_user in ('anon', 'authenticated') and not (select public.is_active_user()) then
+    raise exception 'decision_vote_not_member'
+      using errcode = '42501', hint = 'Seuls les membres actifs du groupe votent.';
   end if;
 
   perform public.decision_lock(v_decision_id);
@@ -675,7 +703,7 @@ begin
       using errcode = 'P0001', hint = 'La décision est close : les votes sont fermés.';
   end if;
 
-  if v_deadline is not null and pg_catalog.now() > v_deadline then
+  if v_deadline is not null and pg_catalog.now() >= v_deadline then
     raise exception 'decision_deadline_passed'
       using errcode = 'P0001', hint = 'L''échéance de la décision est passée : les votes sont fermés.';
   end if;
@@ -683,6 +711,12 @@ begin
   if v_version_id is null then
     raise exception 'decision_version_required'
       using errcode = '22023', hint = 'Un vote porte sur une version précise.';
+  end if;
+
+  if not exists (select 1 from public.decision_versions v
+                  where v.id = v_version_id and v.decision_id = v_decision_id) then
+    raise exception 'decision_version_not_found'
+      using errcode = 'P0002', hint = 'Cette version n''appartient pas à la décision.';
   end if;
 
   if v_version_id is distinct from public.decision_latest_version_id(v_decision_id) then
@@ -786,8 +820,9 @@ $$;
 revoke all on function public.close_decision(uuid) from public, anon;
 grant execute on function public.close_decision(uuid) to authenticated;
 
--- Vote (ou changement de vote) du membre connecté sur une version. Si
--- p_version_id est null, la dernière version est visée. security invoker :
+-- Vote (ou changement de vote) du membre connecté sur la version p_version_id,
+-- obligatoire (la version affichée à l'écran) : si elle n'est plus la dernière,
+-- le vote est refusé (decision_version_outdated). security invoker :
 -- RLS et triggers de decision_votes s'appliquent. Renvoie la ligne de vote ;
 -- si ce vote clôt la décision (tous votants), decision_results en a la trace.
 create or replace function public.cast_decision_vote(
@@ -805,9 +840,7 @@ declare
   r public.decision_votes;
 begin
   insert into public.decision_votes (decision_id, version_id, user_id, vote, choice)
-  values (p_decision_id,
-          coalesce(p_version_id, public.decision_latest_version_id(p_decision_id)),
-          auth.uid(), p_vote, p_choice)
+  values (p_decision_id, p_version_id, auth.uid(), p_vote, p_choice)
   on conflict (version_id, user_id) do update
     set vote = excluded.vote, choice = excluded.choice
   returning * into r;
@@ -818,8 +851,10 @@ $$;
 revoke all on function public.cast_decision_vote(uuid, public.decision_vote_value, uuid, jsonb) from public, anon;
 grant execute on function public.cast_decision_vote(uuid, public.decision_vote_value, uuid, jsonb) to authenticated;
 
--- Retrait du vote du membre connecté sur la dernière version (ou p_version_id,
--- refusé s'il n'est pas la dernière). Renvoie vrai si un vote a été retiré.
+-- Retrait du vote du membre connecté sur la version p_version_id (obligatoire,
+-- refusée si elle n'est plus la dernière). Renvoie vrai si un vote a été retiré.
+-- Mêmes codes de refus que le vote (vérifiés ici aussi : sans ligne à retirer,
+-- le trigger ne se déclencherait pas).
 create or replace function public.retract_decision_vote(
   p_decision_id uuid,
   p_version_id uuid default null
@@ -831,11 +866,44 @@ set search_path = ''
 as $$
 declare
   n integer;
+  d public.decisions;
 begin
+  if not (select public.is_active_user()) then
+    raise exception 'decision_vote_not_member'
+      using errcode = '42501', hint = 'Seuls les membres actifs du groupe votent.';
+  end if;
+  select * into d from public.decisions where id = p_decision_id;
+  if not found then
+    raise exception 'decision_not_found'
+      using errcode = 'P0002', hint = 'Cette décision n''existe plus.';
+  end if;
+  if d.status = 'closed' then
+    raise exception 'decision_closed'
+      using errcode = 'P0001', hint = 'La décision est close : les votes sont fermés.';
+  end if;
+  if d.deadline is not null and pg_catalog.now() >= d.deadline then
+    raise exception 'decision_deadline_passed'
+      using errcode = 'P0001', hint = 'L''échéance de la décision est passée : les votes sont fermés.';
+  end if;
+  if p_version_id is null then
+    raise exception 'decision_version_required'
+      using errcode = '22023', hint = 'Un vote porte sur une version précise.';
+  end if;
+  if not exists (select 1 from public.decision_versions v
+                  where v.id = p_version_id and v.decision_id = p_decision_id) then
+    raise exception 'decision_version_not_found'
+      using errcode = 'P0002', hint = 'Cette version n''appartient pas à la décision.';
+  end if;
+  if p_version_id is distinct from public.decision_latest_version_id(p_decision_id) then
+    raise exception 'decision_version_outdated'
+      using errcode = 'P0001',
+            hint = 'Une nouvelle version a été publiée : les votes ont été remis à zéro, votez sur la dernière version.';
+  end if;
+
   delete from public.decision_votes
    where decision_id = p_decision_id
      and user_id = auth.uid()
-     and version_id = coalesce(p_version_id, public.decision_latest_version_id(p_decision_id));
+     and version_id = p_version_id;
   get diagnostics n = row_count;
   return n > 0;
 end;

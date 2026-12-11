@@ -12,7 +12,8 @@ export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 
 export type DecisionVoteSystem = 'approve_reject'
 /** `anonymous` est refusé par la base jusqu'au lot 5. */
 export type DecisionPrivacy = 'nominative' | 'anonymous'
-export type DecisionCloseReason = 'manual' | 'deadline' | 'all_voted'
+/** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
+export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
 export type DecisionVerdict = 'adopted' | 'rejected'
 
 export interface Decision {
@@ -55,8 +56,11 @@ export interface DecisionResult {
   vote_system: DecisionVoteSystem
   verdict: DecisionVerdict
   tally: ApproveRejectTally
+  /** Votants sur la version (anciens membres compris). */
   voters_count: number
   active_members_count: number
+  /** Membres actifs sans vote sur la version concernée. */
+  non_voters_count: number
   closed_at: string
   close_reason: DecisionCloseReason
   /** auth.uid() de l'auteur d'une clôture manuelle ; null pour une clôture automatique ou une reprise. */
@@ -353,32 +357,36 @@ export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
 /**
  * Vote (ou change son vote) sur une version (RPC cast_decision_vote, BAR-140).
  * Le votant est l'utilisateur connecté (auth.uid()) : `_userId` n'est plus envoyé.
- * Sans versionId, la base vise la dernière version. Erreurs : decision_closed,
- * decision_deadline_passed, decision_version_outdated (nouvelle version publiée).
+ * `versionId` (la version affichée) est obligatoire : null est refusé par la base
+ * (decision_version_required). Codes de refus : voir DECISION_VOTE_REFUS
+ * (decision-errors.ts).
  */
 export async function upsertDecisionVote(
   decisionId: string,
   _userId: string,
   vote: DecisionVoteValue,
-  versionId?: string | null
+  versionId: string | null
 ): Promise<void> {
   const { error } = await supabase.rpc('cast_decision_vote', {
     p_decision_id: decisionId,
     p_vote: vote,
-    p_version_id: versionId ?? undefined,
+    p_version_id: versionId as string,
   })
   if (error) throw error
 }
 
-/** Retire son vote sur la dernière version (RPC retract_decision_vote, BAR-140). */
+/**
+ * Retire son vote sur la version affichée (RPC retract_decision_vote, BAR-140).
+ * Mêmes codes de refus que le vote.
+ */
 export async function deleteDecisionVote(
   decisionId: string,
   _userId: string,
-  versionId?: string | null
+  versionId: string | null
 ): Promise<void> {
   const { error } = await supabase.rpc('retract_decision_vote', {
     p_decision_id: decisionId,
-    p_version_id: versionId ?? undefined,
+    p_version_id: versionId as string,
   })
   if (error) throw error
 }

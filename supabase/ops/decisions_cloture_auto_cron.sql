@@ -25,12 +25,13 @@ begin
     perform cron.unschedule('decisions-cloture-auto');
   end if;
 
-  -- Toutes les 5 minutes : délai maximal entre l'échéance et la clôture.
+  -- Toutes les minutes : délai maximal entre l'échéance et la clôture. Le vote,
+  -- lui, est refusé dès l'échéance par la base, sans attendre ce passage.
   -- (La clôture « tout le monde a voté » est immédiate, au dernier vote ;
   -- la tâche la rattrape seulement si un membre est désactivé entre-temps.)
   perform cron.schedule(
     'decisions-cloture-auto',
-    '*/5 * * * *',
+    '* * * * *',
     'select public.decisions_close_due()'
   );
 end;

@@ -1,15 +1,15 @@
 # Clôture automatique des décisions (BAR-140)
 
-Tâche `pg_cron` **`decisions-cloture-auto`**, toutes les 5 minutes :
+Tâche `pg_cron` **`decisions-cloture-auto`**, toutes les minutes :
 `select public.decisions_close_due()`.
 
-- Clôt les décisions ouvertes dont l'échéance est passée (`close_reason = 'deadline'`,
+- Clôt les décisions ouvertes dont l'échéance est passée (`close_reason = 'auto_deadline'`,
   `closed_at` = l'échéance), puis celles où tous les membres actifs ont voté sur la
-  dernière version (`close_reason = 'all_voted'`), si `auto_close_when_all_voted`.
+  dernière version (`close_reason = 'auto_all_voted'`), si `auto_close_when_all_voted`.
 - Idempotente : un résultat déjà figé n'est jamais recalculé.
 - La clôture « tout le monde a voté » a aussi lieu immédiatement au dernier vote
   (trigger `decision_votes_cloture_auto`) ; le refus de vote après échéance
-  (trigger `decision_votes_ouverts`) reste le filet de sécurité entre deux passages.
+  (trigger `decision_votes_ouverts`) refuse le vote **dès l'échéance** (`now() >= deadline`), sans attendre le passage suivant.
 - Pas d'appel HTTP ni de secret : la fonction est SQL, `security definer`, et son
   droit `EXECUTE` est retiré à `anon` et `authenticated`.
 
