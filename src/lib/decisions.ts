@@ -50,7 +50,7 @@ export interface Decision {
 }
 
 /** Décompte du système approve_reject (forme de `decision_results.tally`). */
-export interface ApproveRejectTally {
+export type ApproveRejectTally = {
   approve: number
   reject: number
   abstain: number
