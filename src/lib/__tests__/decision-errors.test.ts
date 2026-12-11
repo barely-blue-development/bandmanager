@@ -8,6 +8,7 @@ import {
   MESSAGE_SESSION,
   DECISION_VOTE_REFUS,
   messageErreurDecision,
+  refusDecision,
 } from '../decision-errors'
 import { DecisionRefusError } from '../decisions'
 
@@ -125,5 +126,30 @@ describe('messageErreurDecision — moteur de vote (BAR-140)', () => {
     // decision_choice_invalid ne capte pas decision_choice_invalid_value (et inversement).
     expect(messageErreurDecision(pg('22023', 'decision_choice_invalid_value'))).toMatch(/Si besoin/)
     expect(messageErreurDecision(pg('22023', 'decision_choice_invalid'))).toMatch(/système de vote/)
+  })
+})
+
+describe('codes de refus du lot 3 (BAR-168 §5, BAR-169)', () => {
+  it('chaque code de bulletin a un message lisible, distinct du code générique', () => {
+    const generique = messageErreurDecision({ code: '22023', message: 'decision_choice_invalid' })
+    for (const code of [
+      'decision_choice_required',
+      'decision_choice_unknown_option',
+      'decision_choice_invalid_value',
+      'decision_choice_incomplete',
+      'decision_choice_single_only',
+      'decision_rating_out_of_range',
+      'decision_options_missing',
+      'decision_options_invalid',
+      'decision_options_required',
+      'decision_options_too_many',
+      'decision_options_duplicate',
+      'decision_allow_multiple_invalid',
+    ]) {
+      const message = messageErreurDecision({ code: '22023', message: code })
+      expect(message, code).not.toBe(MESSAGE_INCONNU)
+      expect(message, code).not.toBe(generique)
+      expect(refusDecision({ code: '22023', message: code }), code).toBe(message)
+    }
   })
 })

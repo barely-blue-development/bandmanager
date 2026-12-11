@@ -9,6 +9,8 @@ export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes son
 export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
 /** Parcours de Zoé (BAR-138 §3) : vote envoyé pendant la publication d'une nouvelle version. */
 export const MESSAGE_NOUVELLE_VERSION = 'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
+/** Lot 3 : les options du bulletin ne sont plus celles de la version (écran périmé). */
+export const MESSAGE_OPTIONS_CHANGEES = 'Les options ont changé entre-temps. Recharge la page puis revote.'
 export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
 export const MESSAGE_SESSION = 'Votre session a expiré. Reconnectez-vous puis réessayez.'
 export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un instant.'
@@ -28,15 +30,15 @@ export const DECISION_VOTE_REFUS = [
   'decision_version_not_found', // P0002 : version d'une autre décision
   'decision_version_outdated', // P0001 : une version plus récente a été publiée
   'decision_choice_invalid', // 22023 : choix incompatible avec le système de vote
-  // BAR-168 (lot 3) : validation du bulletin (Disponibilités, Choisir, Noter), errcode 22023.
-  'decision_choice_required', // bulletin absent
-  'decision_choice_unknown_option', // option absente de la version votée
-  'decision_choice_invalid_value', // disponibilité autre que yes / maybe / no
-  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 (bulletin partiel accepté) ; gardé pour les anciens clients
-  'decision_choice_single_only', // plusieurs choix en mode choix unique
-  'decision_rating_out_of_range', // note hors 1–5 ou non entière
-  'decision_options_missing', // version sans option
-  'decision_options_invalid', // options incompatibles avec le système
+  // Lot 3 (BAR-168, contrat §5) : bulletins des systèmes à options (errcode 22023).
+  'decision_choice_required',
+  'decision_choice_unknown_option',
+  'decision_choice_invalid_value',
+  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 ; gardé pour les anciens clients
+  'decision_choice_single_only',
+  'decision_rating_out_of_range',
+  'decision_options_missing',
+  'decision_options_invalid',
 ] as const
 export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
@@ -61,21 +63,21 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
-  // BAR-168 (20261211180100_decisions_lot3_systemes). Textes provisoires : les
-  // libellés définitifs viennent du parcours de Zoé (BAR-164).
-  ['decision_choice_required', 'Votre réponse est vide. Choisissez avant d’enregistrer.'],
-  ['decision_choice_unknown_option', 'Une des options a changé. Rechargez la page puis revotez.'],
-  ['decision_choice_invalid_value', 'Répondez Oui, Si besoin ou Non pour chaque date.'],
-  ['decision_choice_incomplete', 'Répondez pour chaque date ou option avant d’enregistrer.'],
-  ['decision_choice_single_only', 'Une seule option peut être choisie.'],
-  ['decision_rating_out_of_range', 'Chaque note va de 1 à 5 étoiles.'],
-  ['decision_options_missing', 'Cette version ne propose aucune option.'],
-  ['decision_options_invalid', 'Les options ne correspondent pas au système de vote choisi.'],
-  ['decision_options_required', 'Ajoutez au moins une date, ou au moins deux options.'],
-  ['decision_options_too_many', '30 options au maximum.'],
-  ['decision_options_duplicate', 'Deux dates ou deux options sont identiques.'],
-  ['decision_vote_system_locked', 'Le système de vote est fixé à la création. Créez une nouvelle décision pour en changer.'],
-  ['decision_allow_multiple_invalid', '« Plusieurs réponses » ne s’applique qu’au système « Choisir une option ».'],
+  // Lot 3 (BAR-168, contrat §5). Textes provisoires, à valider par Zoé. Placés avant
+  // `decision_choice_invalid` et `decision_options_*` plus courts : on teste le code exact.
+  ['decision_choice_required', 'Ton vote est vide : choisis au moins une réponse.'],
+  ['decision_choice_unknown_option', MESSAGE_OPTIONS_CHANGEES],
+  ['decision_choice_invalid_value', 'Réponse invalide : choisis Oui, Si besoin ou Non.'],
+  ['decision_choice_incomplete', 'Ton vote est incomplet : réponds pour chaque date ou chaque option.'],
+  ['decision_choice_single_only', 'Une seule réponse est possible pour cette décision.'],
+  ['decision_rating_out_of_range', 'Chaque note doit aller de 1 à 5 étoiles.'],
+  ['decision_options_missing', "Cette version n'a aucune date ni option : le vote est impossible."],
+  ['decision_options_invalid', 'Les dates ou options ne correspondent pas au système de vote.'],
+  ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
+  ['decision_options_too_many', '30 dates ou options au maximum.'],
+  ['decision_options_duplicate', 'Deux dates ou options sont identiques : corrige-les.'],
+  ['decision_vote_system_locked', 'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.'],
+  ['decision_allow_multiple_invalid', '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».'],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).
   [

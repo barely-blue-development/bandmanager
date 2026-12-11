@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HardDrive, Music, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -7,7 +7,10 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
+import type { DraftDateOption } from '@/lib/decision-draft'
+import { MIN_OPTIONS, parisDateParts, parisDateToIso, type DecisionOption, type DecisionOptionDraft, type OptionSystem } from '@/lib/decision-systems'
 import { ConfirmDialog } from './ConfirmDialog'
+import { DatesEditor, OptionsEditor } from './new/OptionsEditor'
 
 export interface VersionDraft {
   title: string
@@ -23,6 +26,8 @@ export interface VersionDraft {
   content_text: string
   music: string
   tags: string
+  /** Systèmes à options (lot 3) : dates ou options de la nouvelle version. */
+  options?: DecisionOptionDraft[]
 }
 
 interface Props {
@@ -34,6 +39,22 @@ interface Props {
   isSubmitting: boolean
   /** Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). */
   currentVotes?: number
+  /** Système à options de la décision (lot 3), ou null pour Pour / Contre. */
+  optionSystem?: OptionSystem | null
+  /** Options de la version en cours : point de départ de la nouvelle version. */
+  currentOptions?: readonly DecisionOption[]
+}
+
+function toDates(options: readonly DecisionOption[]): DraftDateOption[] {
+  const dates = options.filter((o) => o.date_at).map((o) => parisDateParts(o.date_at))
+  while (dates.length < MIN_OPTIONS) dates.push({ date: '', time: '' })
+  return dates
+}
+
+function toLabels(options: readonly DecisionOption[]): string[] {
+  const labels = options.map((o) => o.label ?? '').filter(Boolean)
+  while (labels.length < MIN_OPTIONS) labels.push('')
+  return labels
 }
 
 function votesLabel(n: number): string {
@@ -50,6 +71,8 @@ export function AddVersionDialog({
   onSubmit,
   isSubmitting,
   currentVotes = 0,
+  optionSystem = null,
+  currentOptions = [],
 }: Props) {
   const [confirmReset, setConfirmReset] = useState(false)
   const [title, setTitle] = useState('')
@@ -63,6 +86,27 @@ export function AddVersionDialog({
   const [contentText, setContentText] = useState('')
   const [music, setMusic] = useState('')
   const [tags, setTags] = useState('')
+  const [dates, setDates] = useState<DraftDateOption[]>(() => toDates(currentOptions))
+  const [labels, setLabels] = useState<string[]>(() => toLabels(currentOptions))
+
+  // À chaque ouverture, on repart des dates / options de la version en cours (départage, BAR-163).
+  useEffect(() => {
+    if (!open) return
+    setDates(toDates(currentOptions))
+    setLabels(toLabels(currentOptions))
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement à l'ouverture
+  }, [open])
+
+  const optionDrafts: DecisionOptionDraft[] =
+    optionSystem === 'availability'
+      ? dates
+          .map((d) => parisDateToIso(d.date, d.time))
+          .filter((iso): iso is string => iso !== null)
+          .map((date_at) => ({ date_at }))
+      : optionSystem
+        ? labels.map((l) => l.trim()).filter(Boolean).map((label) => ({ label }))
+        : []
+  const missingOptions = !!optionSystem && optionDrafts.length < MIN_OPTIONS
 
   const { openPicker } = useGoogleDrivePicker()
   const pickerActiveRef = useRef(false)
@@ -129,6 +173,7 @@ export function AddVersionDialog({
       content_text: contentText.trim(),
       music: music.trim(),
       tags: tags.trim(),
+      ...(optionSystem ? { options: optionDrafts } : {}),
     })
     reset()
   }
@@ -180,7 +225,10 @@ export function AddVersionDialog({
             </div>
           )}
 
-          {templateType === 'date' && (
+          {optionSystem === 'availability' && <DatesEditor dates={dates} onChange={setDates} />}
+          {(optionSystem === 'choice' || optionSystem === 'rating') && <OptionsEditor options={labels} onChange={setLabels} />}
+
+          {templateType === 'date' && optionSystem !== 'availability' && (
             <div className="space-y-2">
               <Label>Date proposée</Label>
               <Input
@@ -314,7 +362,7 @@ export function AddVersionDialog({
             <Button variant="outline" onClick={() => handleOpenChange(false)}>
               Annuler
             </Button>
-            <Button onClick={requestSubmit} disabled={isSubmitting} aria-busy={isSubmitting || undefined}>
+            <Button onClick={requestSubmit} disabled={isSubmitting || missingOptions} aria-busy={isSubmitting || undefined}>
               {isSubmitting ? 'Publication…' : `Publier la version ${versionNumber}`}
             </Button>
           </div>
