@@ -31,6 +31,14 @@ vi.mock('@/lib/app-users', async (importOriginal) => ({
   listAppUsersWithAuthUid: () => Promise.resolve([]),
   listActiveMembers: () => Promise.resolve({ members: [], identitiesComplete: true }),
 }))
+// Lot 3 (BAR-169) : options des systèmes Disponibilités / Choisir / Noter.
+const listDecisionOptions = vi.fn()
+const castDecisionBallot = vi.fn()
+vi.mock('@/lib/decision-systems', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decision-systems')>()),
+  listDecisionOptions: (...args: unknown[]) => listDecisionOptions(...args),
+  castDecisionBallot: (...args: unknown[]) => castDecisionBallot(...args),
+}))
 vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ openPicker: vi.fn(), isLoading: false }) }))
 
 import DecisionDetailPage from '@/app/decisions/[id]/DecisionDetailPage'
@@ -76,6 +84,8 @@ beforeEach(() => {
   closeDecision.mockReset()
   listDecisionVotes.mockReset().mockResolvedValue([])
   listDecisionVoteHistory.mockReset().mockResolvedValue([])
+  listDecisionOptions.mockReset().mockResolvedValue([])
+  castDecisionBallot.mockReset().mockResolvedValue(undefined)
 })
 
 const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
@@ -308,5 +318,76 @@ describe('DecisionDetailPage — décision close sans vote (BAR-154)', () => {
     await renderPage()
     expect(screen.getByTestId('participation-empty')).toHaveTextContent("Personne n'a encore voté — sois le premier.")
     expect(screen.getByTestId('version-vote-hint')).toHaveTextContent('Répondez par Oui (Approuver) ou Non (Refuser)')
+  })
+})
+
+describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
+  const dateOptions = [
+    { id: 'sam', decision_id: 'd1', version_id: 'v2', position: 1, label: null, date_at: '2026-12-12T19:00:00Z' },
+    { id: 'dim', decision_id: 'd1', version_id: 'v2', position: 2, label: null, date_at: '2026-12-13T17:00:00Z' },
+    // Option d'une version précédente : jamais proposée au vote.
+    { id: 'old', decision_id: 'd1', version_id: 'v1', position: 1, label: null, date_at: '2026-12-05T19:00:00Z' },
+  ]
+  const availability = { ...decision, template_type: 'date' as const, subject: 'date' as const, vote_system: 'availability' as const }
+
+  it('ouverte : bulletin Disponibilités de la dernière version et résultats provisoires', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    listDecisionOptions.mockResolvedValue(dateOptions)
+    listDecisionVotes.mockResolvedValue([
+      vote({ user_id: 'uid-paul', version_id: 'v2', choice: { availability: { sam: 'yes', dim: 'maybe' } } }),
+    ])
+    await renderPage()
+    expect(screen.getByRole('radiogroup', { name: 'sam. 12 déc. · 20:00' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: /5 déc/ })).toBeNull()
+    // Pas de boutons Approuver / Refuser.
+    expect(screen.queryByRole('button', { name: 'Approuver' })).toBeNull()
+    expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
+    expect(screen.queryByText('✓ Retenu')).toBeNull()
+
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    await user.click(screen.getByTestId('ballot-submit'))
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+  })
+
+  it('close : verdict figé par la base, gagnante en tête du détail', async () => {
+    getDecision.mockResolvedValue({ ...availability, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(dateOptions)
+    getDecisionResult.mockResolvedValue(
+      result({
+        vote_system: 'availability',
+        verdict: 'selected',
+        voters_count: 5,
+        active_members_count: 6,
+        non_voters_count: 1,
+        tally: {
+          system: 'availability',
+          voters: 5,
+          top_option_ids: ['dim'],
+          options: [
+            { option_id: 'sam', position: 1, yes: 3, maybe: 1, no: 1, available: 4 },
+            { option_id: 'dim', position: 2, yes: 4, maybe: 0, no: 1, available: 4 },
+          ],
+        } as never,
+      })
+    )
+    await renderPage()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Retenu : dim. 13 déc.')
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent('4/5 dispo')
+    expect(screen.getByText('5 votants sur 6 membres')).toBeInTheDocument()
+    const rows = screen.getAllByTestId('option-result-row')
+    expect(rows[0]).toHaveTextContent('dim. 13 déc. · 18:00')
+    expect(rows[0]).toHaveTextContent('✓ Retenu')
+    expect(rows[1]).toHaveTextContent('3 Oui · 1 Si besoin · 1 Non')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté")
+  })
+
+  it('décision « date » close et reprise : son verdict Pour / Contre d’origine reste affiché', async () => {
+    getDecision.mockResolvedValue({ ...availability, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result({ vote_system: 'approve_reject', verdict: 'adopted' }))
+    await renderPage()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Adoptée')
+    expect(screen.queryByTestId('option-results')).toBeNull()
   })
 })

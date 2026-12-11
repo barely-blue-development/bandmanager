@@ -8,6 +8,7 @@
  * (BAR-35).
  */
 import type { DecisionTemplateType } from '@/lib/decisions'
+import { isOptionSystem, MIN_OPTIONS, parisDateToIso, type DecisionOptionDraft, type VoteSystem } from '@/lib/decision-systems'
 import { parisInputToIso } from '@/lib/paris-time'
 
 export const DECISION_DRAFT_PREFIX = 'bm:decision-draft:'
@@ -32,6 +33,12 @@ export interface DecisionDraftVersionFields {
   tags: string
 }
 
+/** Date proposée (Disponibilités) : date calendaire `YYYY-MM-DD` + heure de Paris `HH:mm` facultative. */
+export interface DraftDateOption {
+  date: string
+  time: string
+}
+
 export interface DecisionDraft {
   /** Format du stockage, pour pouvoir le faire évoluer sans casser un ancien brouillon. */
   v: typeof DRAFT_VERSION
@@ -47,8 +54,35 @@ export interface DecisionDraft {
   /** Heure murale de Paris, `YYYY-MM-DDTHH:mm`, ou chaîne vide. */
   deadline: string
   version: DecisionDraftVersionFields
+  /**
+   * Lot 3 (BAR-169). `null` tant que le membre n'a touché aucune carte : le système est
+   * alors proposé d'après le sujet (Date → Disponibilités). Champs absents d'un brouillon
+   * du lot 2 : relus avec leur valeur par défaut, sans changer le format (`v` = 1).
+   */
+  system: VoteSystem | null
+  /** Choisir une option : plusieurs réponses possibles. */
+  allowMultiple: boolean
+  /** Choisir une option / Noter : libellés saisis. */
+  options: string[]
+  /** Disponibilités : dates saisies. */
+  dates: DraftDateOption[]
   /** Instant ISO de la dernière modification. */
   updatedAt: string
+}
+
+const SYSTEMS: readonly VoteSystem[] = ['approve_reject', 'availability', 'choice', 'rating']
+
+function draftOptions(x: unknown): string[] {
+  const list = Array.isArray(x) ? x.map(str) : []
+  return list.length >= MIN_OPTIONS ? list : [...list, '', ''].slice(0, Math.max(MIN_OPTIONS, list.length))
+}
+
+function draftDates(x: unknown): DraftDateOption[] {
+  const list = (Array.isArray(x) ? x : [])
+    .filter((d): d is Record<string, unknown> => !!d && typeof d === 'object')
+    .map((d) => ({ date: /^\d{4}-\d{2}-\d{2}$/.test(str(d.date)) ? str(d.date) : '', time: /^\d{2}:\d{2}$/.test(str(d.time)) ? str(d.time) : '' }))
+  while (list.length < MIN_OPTIONS) list.push({ date: '', time: '' })
+  return list
 }
 
 const TEMPLATES: readonly DecisionTemplateType[] = ['story', 'post', 'reel', 'date', 'binary', 'google_drive']
@@ -86,6 +120,13 @@ export function emptyDraft(now: Date = new Date()): DecisionDraft {
       music: '',
       tags: '',
     },
+    system: null,
+    allowMultiple: false,
+    options: ['', ''],
+    dates: [
+      { date: '', time: '' },
+      { date: '', time: '' },
+    ],
     updatedAt: now.toISOString(),
   }
 }
@@ -107,7 +148,9 @@ export function isDraftEmpty(d: DecisionDraft): boolean {
     v.content_files.length === 0 &&
     !v.content_text.trim() &&
     !v.music.trim() &&
-    !v.tags.trim()
+    !v.tags.trim() &&
+    d.options.every((o) => !o.trim()) &&
+    d.dates.every((x) => !x.date && !x.time)
   )
 }
 
@@ -158,6 +201,10 @@ export function parseDraft(raw: string | null): DecisionDraft | null {
       music: str(v.music),
       tags: str(v.tags),
     },
+    system: SYSTEMS.includes(d.system as VoteSystem) ? (d.system as VoteSystem) : null,
+    allowMultiple: d.allowMultiple === true,
+    options: draftOptions(d.options),
+    dates: draftDates(d.dates),
     updatedAt: str(d.updatedAt) || new Date(0).toISOString(),
   }
 }
@@ -207,18 +254,62 @@ export function isDraftDeadlinePast(deadline: string, now: Date = new Date()): b
   }
 }
 
+/** Système proposé d'après le sujet (maquettes BAR-167 §1) : Date → Disponibilités. */
+export function suggestedSystem(template: DecisionTemplateType | null): VoteSystem {
+  return template === 'date' ? 'availability' : 'approve_reject'
+}
+
+/**
+ * Système retenu pour le brouillon : celui de la carte touchée, sinon celui proposé.
+ * `optionSystems = false` (base sans la migration du lot 3) ramène à Pour / Contre.
+ */
+export function draftSystem(draft: Pick<DecisionDraft, 'system' | 'template'>, optionSystems = true): VoteSystem {
+  const system = draft.system ?? suggestedSystem(draft.template)
+  return !optionSystems && isOptionSystem(system) ? 'approve_reject' : system
+}
+
+/** Options (ou dates) remplies du brouillon, au format de create_decision. */
+export function draftOptionInputs(draft: DecisionDraft, system: VoteSystem): DecisionOptionDraft[] {
+  if (system === 'availability') {
+    // Date + heure facultative à l'heure de Paris → instant (00:00 Paris sans heure).
+    return draft.dates
+      .map((d) => parisDateToIso(d.date, d.time))
+      .filter((iso): iso is string => iso !== null)
+      .map((date_at) => ({ date_at }))
+  }
+  if (system === 'choice' || system === 'rating') {
+    return draft.options.map((o) => o.trim()).filter(Boolean).map((label) => ({ label }))
+  }
+  return []
+}
+
 /** Le seul champ obligatoire est le titre ; le sujet (modèle) doit aussi être choisi. */
-export function draftBlocker(draft: DecisionDraft, now: Date = new Date()): string | null {
+export function draftBlocker(draft: DecisionDraft, now: Date = new Date(), optionSystems = true): string | null {
   if (!draft.template) return 'Choisis un sujet pour publier'
   if (!draft.title.trim()) return 'Ajoute un titre pour publier'
+  const system = draftSystem(draft, optionSystems)
+  if (isOptionSystem(system)) {
+    const filled = draftOptionInputs(draft, system)
+    if (filled.length < MIN_OPTIONS) {
+      return system === 'availability' ? 'Ajoute au moins 2 dates pour publier' : 'Ajoute au moins 2 options pour publier'
+    }
+    const keys = filled.map((o) => ('label' in o ? o.label.toLocaleLowerCase('fr') : o.date_at))
+    if (new Set(keys).size !== keys.length) {
+      return system === 'availability' ? 'Deux dates sont identiques : corrige-les pour publier' : 'Deux options sont identiques : corrige-les pour publier'
+    }
+  }
   if (isDraftDeadlinePast(draft.deadline, now)) return "L'échéance est passée : corrige-la ou vide-la pour publier"
   return null
 }
 
 /** Brouillon → arguments de `createDecision` (heure de Paris → instant UTC, BAR-35). */
-export function draftToCreateInput(draft: DecisionDraft) {
+export function draftToCreateInput(draft: DecisionDraft, optionSystems = true) {
   if (!draft.template) throw new Error('decision_template_required')
   const v = draft.version
+  const system = draftSystem(draft, optionSystems)
+  const withOptions = isOptionSystem(system)
+  // Pour / Contre : rien de nouveau n'est envoyé (base avec ou sans la migration du lot 3).
+  const lot3 = withOptions ? { vote_system: system, allow_multiple: system === 'choice' && draft.allowMultiple } : {}
   const trimOrNull = (s: string) => s.trim() || null
   return {
     decision: {
@@ -228,13 +319,15 @@ export function draftToCreateInput(draft: DecisionDraft) {
       deadline: parisInputToIso(draft.deadline),
       // Clé d'idempotence (BAR-140) : un renvoi du même brouillon ne crée pas de doublon.
       client_request_id: draft.clientRequestId,
+      ...lot3,
     },
     version: {
       title: trimOrNull(v.title),
       description: trimOrNull(v.description),
       media_url: null,
       google_drive_url: trimOrNull(v.google_drive_url),
-      date_option: parisInputToIso(v.date_option),
+      // Disponibilités : les dates sont des options ; l'ancienne date unique n'est pas envoyée.
+      date_option: system === 'availability' ? null : parisInputToIso(v.date_option),
       drive_file_id: v.drive_file?.id ?? null,
       drive_file_name: v.drive_file?.name ?? null,
       drive_mime_type: v.drive_file?.mimeType ?? null,
@@ -246,6 +339,8 @@ export function draftToCreateInput(draft: DecisionDraft) {
       music: trimOrNull(v.music),
       tags: v.tags.trim() ? v.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
       is_active: true,
+      // Contrat BAR-168 §4 : les options voyagent avec la version.
+      ...(withOptions ? { options: draftOptionInputs(draft, system) } : {}),
     },
   }
 }

@@ -3,18 +3,24 @@ import { isE2EMode } from '@/lib/e2e'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
 import type { Json } from '@/types/supabase'
+import type { DecisionOptionDraft, VoteSystem } from '@/lib/decision-systems'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 export type DecisionStatus = 'open' | 'closed'
 export type DecisionVoteValue = 'approve' | 'reject' | 'abstain'
 // BAR-140 (lot 2) : trois réglages indépendants, verrouillés dès le premier vote.
 export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 'document'
-export type DecisionVoteSystem = 'approve_reject'
+/** Lot 3 (BAR-168 / BAR-169) : Disponibilités, Choisir une option, Noter. */
+export type DecisionVoteSystem = VoteSystem
 /** `anonymous` est refusé par la base jusqu'au lot 5. */
 export type DecisionPrivacy = 'nominative' | 'anonymous'
 /** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
 export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
-export type DecisionVerdict = 'adopted' | 'rejected'
+/**
+ * `adopted` / `rejected` : Pour / Contre. `selected` / `tie` / `no_result` : systèmes à
+ * options (lot 3) — option retenue, égalité en tête (aucun gagnant), aucun résultat.
+ */
+export type DecisionVerdict = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result'
 
 export interface Decision {
   id: string
@@ -30,6 +36,11 @@ export interface Decision {
   vote_system: DecisionVoteSystem
   privacy: DecisionPrivacy
   auto_close_when_all_voted: boolean
+  /**
+   * Choisir une option : plusieurs réponses possibles (lot 3). Absent sur une base sans
+   * la migration du lot 3 : lu comme `false`.
+   */
+  allow_multiple?: boolean
   client_request_id: string | null
   status: DecisionStatus
   created_by: string | null
@@ -55,6 +66,10 @@ export interface DecisionResult {
   version_number: number | null
   vote_system: DecisionVoteSystem
   verdict: DecisionVerdict
+  /**
+   * Pour / Contre : ApproveRejectTally. Systèmes à options : décompte par option, lu par
+   * parseOptionsTally (decision-systems.ts).
+   */
   tally: ApproveRejectTally
   /** Votants sur la version (anciens membres compris). */
   voters_count: number
@@ -178,7 +193,10 @@ export type DecisionVersionDraft = Partial<
     | 'drive_file_id' | 'drive_file_name' | 'drive_mime_type' | 'publication_date'
     | 'content_urls' | 'content_text' | 'music' | 'tags' | 'is_active'
   >
->
+> & {
+  /** Systèmes à options (lot 3, contrat BAR-168 §4) : dates ou options de la version. */
+  options?: DecisionOptionDraft[]
+}
 
 export interface DecisionDraftInput {
   title: string
@@ -190,6 +208,8 @@ export interface DecisionDraftInput {
   vote_system?: DecisionVoteSystem
   privacy?: DecisionPrivacy
   auto_close_when_all_voted?: boolean
+  /** Choisir une option : plusieurs réponses possibles (lot 3). */
+  allow_multiple?: boolean
   /** Clé d'idempotence (ex. crypto.randomUUID() gardé avec le brouillon) : un renvoi ne crée pas de doublon. */
   client_request_id?: string
 }
@@ -202,14 +222,20 @@ export async function createDecision(
   draft: DecisionDraftInput,
   versions: DecisionVersionDraft[]
 ): Promise<Decision> {
+  // `p_allow_multiple` n'est envoyé que pour un système à options : sur une base sans la
+  // migration du lot 3, Pour / Contre reste créable (compatibilité, BAR-166).
+  const lot3 =
+    draft.vote_system && draft.vote_system !== 'approve_reject' ? { p_allow_multiple: draft.allow_multiple ?? false } : {}
   const { data, error } = await supabase.rpc('create_decision', {
+    ...lot3,
     p_title: draft.title,
     p_template_type: draft.template_type,
     p_description: draft.description ?? undefined,
     p_deadline: draft.deadline ?? undefined,
     p_versions: versions as unknown as Json,
     p_subject: draft.subject,
-    p_vote_system: draft.vote_system,
+    // Types générés d'avant le lot 3 : l'enum s'élargit avec la migration de Karim (BAR-168).
+    p_vote_system: draft.vote_system as 'approve_reject' | undefined,
     p_privacy: draft.privacy,
     p_auto_close_when_all_voted: draft.auto_close_when_all_voted,
     p_client_request_id: draft.client_request_id,
@@ -465,7 +491,8 @@ const STATUS_ORDER: Record<MemberVoteStatus, number> = { pending: 0, unknown: 1,
  */
 export function computeParticipation(
   members: ActiveMember[],
-  votes: Pick<DecisionVote, 'user_id' | 'vote'>[],
+  /** `vote` nul pour les systèmes à options (lot 3) : seule la participation compte. */
+  votes: { user_id: string; vote: DecisionVoteValue | null }[],
   identitiesComplete: boolean
 ): DecisionParticipation {
   const voteByUid = new Map(votes.map((v) => [v.user_id, v.vote]))

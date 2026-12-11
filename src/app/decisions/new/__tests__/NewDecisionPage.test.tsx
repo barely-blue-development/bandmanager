@@ -15,6 +15,13 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
   createDecision: (...a: unknown[]) => createDecision(...a),
 }))
 
+// Lot 3 : la base connaît-elle les systèmes à options ? (BAR-166, compatibilité)
+const optionSystemsAvailable = vi.fn()
+vi.mock('@/lib/decision-systems', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decision-systems')>()),
+  optionSystemsAvailable: () => optionSystemsAvailable(),
+}))
+
 import { NewDecisionPage } from '@/app/decisions/new/NewDecisionPage'
 
 function renderPage() {
@@ -43,6 +50,7 @@ beforeEach(() => {
   window.localStorage.clear()
   createDecision.mockReset()
   toast.mockReset()
+  optionSystemsAvailable.mockReset().mockResolvedValue(true)
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -177,5 +185,118 @@ describe('NewDecisionPage (BAR-141)', () => {
     fireEvent.click(publish())
     expect(createDecision).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Pas de connexion')
+  })
+})
+
+describe('NewDecisionPage — systèmes de vote (BAR-169)', () => {
+  const card = (system: string) => screen.getByTestId(`decision-system-${system}`)
+
+  it('4 cartes en langage courant, un exemple chacune, Pour / Contre proposé par défaut', () => {
+    renderPage()
+    const radios = screen.getAllByRole('radio')
+    expect(radios.map((r) => r.querySelector('.font-semibold')?.textContent)).toEqual([
+      'Disponibilités',
+      'Pour / Contre',
+      'Choisir une option',
+      'Noter',
+    ])
+    expect(card('availability')).toHaveTextContent('Ex. : date de la release party ?')
+    expect(card('approve_reject')).toHaveAttribute('aria-checked', 'true')
+    expect(card('approve_reject')).toHaveTextContent('Proposé')
+    expect(card('approve_reject')).toHaveTextContent('Choisi')
+    // Lecteur d'écran : description + exemple.
+    expect(card('rating')).toHaveAccessibleDescription('Chacun donne 1 à 5 étoiles à chaque option. Ex. : quel morceau en rappel ?')
+  })
+
+  it('sujet Date → Disponibilités proposé, saisie des dates ; un choix touché n’est plus modifié', () => {
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-date'))
+    expect(card('availability')).toHaveAttribute('aria-checked', 'true')
+    expect(card('availability')).toHaveTextContent('Proposé')
+    expect(screen.getByTestId('decision-new-dates')).toBeInTheDocument()
+    // L'ancienne date unique du lot 2 disparaît en Disponibilités.
+    expect(screen.queryByLabelText('Date proposée')).toBeNull()
+
+    fireEvent.click(card('rating'))
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    expect(card('rating')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('decision-new-options')).toBeInTheDocument()
+  })
+
+  it('Disponibilités : au moins 2 dates, puis publication avec les dates à l’heure de Paris', async () => {
+    createDecision.mockResolvedValue({ id: 'd-new' })
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-date'))
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'Release party' } })
+    expect(screen.getByText('Ajoute au moins 2 dates pour publier')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('decision-date-0'), { target: { value: '2026-12-12' } })
+    fireEvent.change(screen.getByLabelText('Heure de la date 1 (facultative, heure de Paris)'), { target: { value: '20:00' } })
+    fireEvent.change(screen.getByTestId('decision-date-1'), { target: { value: '2026-12-13' } })
+    expect(publish()).toBeEnabled()
+    await act(async () => {
+      fireEvent.click(publish())
+    })
+    const [decision, versions] = createDecision.mock.calls[0]
+    expect(decision).toMatchObject({ title: 'Release party', vote_system: 'availability', allow_multiple: false })
+    expect(versions[0].options).toEqual([{ date_at: '2026-12-12T19:00:00.000Z' }, { date_at: '2026-12-12T23:00:00.000Z' }])
+    expect(await screen.findByText('fiche décision')).toBeInTheDocument()
+  })
+
+  it('Choisir une option : options, « Plusieurs réponses possibles », ajout et retrait', async () => {
+    createDecision.mockResolvedValue({ id: 'd-new' })
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    fireEvent.click(card('choice'))
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'T-shirt' } })
+    expect(screen.queryByRole('button', { name: "Supprimer l'option 1" })).toBeNull()
+    fireEvent.change(screen.getByTestId('decision-option-0'), { target: { value: 'Noir' } })
+    fireEvent.change(screen.getByTestId('decision-option-1'), { target: { value: 'Blanc' } })
+    fireEvent.click(screen.getByTestId('decision-add-option'))
+    fireEvent.change(screen.getByTestId('decision-option-2'), { target: { value: 'Gris' } })
+    fireEvent.click(screen.getByRole('button', { name: "Supprimer l'option 3" }))
+    fireEvent.click(screen.getByTestId('decision-allow-multiple'))
+    expect(screen.getByTestId('decision-how-computed')).toHaveTextContent('Comment le résultat est calculé ?')
+    await act(async () => {
+      fireEvent.click(publish())
+    })
+    const [decision, versions] = createDecision.mock.calls[0]
+    expect(decision).toMatchObject({ vote_system: 'choice', allow_multiple: true })
+    expect(versions[0].options).toEqual([{ label: 'Noir' }, { label: 'Blanc' }])
+  })
+
+  it('10 options au maximum', () => {
+    renderPage()
+    fireEvent.click(card('rating'))
+    for (let i = 0; i < 8; i++) fireEvent.click(screen.getByTestId('decision-add-option'))
+    expect(screen.getByTestId('decision-add-option')).toBeDisabled()
+    expect(screen.getByText('10 options maximum')).toBeInTheDocument()
+  })
+
+  it('le choix de système est gardé dans le brouillon', () => {
+    const { unmount } = renderPage()
+    fireEvent.click(card('rating'))
+    fireEvent.change(screen.getByTestId('decision-option-0'), { target: { value: 'Morceau A' } })
+    flushSave()
+    unmount()
+    renderPage()
+    expect(card('rating')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('decision-option-0')).toHaveValue('Morceau A')
+  })
+
+  it('base sans la migration du lot 3 : pas de cartes, Pour / Contre publié comme au lot 2', async () => {
+    optionSystemsAvailable.mockResolvedValue(false)
+    createDecision.mockResolvedValue({ id: 'd-new' })
+    renderPage()
+    await act(async () => {})
+    expect(screen.queryByTestId('decision-system-availability')).toBeNull()
+    fireEvent.click(screen.getByTestId('decision-template-date'))
+    expect(screen.getByLabelText('Date proposée')).toBeInTheDocument()
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'Répét' } })
+    await act(async () => {
+      fireEvent.click(publish())
+    })
+    const [decision, versions] = createDecision.mock.calls[0]
+    expect(decision).not.toHaveProperty('vote_system')
+    expect(versions[0]).not.toHaveProperty('options')
   })
 })

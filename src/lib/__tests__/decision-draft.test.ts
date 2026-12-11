@@ -4,6 +4,7 @@ import {
   clearDraft,
   draftBlocker,
   draftKey,
+  draftSystem,
   draftToCreateInput,
   emptyDraft,
   isDraftDeadlinePast,
@@ -114,5 +115,94 @@ describe('brouillon de décision (BAR-141)', () => {
       content_urls: null,
       is_active: true,
     })
+  })
+})
+
+describe('lot 3 : système de vote dans le brouillon (BAR-169)', () => {
+  it("relit un brouillon du lot 2 sans les champs du lot 3", () => {
+    const lot2 = {
+      v: 1,
+      clientRequestId: 'req-1',
+      template: 'date',
+      title: 'Release party',
+      description: '',
+      deadline: '',
+      version: { date_option: '2026-12-19T20:00' },
+      updatedAt: NOW.toISOString(),
+    }
+    const draft = parseDraft(JSON.stringify(lot2))!
+    expect(draft).not.toBeNull()
+    expect(draft.title).toBe('Release party')
+    expect(draft.version.date_option).toBe('2026-12-19T20:00')
+    expect(draft.system).toBeNull()
+    expect(draft.allowMultiple).toBe(false)
+    expect(draft.options).toEqual(['', ''])
+    expect(draft.dates).toEqual([
+      { date: '', time: '' },
+      { date: '', time: '' },
+    ])
+  })
+
+  it('propose le système d’après le sujet tant qu’aucune carte n’est touchée', () => {
+    expect(draftSystem({ system: null, template: 'date' })).toBe('availability')
+    expect(draftSystem({ system: null, template: 'binary' })).toBe('approve_reject')
+    expect(draftSystem({ system: 'rating', template: 'date' })).toBe('rating')
+    // Base sans la migration du lot 3 : retour à Pour / Contre.
+    expect(draftSystem({ system: 'choice', template: 'binary' }, false)).toBe('approve_reject')
+  })
+
+  it('garde système, options et dates à l’aller-retour', () => {
+    const d = { ...filled(), system: 'choice' as const, allowMultiple: true, options: ['Noir', 'Blanc', 'Gris'] }
+    const back = parseDraft(JSON.stringify(d))!
+    expect(back.system).toBe('choice')
+    expect(back.allowMultiple).toBe(true)
+    expect(back.options).toEqual(['Noir', 'Blanc', 'Gris'])
+  })
+
+  it('n’est pas vide dès qu’une option est saisie', () => {
+    expect(isDraftEmpty({ ...emptyDraft(NOW), options: ['Noir', ''] })).toBe(false)
+    expect(isDraftEmpty({ ...emptyDraft(NOW), dates: [{ date: '2026-12-12', time: '' }, { date: '', time: '' }] })).toBe(false)
+  })
+
+  it('bloque la publication sans 2 dates ou options distinctes', () => {
+    const base = { ...filled(), template: 'date' as const }
+    expect(draftBlocker(base, NOW)).toBe('Ajoute au moins 2 dates pour publier')
+    const twice = { ...base, dates: [{ date: '2026-12-12', time: '20:00' }, { date: '2026-12-12', time: '20:00' }] }
+    expect(draftBlocker(twice, NOW)).toBe('Deux dates sont identiques : corrige-les pour publier')
+    const ok = { ...base, dates: [{ date: '2026-12-12', time: '20:00' }, { date: '2026-12-12', time: '' }] }
+    expect(draftBlocker(ok, NOW)).toBeNull()
+    const choice = { ...filled(), system: 'choice' as const, options: ['Noir', ' noir '] }
+    expect(draftBlocker(choice, NOW)).toBe('Deux options sont identiques : corrige-les pour publier')
+  })
+
+  it('Disponibilités : dates à l’heure de Paris dans les options de la version', () => {
+    const d = {
+      ...filled(),
+      template: 'date' as const,
+      dates: [{ date: '2026-12-12', time: '20:00' }, { date: '2026-12-13', time: '' }],
+      version: { ...filled().version, date_option: '2026-12-01T10:00' },
+    }
+    const input = draftToCreateInput(d)
+    expect(input.decision).toMatchObject({ vote_system: 'availability', allow_multiple: false })
+    expect(input.version.options).toEqual([
+      { date_at: '2026-12-12T19:00:00.000Z' },
+      { date_at: '2026-12-12T23:00:00.000Z' },
+    ])
+    // L'ancienne date unique n'est pas envoyée.
+    expect(input.version.date_option).toBeNull()
+  })
+
+  it('Choisir une option : plusieurs réponses et libellés nettoyés', () => {
+    const d = { ...filled(), system: 'choice' as const, allowMultiple: true, options: [' Noir ', '', 'Blanc'] }
+    const input = draftToCreateInput(d)
+    expect(input.decision).toMatchObject({ vote_system: 'choice', allow_multiple: true })
+    expect(input.version.options).toEqual([{ label: 'Noir' }, { label: 'Blanc' }])
+  })
+
+  it('Pour / Contre : aucun champ du lot 3 envoyé (base avant ou après la migration)', () => {
+    const input = draftToCreateInput({ ...filled(), allowMultiple: true, options: ['A', 'B'] })
+    expect(input.decision).not.toHaveProperty('vote_system')
+    expect(input.decision).not.toHaveProperty('allow_multiple')
+    expect(input.version).not.toHaveProperty('options')
   })
 })
