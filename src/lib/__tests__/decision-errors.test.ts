@@ -76,3 +76,22 @@ describe('messageErreurDecision (BAR-107)', () => {
     expect(messageErreurDecision(pg('XX000', 'xdecision_closedx'))).toBe(MESSAGE_INCONNU)
   })
 })
+
+describe('messageErreurDecision — moteur de vote (BAR-140)', () => {
+  it('distingue version dépassée, décision close et échéance passée', () => {
+    expect(messageErreurDecision(pg('P0001', 'decision_version_outdated'))).toMatch(/nouvelle version/)
+    expect(messageErreurDecision(pg('P0001', 'decision_closed'))).toBe(MESSAGE_DECISION_CLOSE)
+    expect(messageErreurDecision(pg('P0001', 'decision_deadline_passed'))).toBe(MESSAGE_ECHEANCE_PASSEE)
+  })
+
+  it('ne confond pas decision_closed_final avec decision_closed', () => {
+    expect(messageErreurDecision(pg('42501', 'decision_closed_final'))).toMatch(/rouverte/)
+    expect(messageErreurDecision(new Error('decision_closed_final'))).toMatch(/rouverte/)
+  })
+
+  it('traduit les nouvelles gardes avant le code générique 42501', () => {
+    expect(messageErreurDecision(pg('42501', 'decision_settings_locked'))).toMatch(/votes/)
+    expect(messageErreurDecision(pg('42501', 'decision_close_forbidden'))).toBe(MESSAGE_DROITS_DECISION)
+    expect(messageErreurDecision(pg('22023', 'decision_privacy_unavailable'))).toMatch(/anonyme/)
+  })
+})

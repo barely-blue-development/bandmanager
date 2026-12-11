@@ -35,6 +35,26 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
+  // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
+  // libellés définitifs viennent du parcours de Zoé (BAR-138).
+  [
+    'decision_version_outdated',
+    'Une nouvelle version a été publiée : les votes ont été remis à zéro. Votez sur la dernière version.',
+  ],
+  ['decision_closed_final', 'Une décision close ne peut pas être rouverte : son résultat est figé.'],
+  ['decision_result_frozen', 'Le résultat de cette décision est figé.'],
+  ['decision_close_forbidden', MESSAGE_DROITS_DECISION],
+  [
+    'decision_settings_locked',
+    'La décision a déjà reçu des votes : son sujet, son système de vote et sa confidentialité ne changent plus.',
+  ],
+  ['decision_privacy_unavailable', "Le vote anonyme n'est pas encore disponible."],
+  ['decision_deadline_in_past', "L'échéance doit être dans le futur."],
+  ['decision_status_via_rpc', 'Utilisez « Clôturer » pour clore la décision.'],
+  ['decision_subject_required', 'Le sujet de la décision est obligatoire.'],
+  ['decision_version_required', 'Choisissez la version sur laquelle voter.'],
+  ['decision_choice_invalid', 'Ce choix ne correspond pas au système de vote de la décision.'],
+  ['decision_not_found', "Cette décision n'existe plus ou n'est plus accessible."],
   ['decision_closed', MESSAGE_DECISION_CLOSE],
   ['decision_deadline_passed', MESSAGE_ECHEANCE_PASSEE],
   ['decision_created_by_immutable', 'Le créateur d’une décision ne peut pas être modifié.'],

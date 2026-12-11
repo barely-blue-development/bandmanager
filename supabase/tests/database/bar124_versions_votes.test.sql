@@ -1,3 +1,5 @@
+-- État lot 0 : suite valable jusqu'à la migration 20261210180000 incluse. Le moteur de vote du
+-- lot 2 (20261211120000, BAR-140) change ces règles ; voir src/test/rls/bar140.test.ts.
 -- Tests pgTAP BAR-124 : durcissement des versions et des votes des décisions.
 -- 1. Une version votée, ou dont la décision est close, ne change plus de
 --    contenu et ne se supprime plus (créateur et admin compris).
