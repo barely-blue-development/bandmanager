@@ -1,3 +1,5 @@
+-- État lot 0 : suite valable jusqu'à la migration 20261210180000 incluse. Le moteur de vote du
+-- lot 2 (20261211120000, BAR-140) change ces règles ; voir src/test/rls/bar140.test.ts.
 -- Tests pgTAP BAR-107 : décisions — droits imposés par la base, vote fermé après
 -- clôture ou échéance, création atomique, numéros de version attribués par la base.
 -- Lancement : supabase test db (ou, sans Docker, sur la base de test via execute_sql).

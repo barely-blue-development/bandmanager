@@ -69,7 +69,7 @@ describe('useDecisionVote', () => {
   it('retrait explicite puis Annuler ré-enregistre le vote précédent', async () => {
     const { result } = setup('reject')
     await act(() => result.current.remove())
-    expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'u1')
+    expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'u1', 'v1')
     expect(result.current.vote).toBeNull()
 
     const removed = lastToast() as { title: string; duration?: number; action?: ReactElement<{ onClick: () => void }> }
@@ -170,6 +170,34 @@ describe('useDecisionVote', () => {
     })
     await act(() => result.current.retry())
     expect(upsertDecisionVote).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['decision_closed', 'close'],
+    ['decision_deadline_passed', 'échéance passée'],
+  ])('refus %s (%s) : onChanged appelé pour recharger la décision (BAR-136)', async (message) => {
+    upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message })
+    const { result, onChanged } = setup()
+    await act(() => result.current.cast('approve'))
+    expect(result.current.failure?.refusal).toBeTruthy()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('retrait refusé (décision close) : onChanged appelé (BAR-136)', async () => {
+    deleteDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })
+    const { result, onChanged } = setup('approve')
+    await act(() => result.current.remove())
+    expect(result.current.vote).toBe('approve')
+    expect(onChanged).toHaveBeenCalledTimes(1)
+  })
+
+  it('échec réseau ou refus de droits : pas de rechargement (BAR-136)', async () => {
+    upsertDecisionVote.mockRejectedValueOnce(new Error('Failed to fetch'))
+    upsertDecisionVote.mockRejectedValueOnce({ code: '42501', message: 'permission denied' })
+    const { result, onChanged } = setup()
+    await act(() => result.current.cast('approve'))
+    await act(() => result.current.cast('reject'))
+    expect(onChanged).not.toHaveBeenCalled()
   })
 
   it('échec du retrait : le vote reste en place', async () => {

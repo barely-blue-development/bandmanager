@@ -1,8 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Sun, Moon, Monitor } from 'lucide-react'
+import { applyTheme, readStoredTheme, storeTheme, type Theme } from '@/lib/theme'
 import { cn } from '@/lib/utils'
-
-type Theme = 'light' | 'dark' | 'system'
 
 const themes: { value: Theme; label: string; icon: typeof Sun; description: string }[] = [
     {
@@ -25,37 +24,13 @@ const themes: { value: Theme; label: string; icon: typeof Sun; description: stri
     },
 ]
 
-function getSystemTheme(): 'light' | 'dark' {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
-
-function applyTheme(theme: Theme) {
-    const root = document.documentElement
-    if (theme === 'system') {
-        const resolved = getSystemTheme()
-        root.classList.toggle('dark', resolved === 'dark')
-    } else {
-        root.classList.toggle('dark', theme === 'dark')
-    }
-}
-
 export function SettingsThemePage() {
-    const [currentTheme, setCurrentTheme] = useState<Theme>(() => {
-        return (localStorage.getItem('theme') as Theme) || 'dark'
-    })
+    const [currentTheme, setCurrentTheme] = useState<Theme>(readStoredTheme)
 
+    // Le suivi du thème système est global (initTheme, main.tsx) : ici, on applique et mémorise le choix.
     useEffect(() => {
+        storeTheme(currentTheme)
         applyTheme(currentTheme)
-        localStorage.setItem('theme', currentTheme)
-    }, [currentTheme])
-
-    // Listen for system theme changes when theme=system
-    useEffect(() => {
-        if (currentTheme !== 'system') return
-        const mq = window.matchMedia('(prefers-color-scheme: dark)')
-        const handler = () => applyTheme('system')
-        mq.addEventListener('change', handler)
-        return () => mq.removeEventListener('change', handler)
     }, [currentTheme])
 
     return (

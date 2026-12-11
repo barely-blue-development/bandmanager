@@ -91,6 +91,16 @@ export function isDeadlineSoon(iso: string | null, now: Date = new Date()): bool
   return remaining > 0 && remaining < DEADLINE_SOON_MS
 }
 
+/**
+ * Échéance atteinte : la base refuse alors tout vote (`decision_deadline_passed`) même si la
+ * décision n'est pas close. Comparaison d'instants, comme la base (`now() > deadline`) (BAR-136).
+ */
+export function isDeadlinePassed(iso: string | null, now: Date = new Date()): boolean {
+  if (!iso) return false
+  const time = parseISO(iso).getTime()
+  return !Number.isNaN(time) && now.getTime() > time
+}
+
 export function initials(name: string): string {
   return (name.trim()[0] ?? '?').toUpperCase()
 }

@@ -18,12 +18,15 @@ vi.mock('@/lib/supabase', () => ({ supabase: { rpc: rpcMock, from: fromMock } })
 
 import {
   addDecisionVersion,
+  closeDecision,
   createDecision,
+  deleteDecisionVote,
   DecisionRefusError,
   deleteDecision,
   deleteDecisionVersion,
   updateDecision,
   updateDecisionVersion,
+  upsertDecisionVote,
 } from '../decisions'
 
 beforeEach(() => {
@@ -100,7 +103,7 @@ describe('addDecisionVersion (RPC add_decision_version, BAR-107)', () => {
 
 describe('refus silencieux de la RLS (aucune ligne touchée)', () => {
   const cas: Array<[string, () => Promise<void>]> = [
-    ['updateDecision', () => updateDecision('d1', { status: 'closed' })],
+    ['updateDecision', () => updateDecision('d1', { title: 'x' })],
     ['deleteDecision', () => deleteDecision('d1')],
     ['updateDecisionVersion', () => updateDecisionVersion('v1', { title: 'x' })],
     ['deleteDecisionVersion', () => deleteDecisionVersion('v1')],
@@ -114,5 +117,74 @@ describe('refus silencieux de la RLS (aucune ligne touchée)', () => {
   it.each(cas)('%s réussit quand une ligne est modifiée', async (_nom, appel) => {
     resultat.current = { data: [{ id: 'x' }], error: null }
     await expect(appel()).resolves.toBeUndefined()
+  })
+})
+
+describe('moteur de vote (BAR-140)', () => {
+  it('createDecision transmet les réglages et la clé d’idempotence', async () => {
+    rpcMock.mockResolvedValue({ data: { id: 'd1' }, error: null })
+    await createDecision(
+      {
+        title: 'T',
+        description: null,
+        template_type: 'binary',
+        deadline: null,
+        subject: 'question',
+        vote_system: 'approve_reject',
+        privacy: 'nominative',
+        auto_close_when_all_voted: false,
+        client_request_id: 'c1',
+      },
+      [{ title: 'V' }]
+    )
+    expect(rpcMock.mock.calls[0][1]).toMatchObject({
+      p_subject: 'question',
+      p_vote_system: 'approve_reject',
+      p_privacy: 'nominative',
+      p_auto_close_when_all_voted: false,
+      p_client_request_id: 'c1',
+    })
+  })
+
+  it('le vote passe par cast_decision_vote, sans user_id (auth.uid() côté base)', async () => {
+    rpcMock.mockResolvedValue({ data: {}, error: null })
+    await upsertDecisionVote('d1', 'u1', 'approve', 'v2')
+    expect(rpcMock).toHaveBeenCalledWith('cast_decision_vote', {
+      p_decision_id: 'd1',
+      p_vote: 'approve',
+      p_version_id: 'v2',
+    })
+    expect(fromMock).not.toHaveBeenCalled()
+  })
+
+  it('le retrait passe par retract_decision_vote', async () => {
+    rpcMock.mockResolvedValue({ data: true, error: null })
+    await deleteDecisionVote('d1', 'u1', 'v2')
+    expect(rpcMock).toHaveBeenCalledWith('retract_decision_vote', { p_decision_id: 'd1', p_version_id: 'v2' })
+  })
+
+  it('une version dépassée remonte l’erreur de la base', async () => {
+    const erreur = { code: 'P0001', message: 'decision_version_outdated' }
+    rpcMock.mockResolvedValue({ data: null, error: erreur })
+    await expect(upsertDecisionVote('d1', 'u1', 'reject', 'v1')).rejects.toBe(erreur)
+  })
+
+  it('la clôture passe par close_decision et renvoie le résultat figé', async () => {
+    const r = { decision_id: 'd1', verdict: 'rejected' }
+    rpcMock.mockResolvedValue({ data: r, error: null })
+    await expect(closeDecision('d1')).resolves.toBe(r)
+    expect(rpcMock).toHaveBeenCalledWith('close_decision', { p_decision_id: 'd1' })
+  })
+
+  it('updateDecision({ status: "closed" }) clôt par la RPC, sans UPDATE direct du statut', async () => {
+    rpcMock.mockResolvedValue({ data: { decision_id: 'd1' }, error: null })
+    await updateDecision('d1', { status: 'closed' })
+    expect(rpcMock).toHaveBeenCalledWith('close_decision', { p_decision_id: 'd1' })
+    expect(fromMock).not.toHaveBeenCalled()
+  })
+
+  it('updateDecision({ status: "open" }) est refusé : la clôture est définitive', async () => {
+    await expect(updateDecision('d1', { status: 'open' })).rejects.toThrow('decision_closed_final')
+    expect(rpcMock).not.toHaveBeenCalled()
   })
 })

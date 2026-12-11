@@ -41,7 +41,7 @@ import { messageErreurDecision } from '@/lib/decision-errors'
 import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { formatDeadline, formatShortDate, isDeadlineSoon, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import { formatDeadline, formatShortDate, isDeadlineSoon, isDeadlinePassed, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
 import { DecisionActionsMenu } from './DecisionActionsMenu'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
 import { VersionContent } from './VersionContent'
@@ -138,13 +138,14 @@ export default function DecisionDetailPage() {
     }
   }, [id, reloadKey])
 
+  // Après un vote, ou après un refus « décision close / échéance passée » (BAR-136) :
+  // on recharge les votes et la décision, pour que l'écran passe à « Vote clos ».
   const reloadVotes = useCallback(async () => {
     if (!id) return
-    try {
-      setVotes(await listDecisionVotes(id))
-    } catch {
-      // Le vote lui-même est confirmé ; seule la participation reste à rafraîchir.
-    }
+    const [vt, d] = await Promise.allSettled([listDecisionVotes(id), getDecision(id)])
+    // En cas d'échec, l'écran garde l'état connu : le vote lui-même est déjà confirmé ou refusé.
+    if (vt.status === 'fulfilled') setVotes(vt.value)
+    if (d.status === 'fulfilled' && d.value) setDecision(d.value)
   }, [id])
 
   const reloadVersions = async () => {
@@ -331,6 +332,8 @@ export default function DecisionDetailPage() {
   const TemplateIcon = TEMPLATE_ICONS[decision.template_type]
   const config = TEMPLATE_CONFIG[decision.template_type]
   const isClosed = decision.status === 'closed'
+  // La base refuse aussi les votes une fois l'échéance passée, même si la décision n'est pas close.
+  const votesClosed = isClosed || isDeadlinePassed(decision.deadline)
   const deadline = formatDeadline(decision.deadline)
   const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline)
 
@@ -419,7 +422,7 @@ export default function DecisionDetailPage() {
       </div>
 
       {/* Ton vote — visible sans défiler */}
-      <VoteCard state={voteState} isClosed={isClosed} />
+      <VoteCard state={voteState} isClosed={votesClosed} />
 
       {/* Participation puis résultats */}
       <Card>
