@@ -102,6 +102,8 @@ export default function DecisionDetailPage() {
   const [voteHistory, setVoteHistory] = useState<DecisionVote[]>([])
   // Lot 3 (BAR-169) : dates ou options proposées, toutes versions.
   const [options, setOptions] = useState<DecisionOption[]>([])
+  // Échec de lecture des options : on l'affiche plutôt qu'un bulletin vide (suivi BAR-169).
+  const [optionsError, setOptionsError] = useState(false)
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [isAddVersionOpen, setIsAddVersionOpen] = useState(false)
@@ -139,6 +141,7 @@ export default function DecisionDetailPage() {
         ])
         if (cancelled) return
         setOptions(o.status === 'fulfilled' ? o.value : [])
+        setOptionsError(o.status === 'rejected')
         setResult(r.status === 'fulfilled' ? r.value : null)
         setVoteHistory(h.status === 'fulfilled' ? h.value : [])
         setDecision(d)
@@ -173,7 +176,10 @@ export default function DecisionDetailPage() {
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
     ])
-    if (o.status === 'fulfilled') setOptions(o.value)
+    if (o.status === 'fulfilled') {
+      setOptions(o.value)
+      setOptionsError(false)
+    }
     // En cas d'échec, l'écran garde l'état connu : le vote lui-même est déjà confirmé ou refusé.
     if (vt.status === 'fulfilled') setVotes(vt.value)
     if (h.status === 'fulfilled') setVoteHistory(h.value)
@@ -497,7 +503,18 @@ export default function DecisionDetailPage() {
         deadline={deadline}
       />
 
-      {shownSystem ? (
+      {shownSystem && optionsError ? (
+        <div
+          role="alert"
+          className="space-y-3 rounded-lg border border-border bg-card p-4 text-center"
+          data-testid="decision-options-error"
+        >
+          <p className="text-sm text-muted-foreground">Impossible d&apos;afficher les options de vote.</p>
+          <Button variant="outline" className="min-h-11" onClick={() => void reloadVotes()}>
+            Réessayer
+          </Button>
+        </div>
+      ) : shownSystem ? (
         <OptionVoteSection
           system={shownSystem}
           allowMultiple={allowMultiple}
@@ -532,6 +549,7 @@ export default function DecisionDetailPage() {
         <CardContent className="space-y-5 p-4">
           <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
           {!isClosed &&
+            !(optionSystem && optionsError) &&
             (optionSystem ? (
               <OptionResults
                 system={optionSystem}
