@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { Check, ChevronDown, Clock } from 'lucide-react'
+import { Check, ChevronDown, Clock, Minus } from 'lucide-react'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { VOTE_CONFIG, type DecisionParticipation, type DecisionVoteValue } from '@/lib/decisions'
@@ -8,7 +8,7 @@ import { initials, VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
 
 const MAX_AVATARS = 6
 
-function StatusDot({ status }: { status: 'voted' | 'pending' | 'unknown' }) {
+function StatusDot({ status, isClosed }: { status: 'voted' | 'pending' | 'unknown'; isClosed: boolean }) {
   if (status === 'unknown') return null
   return (
     <span
@@ -18,14 +18,25 @@ function StatusDot({ status }: { status: 'voted' | 'pending' | 'unknown' }) {
         status === 'voted' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
       )}
     >
-      {status === 'voted' ? <Check className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+      {status === 'voted' ? (
+        <Check className="h-3 w-3" />
+      ) : isClosed ? (
+        <Minus className="h-3 w-3" />
+      ) : (
+        <Clock className="h-3 w-3" />
+      )}
     </span>
   )
 }
 
-function statusLabel(status: 'voted' | 'pending' | 'unknown', vote: DecisionVoteValue | null): string {
+/** Décision close : plus d'attente possible, le membre « n'a pas voté » (BAR-159). */
+function pendingLabel(isClosed: boolean): string {
+  return isClosed ? "N'a pas voté" : 'En attente'
+}
+
+function statusLabel(status: 'voted' | 'pending' | 'unknown', vote: DecisionVoteValue | null, isClosed: boolean): string {
   if (status === 'voted') return vote ? `A voté · ${VOTE_CONFIG[vote].label}` : 'A voté'
-  if (status === 'pending') return 'En attente'
+  if (status === 'pending') return pendingLabel(isClosed)
   return 'Statut non visible'
 }
 
@@ -88,7 +99,7 @@ export function ParticipationSummary({
                 <Avatar className="h-8 w-8 ring-2 ring-background">
                   <AvatarFallback className="text-xs font-semibold">{initials(member.name)}</AvatarFallback>
                 </Avatar>
-                <StatusDot status={status} />
+                <StatusDot status={status} isClosed={isClosed} />
               </span>
             ))}
             {hidden > 0 && (
@@ -104,7 +115,7 @@ export function ParticipationSummary({
 
       {pendingNames.length > 0 && (
         <p className="text-sm" data-testid="pending-names">
-          <span className="text-muted-foreground">En attente : </span>
+          <span className="text-muted-foreground">{pendingLabel(isClosed)} : </span>
           {pendingNames.join(', ')}
         </p>
       )}
@@ -116,10 +127,10 @@ export function ParticipationSummary({
               <Avatar className="h-8 w-8">
                 <AvatarFallback className="text-xs font-semibold">{initials(member.name)}</AvatarFallback>
               </Avatar>
-              <StatusDot status={status} />
+              <StatusDot status={status} isClosed={isClosed} />
             </span>
             <span className="flex-1 text-sm font-medium">{member.name}</span>
-            <span className="text-xs text-muted-foreground">{statusLabel(status, vote)}</span>
+            <span className="text-xs text-muted-foreground">{statusLabel(status, vote, isClosed)}</span>
           </li>
         ))}
       </ul>
