@@ -1,18 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ClipboardCheck, Plus, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronDown, ClipboardCheck, PencilLine, Plus, Search, Trash2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
-import { toast } from '@/hooks/use-toast'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useAuth } from '@/contexts/AuthContext'
 import { listActiveMembers, type ActiveMembersResult } from '@/lib/app-users'
 import {
   computeParticipation,
-  createDecision,
   groupDecisionsForUser,
   listAllDecisionVotes,
   listDecisions,
@@ -21,11 +20,12 @@ import {
   type DecisionTemplateType,
   type DecisionVoteSummary,
 } from '@/lib/decisions'
+import { clearDraft, loadDraft, type DecisionDraft } from '@/lib/decision-draft'
 import { messageErreurDecision } from '@/lib/decision-errors'
-import { parisInputToIso } from '@/lib/paris-time'
 import { cn } from '@/lib/utils'
-import { CreateDecisionDialog, type DecisionDraft } from './CreateDecisionDialog'
+import { ConfirmDialog } from './ConfirmDialog'
 import { DecisionCard } from './DecisionCard'
+import { formatRelative } from './decision-ui'
 
 const TEMPLATE_OPTIONS: Array<{ value: 'all' | DecisionTemplateType; label: string }> = [
   { value: 'all', label: 'Tous les types' },
@@ -40,8 +40,13 @@ export default function DecisionsPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
-  const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [isSaving, setIsSaving] = useState(false)
+  // Brouillon de création gardé sur le téléphone (BAR-141) : visible de son seul auteur.
+  const userId = user?.id
+  const [draft, setDraft] = useState<DecisionDraft | null>(() => (userId ? loadDraft(userId) : null))
+  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState(false)
+  useEffect(() => {
+    setDraft(userId ? loadDraft(userId) : null)
+  }, [userId])
   const [showClosed, setShowClosed] = useState(false)
   const [search, setSearch] = useState('')
   const debouncedSearch = useDebouncedValue(search, 250)
@@ -89,49 +94,6 @@ export default function DecisionsPage() {
     return map
   }, [votes])
 
-  const submitDecision = async (draft: DecisionDraft) => {
-    if (!user) return
-    setIsSaving(true)
-    try {
-      // Décision et première version en une seule transaction (BAR-107).
-      await createDecision(
-        {
-          title: draft.title,
-          description: draft.description || null,
-          template_type: draft.template_type,
-          // Heure de Paris → instant UTC (BAR-35).
-          deadline: parisInputToIso(draft.deadline),
-        },
-        [{
-          title: draft.version.title || null,
-          description: draft.version.description || null,
-          media_url: draft.version.media_url || null,
-          google_drive_url: draft.version.google_drive_url || null,
-          date_option: parisInputToIso(draft.version.date_option),
-          drive_file_id: draft.version.drive_file_id || null,
-          drive_file_name: draft.version.drive_file_name || null,
-          drive_mime_type: draft.version.drive_mime_type || null,
-          publication_date: parisInputToIso(draft.version.publication_date),
-          content_urls: draft.version.content_files.length
-            ? draft.version.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
-            : null,
-          content_text: draft.version.content_text || null,
-          music: draft.version.music || null,
-          tags: draft.version.tags ? draft.version.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
-          is_active: true,
-        }]
-      )
-
-      toast({ title: 'Décision créée' })
-      setIsCreateOpen(false)
-      setReloadKey((k) => k + 1)
-    } catch (e) {
-      toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
-    } finally {
-      setIsSaving(false)
-    }
-  }
-
   const renderSection = (
     key: string,
     title: string,
@@ -159,9 +121,15 @@ export default function DecisionsPage() {
     <div className="space-y-6 py-2">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Décisions</h1>
-        <Button onClick={() => setIsCreateOpen(true)} className="h-11 rounded-full px-6 font-semibold">
-          <Plus className="mr-2 h-5 w-5" aria-hidden="true" />
-          Nouvelle décision
+        <Button asChild className="h-11 rounded-full px-6 font-semibold">
+          <Link to="/decisions/new" data-testid="decision-new">
+            {draft ? (
+              <PencilLine className="mr-2 h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Plus className="mr-2 h-5 w-5" aria-hidden="true" />
+            )}
+            {draft ? 'Reprendre le brouillon' : 'Nouvelle décision'}
+          </Link>
         </Button>
       </div>
 
@@ -205,6 +173,40 @@ export default function DecisionsPage() {
         </div>
       ) : (
         <div className="space-y-8">
+          {draft && (
+            <section aria-labelledby="decisions-drafts" className="space-y-3">
+              <h2 id="decisions-drafts" className="text-sm font-semibold">
+                Brouillon
+              </h2>
+              <div
+                className="flex items-center gap-1 rounded-lg border border-dashed border-border bg-card pr-1"
+                data-testid="decision-draft-card"
+              >
+                <Link
+                  to="/decisions/new"
+                  className="min-w-0 flex-1 rounded-lg p-4 hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Badge variant="outline" className="gap-1.5 font-medium">
+                    <PencilLine className="h-3.5 w-3.5" aria-hidden="true" />
+                    Brouillon
+                  </Badge>
+                  <p className="mt-2 line-clamp-2 text-base font-medium">{draft.title.trim() || 'Sans titre'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">modifié {formatRelative(draft.updatedAt)}</p>
+                </Link>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-11 w-11 shrink-0"
+                  aria-label="Supprimer le brouillon"
+                  onClick={() => setConfirmDeleteDraft(true)}
+                  data-testid="decision-draft-delete"
+                >
+                  <Trash2 className="h-4 w-4" aria-hidden="true" />
+                </Button>
+              </div>
+            </section>
+          )}
+
           {groups.toVote.length > 0
             ? renderSection('to-vote', 'À toi de voter', groups.toVote, { highlight: true, badge: 'default' })
             : hasOpen && <p className="text-sm text-muted-foreground">Tu es à jour : tu as voté sur toutes les décisions en cours.</p>}
@@ -245,11 +247,18 @@ export default function DecisionsPage() {
         </div>
       )}
 
-      <CreateDecisionDialog
-        open={isCreateOpen}
-        onOpenChange={setIsCreateOpen}
-        onSubmit={submitDecision}
-        isSubmitting={isSaving}
+      <ConfirmDialog
+        open={confirmDeleteDraft}
+        onOpenChange={setConfirmDeleteDraft}
+        title="Supprimer le brouillon ?"
+        description="Tout ce que tu as saisi sera perdu."
+        confirmLabel="Supprimer"
+        cancelLabel="Garder"
+        destructive
+        onConfirm={() => {
+          if (userId) clearDraft(userId)
+          setDraft(null)
+        }}
       />
     </div>
   )

@@ -17,6 +17,8 @@ interface ConfirmDialogProps {
   title: string
   description: string
   confirmLabel: string
+  /** Libellé du bouton d'annulation (« Annuler » par défaut). */
+  cancelLabel?: string
   /** Action destructive (suppression) : bouton rouge. */
   destructive?: boolean
   onConfirm: () => void
@@ -32,6 +34,7 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel = 'Annuler',
   destructive = false,
   onConfirm,
 }: ConfirmDialogProps) {
@@ -43,7 +46,7 @@ export function ConfirmDialog({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel className="min-h-11">Annuler</AlertDialogCancel>
+          <AlertDialogCancel className="min-h-11">{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             className={cn('min-h-11', destructive && buttonVariants({ variant: 'destructive' }))}
             onClick={onConfirm}
