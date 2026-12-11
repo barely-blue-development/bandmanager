@@ -58,6 +58,7 @@ import { DecisionVersionsSection } from './DecisionVersionsSection'
 import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
+import { RetryButton } from './RetryButton'
 
 type Confirmation =
   | { kind: 'close'; missing: number }
@@ -104,6 +105,8 @@ export default function DecisionDetailPage() {
   const [options, setOptions] = useState<DecisionOption[]>([])
   // Échec de lecture des options : on l'affiche plutôt qu'un bulletin vide (suivi BAR-169).
   const [optionsError, setOptionsError] = useState(false)
+  // « Réessayer » sur un bloc en erreur (options, verdict) : relecture en cours (BAR-174).
+  const [isRetrying, setIsRetrying] = useState(false)
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [isAddVersionOpen, setIsAddVersionOpen] = useState(false)
@@ -201,6 +204,16 @@ export default function DecisionDetailPage() {
       }
     }
   }, [id, versions])
+
+  const retryReload = async () => {
+    if (isRetrying) return
+    setIsRetrying(true)
+    try {
+      await reloadVotes()
+    } finally {
+      setIsRetrying(false)
+    }
+  }
 
   const reloadVersions = async () => {
     if (!id) return
@@ -510,9 +523,7 @@ export default function DecisionDetailPage() {
           data-testid="decision-options-error"
         >
           <p className="text-sm text-muted-foreground">Impossible d&apos;afficher les options de vote.</p>
-          <Button variant="outline" className="min-h-11" onClick={() => void reloadVotes()}>
-            Réessayer
-          </Button>
+          <RetryButton retrying={isRetrying} onRetry={() => void retryReload()} />
         </div>
       ) : shownSystem ? (
         <OptionVoteSection
@@ -540,7 +551,8 @@ export default function DecisionDetailPage() {
           latestVersionNumber={latestVersion?.version_number ?? null}
           previousVote={previousVote}
           onShowPrevious={showPreviousVersion}
-          onRetryResult={() => void reloadVotes()}
+          retryingResult={isRetrying}
+          onRetryResult={() => void retryReload()}
         />
       )}
 

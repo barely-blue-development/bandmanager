@@ -64,6 +64,17 @@ const version = (id: string, n: number) =>
   ({ id, decision_id: 'd1', version_number: n, is_active: n === 2, created_at: '2026-12-01T10:00:00Z' }) as DecisionVersion
 const versions = [version('v1', 1), version('v2', 2)]
 
+// BAR-174 : promesse pilotée par le test, pour observer l'état « relecture en cours ».
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 async function renderPage() {
   render(
     <MemoryRouter initialEntries={['/decisions/d1']}>
@@ -196,6 +207,41 @@ describe('DecisionDetailPage — verdict et résultat figé (BAR-141)', () => {
     expect(screen.getByTestId('decision-verdict-error')).toHaveTextContent("Impossible d'afficher le résultat.")
     expect(screen.queryByText('Rejetée')).not.toBeInTheDocument()
     expect(screen.queryByText('Adoptée')).not.toBeInTheDocument()
+  })
+
+  // BAR-174 : « Réessayer » indique la relecture en cours, puis revient à l'état normal ou à l'erreur.
+  it('résultat illisible : « Chargement… » désactivé pendant la relecture, puis le verdict', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    const pending = deferred<DecisionResult>()
+    getDecisionResult.mockRejectedValueOnce(new Error('Failed to fetch')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    const busy = await screen.findByRole('button', { name: 'Chargement…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toHaveClass('min-h-11')
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull()
+
+    pending.resolve(result())
+    expect(await screen.findByTestId('verdict-headline')).toBeInTheDocument()
+    expect(screen.queryByTestId('decision-verdict-error')).toBeNull()
+  })
+
+  it('résultat toujours illisible : retour à « Réessayer » actif après la relecture', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    const pending = deferred<DecisionResult>()
+    getDecisionResult.mockRejectedValueOnce(new Error('Failed to fetch')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('button', { name: 'Chargement…' })).toBeDisabled()
+
+    pending.reject(new Error('Failed to fetch'))
+    expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(screen.getByTestId('decision-verdict-error')).toBeInTheDocument()
   })
 
   it('clôture définitive : plus de « Rouvrir » dans le menu ⋯', async () => {
@@ -397,6 +443,24 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(await screen.findByRole('radiogroup', { name: 'sam. 12 déc. · 20:00' })).toBeInTheDocument()
     expect(screen.queryByTestId('decision-options-error')).toBeNull()
     expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
+  })
+
+  it('options illisibles : « Chargement… » pendant la relecture, puis retour à l’erreur si elle échoue encore', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    const pending = deferred<never>()
+    listDecisionOptions.mockRejectedValueOnce(new Error('réseau')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    const busy = await screen.findByRole('button', { name: 'Chargement…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveClass('min-h-11')
+    expect(listDecisionOptions).toHaveBeenCalledTimes(2)
+
+    pending.reject(new Error('réseau'))
+    expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(screen.getByTestId('decision-options-error')).toBeInTheDocument()
   })
 
   it('Pour / Contre : un échec de lecture des options ne change rien', async () => {
