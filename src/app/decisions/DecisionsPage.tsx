@@ -14,9 +14,12 @@ import {
   computeParticipation,
   groupDecisionsForUser,
   listAllDecisionVotes,
+  listDecisionResults,
   listDecisions,
+  listMyDecisionVoteHistory,
   TEMPLATE_CONFIG,
   type Decision,
+  type DecisionResult,
   type DecisionTemplateType,
   type DecisionVoteSummary,
 } from '@/lib/decisions'
@@ -37,6 +40,9 @@ export default function DecisionsPage() {
   const [decisions, setDecisions] = useState<Decision[]>([])
   const [votes, setVotes] = useState<DecisionVoteSummary[]>([])
   const [members, setMembers] = useState<ActiveMembersResult>({ members: [], identitiesComplete: false })
+  // Lot 2 (BAR-141) : verdicts figés et décisions où j'ai voté sur une version précédente.
+  const [results, setResults] = useState<Map<string, DecisionResult>>(new Map())
+  const [votedBefore, setVotedBefore] = useState<Set<string>>(new Set())
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -59,7 +65,14 @@ export default function DecisionsPage() {
       setLoadError(null)
       try {
         const [d, v, m] = await Promise.all([listDecisions(), listAllDecisionVotes(), listActiveMembers()])
+        // Compléments non bloquants : sans eux, la carte affiche « Clôturée » / « À voter ».
+        const [r, h] = await Promise.allSettled([
+          listDecisionResults(),
+          userId ? listMyDecisionVoteHistory(userId) : Promise.resolve([]),
+        ])
         if (cancelled) return
+        setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
+        setVotedBefore(new Set((h.status === 'fulfilled' ? h.value : []).map((x) => x.decision_id)))
         setDecisions(d)
         setVotes(v)
         setMembers(m)
@@ -73,7 +86,7 @@ export default function DecisionsPage() {
     return () => {
       cancelled = true
     }
-  }, [reloadKey])
+  }, [reloadKey, userId])
 
   const filtered = useMemo(() => {
     const needle = debouncedSearch.trim().toLowerCase()
@@ -112,7 +125,20 @@ export default function DecisionsPage() {
   const renderCard = (d: Decision, highlight = false) => {
     const p = computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
     const mine = (votesByDecision.get(d.id) ?? []).find((v) => v.user_id === user?.id)?.vote ?? null
-    return <DecisionCard key={d.id} decision={d} myVote={mine} voted={p.voted} total={p.total} highlight={highlight} />
+    const result = results.get(d.id) ?? null
+    return (
+      <DecisionCard
+        key={d.id}
+        decision={d}
+        myVote={mine}
+        // Décision close : participation figée à la clôture.
+        voted={result ? result.active_members_count - result.non_voters_count : p.voted}
+        total={result ? result.active_members_count : p.total}
+        highlight={highlight}
+        result={result}
+        revote={!mine && votedBefore.has(d.id)}
+      />
+    )
   }
 
   const hasOpen = groups.toVote.length + groups.inProgress.length > 0

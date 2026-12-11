@@ -3,12 +3,16 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-import type { Decision, DecisionVersion } from '@/lib/decisions'
+import type { Decision, DecisionResult, DecisionVersion, DecisionVote } from '@/lib/decisions'
 
 // BAR-134 : les actions de gestion suivent les droits de la base (créateur ou admin).
 const auth = { user: { id: 'uid-ines' }, isAdmin: false }
 const upsertDecisionVote = vi.fn()
 const getDecision = vi.fn()
+const getDecisionResult = vi.fn()
+const closeDecision = vi.fn()
+const listDecisionVotes = vi.fn()
+const listDecisionVoteHistory = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
@@ -16,7 +20,10 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
   getDecision: (...args: unknown[]) => getDecision(...args),
   upsertDecisionVote: (...args: unknown[]) => upsertDecisionVote(...args),
   listDecisionVersions: () => Promise.resolve(versions),
-  listDecisionVotes: () => Promise.resolve([]),
+  listDecisionVotes: (...args: unknown[]) => listDecisionVotes(...args),
+  listDecisionVoteHistory: (...args: unknown[]) => listDecisionVoteHistory(...args),
+  getDecisionResult: (...args: unknown[]) => getDecisionResult(...args),
+  closeDecision: (...args: unknown[]) => closeDecision(...args),
   listDecisionComments: () => Promise.resolve([]),
 }))
 vi.mock('@/lib/app-users', async (importOriginal) => ({
@@ -65,6 +72,40 @@ beforeEach(() => {
   auth.isAdmin = false
   getDecision.mockReset().mockResolvedValue(decision)
   upsertDecisionVote.mockReset().mockResolvedValue(undefined)
+  getDecisionResult.mockReset().mockResolvedValue(null)
+  closeDecision.mockReset()
+  listDecisionVotes.mockReset().mockResolvedValue([])
+  listDecisionVoteHistory.mockReset().mockResolvedValue([])
+})
+
+const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
+  decision_id: 'd1',
+  version_id: 'v2',
+  version_number: 2,
+  vote_system: 'approve_reject',
+  verdict: 'adopted',
+  tally: { approve: 4, reject: 1, abstain: 0 },
+  voters_count: 5,
+  active_members_count: 5,
+  non_voters_count: 0,
+  closed_at: '2026-12-12T17:00:00Z',
+  close_reason: 'auto_deadline',
+  closed_by: null,
+  migrated: false,
+  created_at: '2026-12-12T17:00:00Z',
+  ...patch,
+})
+
+const vote = (patch: Partial<DecisionVote>): DecisionVote => ({
+  id: 'vote1',
+  decision_id: 'd1',
+  version_id: 'v1',
+  user_id: 'uid-ines',
+  vote: 'approve',
+  choice: null,
+  created_at: '2026-12-01T10:00:00Z',
+  updated_at: '2026-12-01T10:00:00Z',
+  ...patch,
 })
 
 describe('DecisionDetailPage — actions de gestion (BAR-134)', () => {
@@ -95,11 +136,13 @@ describe('DecisionDetailPage — vote refusé (BAR-136)', () => {
     upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })
     await renderPage()
     getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result({ tally: { approve: 0, reject: 0, abstain: 0 }, verdict: 'rejected' }))
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'Approuver' }))
 
     await waitFor(() => expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté"))
     expect(screen.getByRole('alert')).toHaveTextContent('Cette décision est close')
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Rejetée')
     expect(screen.queryByRole('button', { name: 'Approuver' })).not.toBeInTheDocument()
   })
 
@@ -108,5 +151,125 @@ describe('DecisionDetailPage — vote refusé (BAR-136)', () => {
     await renderPage()
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Vote clos')
     expect(screen.queryByRole('button', { name: 'Approuver' })).not.toBeInTheDocument()
+  })
+})
+
+describe('DecisionDetailPage — verdict et résultat figé (BAR-141)', () => {
+  it('décision close : verdict du serveur en tête, détail et participation figés', async () => {
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result())
+    await renderPage()
+
+    const verdict = screen.getByRole('region', { name: 'Verdict' })
+    expect(verdict).toHaveTextContent('Adoptée')
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent('4 pour, 1 contre.')
+    expect(verdict).toHaveTextContent('Résultat figé le 12 déc. 2026 à 18h00 — sur la version 2')
+    expect(verdict).toHaveTextContent("clôture automatique à l'échéance")
+    expect(screen.getByTestId('participation-count')).toHaveTextContent('5/5 ont voté')
+    expect(screen.queryByRole('button', { name: 'Approuver' })).not.toBeInTheDocument()
+  })
+
+  it('égalité : « Rejetée » avec la règle écrite', async () => {
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result({ verdict: 'rejected', tally: { approve: 2, reject: 2, abstain: 1 } }))
+    await renderPage()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Rejetée')
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent(
+      "Égalité 2 pour, 2 contre, 1 abstention. En cas d'égalité, la proposition est rejetée."
+    )
+  })
+
+  it("résultat illisible : message d'erreur, jamais un verdict par défaut", async () => {
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockRejectedValue(new Error('Failed to fetch'))
+    await renderPage()
+    expect(screen.getByTestId('decision-verdict-error')).toHaveTextContent("Impossible d'afficher le résultat.")
+    expect(screen.queryByText('Rejetée')).not.toBeInTheDocument()
+    expect(screen.queryByText('Adoptée')).not.toBeInTheDocument()
+  })
+
+  it('clôture définitive : plus de « Rouvrir » dans le menu ⋯', async () => {
+    auth.user = { id: 'uid-paul' }
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result())
+    await renderPage()
+    await userEvent.setup().click(screen.getByRole('button', { name: "Plus d'actions" }))
+    expect(await screen.findByRole('menuitem', { name: 'Supprimer' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Rouvrir/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Clôturer/ })).not.toBeInTheDocument()
+  })
+
+  it('clôture manuelle : le résultat renvoyé par la base s’affiche aussitôt', async () => {
+    auth.user = { id: 'uid-paul' }
+    closeDecision.mockResolvedValue(
+      result({ verdict: 'rejected', tally: { approve: 0, reject: 0, abstain: 0 }, close_reason: 'manual', closed_by: 'uid-paul' })
+    )
+    await renderPage()
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: "Plus d'actions" }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Clôturer' }))
+
+    expect(closeDecision).toHaveBeenCalledWith('d1')
+    expect(await screen.findByTestId('verdict-headline')).toHaveTextContent('Rejetée')
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent("Personne n'a voté")
+  })
+})
+
+describe('DecisionDetailPage — votes remis à zéro par version (BAR-141)', () => {
+  it('vote sur une version précédente : bandeau « revote » et vote sur la dernière version', async () => {
+    listDecisionVoteHistory.mockResolvedValue([vote({ version_id: 'v1', vote: 'reject' })])
+    await renderPage()
+
+    const banner = screen.getByTestId('decision-revote-banner')
+    expect(banner).toHaveTextContent('Nouvelle version (V2) — revote')
+    expect(banner).toHaveTextContent('Ton vote précédent : Refuser (V1)')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(upsertDecisionVote).toHaveBeenCalledWith('d1', 'uid-ines', 'approve', 'v2')
+  })
+
+  it('« Voir ce qui a changé » affiche la version précédente, archivée', async () => {
+    listDecisionVoteHistory.mockResolvedValue([vote({ version_id: 'v1' })])
+    await renderPage()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Voir ce qui a changé' }))
+    expect(screen.getByRole('button', { name: 'V1', pressed: true })).toBeInTheDocument()
+    expect(screen.getByTestId('version-archived')).toHaveTextContent('Votes de la V1 (archivés)')
+  })
+
+  it('déjà revoté sur la dernière version : pas de bandeau', async () => {
+    listDecisionVoteHistory.mockResolvedValue([vote({ version_id: 'v1' }), vote({ id: 'vote2', version_id: 'v2' })])
+    listDecisionVotes.mockResolvedValue([vote({ id: 'vote2', version_id: 'v2' })])
+    await renderPage()
+    expect(screen.queryByTestId('decision-revote-banner')).not.toBeInTheDocument()
+  })
+
+  it('version dépassée pendant l’envoi : message clair et rechargement', async () => {
+    upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_version_outdated' })
+    await renderPage()
+    const calls = listDecisionVotes.mock.calls.length
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Une nouvelle version vient d’être publiée')
+    await waitFor(() => expect(listDecisionVotes.mock.calls.length).toBeGreaterThan(calls))
+  })
+})
+
+describe('DecisionDetailPage — clôture automatique (BAR-141)', () => {
+  it('échéance atteinte, décision encore ouverte : « résultat en cours de calcul »', async () => {
+    getDecision.mockResolvedValue({ ...decision, deadline: '2026-01-01T12:00:00Z' })
+    await renderPage()
+    expect(screen.getByTestId('decision-closing')).toHaveTextContent('Échéance atteinte — résultat en cours de calcul')
+    expect(screen.queryByText(/Adoptée|Rejetée/)).not.toBeInTheDocument()
+  })
+
+  it('pas d’échéance : clôture manuelle annoncée', async () => {
+    await renderPage()
+    expect(screen.getByText("Pas d'échéance — clôture manuelle par l'auteur ou un admin")).toBeInTheDocument()
+  })
+
+  it('échéance future : « Clôture automatique le … » à l’heure de Paris', async () => {
+    getDecision.mockResolvedValue({ ...decision, deadline: '2099-12-18T19:00:00Z' })
+    await renderPage()
+    expect(screen.getByText('Clôture automatique le 18 déc. 2099 à 20h00')).toBeInTheDocument()
   })
 })

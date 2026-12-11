@@ -1,4 +1,4 @@
-import { Lock, LockOpen, MoreHorizontal, Trash2 } from 'lucide-react'
+import { Lock, MoreHorizontal, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -10,13 +10,17 @@ import {
 } from '@/components/ui/dropdown-menu'
 
 interface DecisionActionsMenuProps {
+  /** Décision close : seule « Supprimer » reste proposée. */
   isClosed: boolean
-  onToggleStatus: () => void
+  onClose: () => void
   onDelete: () => void
 }
 
-/** Menu ⋯ de l'en-tête du détail : Clôturer / Rouvrir, puis Supprimer (parcours §6). */
-export function DecisionActionsMenu({ isClosed, onToggleStatus, onDelete }: DecisionActionsMenuProps) {
+/**
+ * Menu ⋯ de l'en-tête du détail : Clôturer, puis Supprimer (parcours §6).
+ * La clôture est définitive depuis le lot 2 (BAR-141) : plus de « Rouvrir ».
+ */
+export function DecisionActionsMenu({ isClosed, onClose, onDelete }: DecisionActionsMenuProps) {
   return (
     // `modal={false}` : le menu se ferme proprement avant l'ouverture d'un AlertDialog.
     <DropdownMenu modal={false}>
@@ -26,11 +30,15 @@ export function DecisionActionsMenu({ isClosed, onToggleStatus, onDelete }: Deci
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem onSelect={onToggleStatus}>
-          {isClosed ? <LockOpen aria-hidden="true" /> : <Lock aria-hidden="true" />}
-          {isClosed ? 'Rouvrir' : 'Clôturer'}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {!isClosed && (
+          <>
+            <DropdownMenuItem onSelect={onClose}>
+              <Lock aria-hidden="true" />
+              Clôturer
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <DropdownMenuItem onSelect={onDelete} className="text-destructive focus:text-destructive">
           <Trash2 aria-hidden="true" />
           Supprimer

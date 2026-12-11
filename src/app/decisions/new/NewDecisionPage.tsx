@@ -139,8 +139,8 @@ export function NewDecisionPage() {
     flush()
     try {
       const input = draftToCreateInput(draft)
-      // Décision et première version en une seule transaction (BAR-107).
-      // TODO BAR-140 : transmettre draft.clientRequestId dès que la RPC l'accepte (création idempotente).
+      // Décision et première version en une seule transaction (BAR-107). Le
+      // client_request_id du brouillon rend le renvoi idempotent (BAR-140).
       const created = await createDecision(input.decision, [input.version])
       discard()
       toast({ title: 'Décision publiée', description: 'Les membres peuvent voter.' })

@@ -8,7 +8,12 @@ import {
   VOTE_CONFIG,
   type DecisionVoteValue,
 } from '@/lib/decisions'
-import { MESSAGE_DECISION_CLOSE, MESSAGE_ECHEANCE_PASSEE, refusDecision } from '@/lib/decision-errors'
+import {
+  MESSAGE_DECISION_CLOSE,
+  MESSAGE_ECHEANCE_PASSEE,
+  MESSAGE_NOUVELLE_VERSION,
+  refusDecision,
+} from '@/lib/decision-errors'
 
 /** Délai pendant lequel « Annuler » reste proposé après un retrait de vote. */
 export const UNDO_DURATION_MS = 5000
@@ -29,9 +34,16 @@ function withRefusal<T extends { action: 'vote' | 'remove' }>(failure: T, err: u
   return refusal ? { ...failure, refusal } : failure
 }
 
-/** Refus parce que le vote est fermé (close ou échéance passée) : l'écran doit se recharger (BAR-136). */
+/**
+ * Refus qui rend l'écran obsolète : vote fermé (close ou échéance passée, BAR-136) ou
+ * version dépassée (BAR-141). L'écran doit se recharger.
+ */
 function votesFermes(failure: { refusal?: string }): boolean {
-  return failure.refusal === MESSAGE_DECISION_CLOSE || failure.refusal === MESSAGE_ECHEANCE_PASSEE
+  return (
+    failure.refusal === MESSAGE_DECISION_CLOSE ||
+    failure.refusal === MESSAGE_ECHEANCE_PASSEE ||
+    failure.refusal === MESSAGE_NOUVELLE_VERSION
+  )
 }
 
 interface Options {

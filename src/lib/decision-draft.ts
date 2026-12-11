@@ -226,6 +226,8 @@ export function draftToCreateInput(draft: DecisionDraft) {
       description: trimOrNull(draft.description),
       template_type: draft.template,
       deadline: parisInputToIso(draft.deadline),
+      // Clé d'idempotence (BAR-140) : un renvoi du même brouillon ne crée pas de doublon.
+      client_request_id: draft.clientRequestId,
     },
     version: {
       title: trimOrNull(v.title),

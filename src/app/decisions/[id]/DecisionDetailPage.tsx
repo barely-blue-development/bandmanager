@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Calendar, Lock, MessageSquare, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Calendar, Hourglass, Lock, MessageSquare, Plus, Trash2, Users } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
 import { useAuth } from '@/contexts/AuthContext'
@@ -19,6 +18,7 @@ import {
 } from '@/lib/app-users'
 import { cn } from '@/lib/utils'
 import {
+  closeDecision as closeDecisionRpc,
   computeParticipation,
   addDecisionVersion,
   createDecisionComment,
@@ -26,13 +26,16 @@ import {
   deleteDecisionComment,
   deleteDecisionVersion,
   getDecision,
+  getDecisionResult,
   listDecisionComments,
   listDecisionVersions,
+  listDecisionVoteHistory,
   listDecisionVotes,
-  updateDecision,
   TEMPLATE_CONFIG,
+  VOTE_CONFIG,
   type Decision,
   type DecisionComment,
+  type DecisionResult,
   type DecisionVersion,
   type DecisionVote,
   type DecisionVoteValue,
@@ -41,8 +44,20 @@ import { messageErreurDecision } from '@/lib/decision-errors'
 import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { formatDeadline, formatShortDate, isDeadlineSoon, isDeadlinePassed, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import {
+  approveRejectVerdict,
+  closeReasonLabel,
+  formatDeadline,
+  formatShortDate,
+  isDeadlineSoon,
+  isDeadlinePassed,
+  TEMPLATE_ICON_COLOR,
+  TEMPLATE_ICONS,
+} from '../decision-ui'
 import { DecisionActionsMenu } from './DecisionActionsMenu'
+import { DecisionVerdict } from './DecisionVerdict'
+import { RevoteBanner } from './RevoteBanner'
+import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
 import { VersionContent } from './VersionContent'
 import { VoteCard } from './VoteCard'
@@ -90,6 +105,9 @@ export default function DecisionDetailPage() {
   const [comments, setComments] = useState<DecisionComment[]>([])
   const [users, setUsers] = useState<AppUserWithAuthUid[]>([])
   const [activeMembers, setActiveMembers] = useState<ActiveMembersResult>({ members: [], identitiesComplete: false })
+  // Lot 2 (BAR-141) : résultat figé (décision close) et historique des votes, toutes versions.
+  const [result, setResult] = useState<DecisionResult | null>(null)
+  const [voteHistory, setVoteHistory] = useState<DecisionVote[]>([])
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [isAddVersionOpen, setIsAddVersionOpen] = useState(false)
@@ -118,14 +136,23 @@ export default function DecisionDetailPage() {
           listAppUsersWithAuthUid(),
           listActiveMembers(),
         ])
+        // Le résultat figé et l'historique ne bloquent pas la fiche : en cas d'échec,
+        // le verdict affiche « Impossible d'afficher le résultat » (jamais un verdict par défaut).
+        const [r, h] = await Promise.allSettled([
+          d?.status === 'closed' ? getDecisionResult(id) : Promise.resolve(null),
+          listDecisionVoteHistory(id),
+        ])
         if (cancelled) return
+        setResult(r.status === 'fulfilled' ? r.value : null)
+        setVoteHistory(h.status === 'fulfilled' ? h.value : [])
         setDecision(d)
         setVersions(v)
         setVotes(vt)
         setComments(cm)
         setUsers(u)
         setActiveMembers(m)
-        if (v.length > 0) setActiveVersionId((v.find((x) => x.is_active) ?? v[v.length - 1]).id)
+        // On ouvre la fiche sur la dernière version : c'est la seule sur laquelle on vote (BAR-140).
+        if (v.length > 0) setActiveVersionId(v[v.length - 1].id)
       } catch (e) {
         if (!cancelled) setLoadError(messageErreurDecision(e))
       } finally {
@@ -138,15 +165,38 @@ export default function DecisionDetailPage() {
     }
   }, [id, reloadKey])
 
-  // Après un vote, ou après un refus « décision close / échéance passée » (BAR-136) :
-  // on recharge les votes et la décision, pour que l'écran passe à « Vote clos ».
+  // Après un vote, après un refus « décision close / échéance passée / nouvelle version »
+  // (BAR-136, BAR-141), ou pendant la clôture automatique : on recharge votes, versions,
+  // décision et résultat figé. Un vote peut clore la décision (tout le monde a voté).
   const reloadVotes = useCallback(async () => {
     if (!id) return
-    const [vt, d] = await Promise.allSettled([listDecisionVotes(id), getDecision(id)])
+    const [vt, d, v, h] = await Promise.allSettled([
+      listDecisionVotes(id),
+      getDecision(id),
+      listDecisionVersions(id),
+      listDecisionVoteHistory(id),
+    ])
     // En cas d'échec, l'écran garde l'état connu : le vote lui-même est déjà confirmé ou refusé.
     if (vt.status === 'fulfilled') setVotes(vt.value)
-    if (d.status === 'fulfilled' && d.value) setDecision(d.value)
-  }, [id])
+    if (h.status === 'fulfilled') setVoteHistory(h.value)
+    if (v.status === 'fulfilled') {
+      const latestBefore = versions[versions.length - 1]?.id
+      setVersions(v.value)
+      const latest = v.value[v.value.length - 1]
+      // Nouvelle version publiée entre-temps : on l'affiche.
+      if (latest && latest.id !== latestBefore) setActiveVersionId(latest.id)
+    }
+    if (d.status === 'fulfilled' && d.value) {
+      setDecision(d.value)
+      if (d.value.status === 'closed') {
+        try {
+          setResult(await getDecisionResult(id))
+        } catch {
+          // Sans résultat, la fiche affiche « Impossible d'afficher le résultat » + Réessayer.
+        }
+      }
+    }
+  }, [id, versions])
 
   const reloadVersions = async () => {
     if (!id) return
@@ -160,6 +210,8 @@ export default function DecisionDetailPage() {
 
   const userById = useMemo(() => new Map(users.map((u) => [u.auth_uid, u])), [users])
   const serverVote = useMemo(() => votes.find((v) => v.user_id === user?.id)?.vote ?? null, [votes, user])
+  // Dernière version (numéro le plus haut) : seuls ses votes comptent (BAR-140).
+  const latestVersion = versions[versions.length - 1] ?? null
   const activeVersion = useMemo(
     () => versions.find((v) => v.id === activeVersionId) ?? versions[versions.length - 1] ?? null,
     [versions, activeVersionId]
@@ -177,53 +229,44 @@ export default function DecisionDetailPage() {
   const voteState = useDecisionVote({
     decisionId: id,
     userId: user?.id,
-    versionId: activeVersionId,
+    versionId: latestVersion?.id ?? null,
     currentVote: serverVote,
     onChanged: () => void reloadVotes(),
   })
 
-  const setStatus = async (status: Decision['status']) => {
-    if (!id) return
-    await updateDecision(id, { status })
-    setDecision((d) => (d ? { ...d, status } : d))
-  }
+  // Échéance atteinte, clôture automatique pas encore passée : on relit jusqu'au verdict.
+  const now = useDecisionClosingWatch(decision?.deadline, !decision || decision.status === 'closed', () => void reloadVotes())
 
-  const closeDecision = async () => {
+  // Ton dernier vote sur une version antérieure, quand tu n'as pas encore revoté (BAR-141).
+  const previousVote = useMemo(() => {
+    if (!user || !latestVersion || serverVote) return null
+    const numberById = new Map(versions.map((v) => [v.id, v.version_number]))
+    let best: { vote: DecisionVoteValue; version: number; versionId: string } | null = null
+    for (const v of voteHistory) {
+      if (v.user_id !== user.id || v.version_id === latestVersion.id) continue
+      const n = numberById.get(v.version_id)
+      if (n !== undefined && (!best || n > best.version)) best = { vote: v.vote, version: n, versionId: v.version_id }
+    }
+    return best
+  }, [user, latestVersion, serverVote, versions, voteHistory])
+
+  // Clôture manuelle définitive (BAR-140) : la base fige le résultat et le renvoie.
+  const closeNow = async () => {
+    if (!id) return
     try {
-      await setStatus('closed')
-      toast({
-        title: 'Décision clôturée',
-        duration: 5000,
-        action: (
-          <ToastAction
-            altText="Annuler la clôture"
-            onClick={() => {
-              setStatus('open').then(() => toast({ title: 'Décision rouverte' }), errorToast)
-            }}
-          >
-            Annuler
-          </ToastAction>
-        ),
-      })
+      const frozen = await closeDecisionRpc(id)
+      setResult(frozen)
+      setDecision((d) => (d ? { ...d, status: 'closed' } : d))
+      toast({ title: 'Décision clôturée', description: 'Le résultat est figé.' })
     } catch (e) {
       errorToast(e)
     }
   }
 
-  const onToggleStatus = async () => {
-    if (!decision) return
-    if (decision.status === 'closed') {
-      try {
-        await setStatus('open')
-        toast({ title: 'Décision rouverte' })
-      } catch (e) {
-        errorToast(e)
-      }
-      return
-    }
+  const onClose = async () => {
     const missing = participation.total - participation.voted
     if (missing > 0) setConfirmation({ kind: 'close', missing })
-    else await closeDecision()
+    else await closeNow()
   }
 
   const onConfirm = async () => {
@@ -232,7 +275,7 @@ export default function DecisionDetailPage() {
     if (!c || !id) return
     try {
       if (c.kind === 'close') {
-        await closeDecision()
+        await closeNow()
       } else if (c.kind === 'decision') {
         await deleteDecision(id)
         toast({ title: 'Décision supprimée' })
@@ -276,10 +319,14 @@ export default function DecisionDetailPage() {
         tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
         is_active: false,
       })
-      toast({ title: 'Version ajoutée' })
+      // Les votes de la version précédente ne comptent plus (BAR-140).
+      toast({
+        title: `Version ${newVersion.version_number} publiée`,
+        description: votes.length > 0 ? 'Votes remis à zéro.' : undefined,
+      })
       setIsAddVersionOpen(false)
       setActiveVersionId(newVersion.id)
-      await reloadVersions()
+      await reloadVotes()
     } catch (e) {
       errorToast(e)
     } finally {
@@ -333,9 +380,27 @@ export default function DecisionDetailPage() {
   const config = TEMPLATE_CONFIG[decision.template_type]
   const isClosed = decision.status === 'closed'
   // La base refuse aussi les votes une fois l'échéance passée, même si la décision n'est pas close.
-  const votesClosed = isClosed || isDeadlinePassed(decision.deadline)
+  const deadlineReached = !isClosed && isDeadlinePassed(decision.deadline, now)
+  const votesClosed = isClosed || deadlineReached
   const deadline = formatDeadline(decision.deadline)
-  const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline)
+  const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline, now)
+  const isPrivate = decision.privacy === 'anonymous'
+  const viewingArchived = !!activeVersion && !!latestVersion && activeVersion.id !== latestVersion.id
+  // Participation figée à la clôture (decision_results) ; sinon, en direct.
+  const shownParticipation = result
+    ? {
+        ...participation,
+        voted: result.active_members_count - result.non_voters_count,
+        total: result.active_members_count,
+      }
+    : participation
+  const myVoteText = serverVote ? `Vote clos — ton vote : ${VOTE_CONFIG[serverVote].label}` : "Vote clos — tu n'as pas voté"
+
+  const showPreviousVersion = () => {
+    if (!previousVote) return
+    setActiveVersionId(previousVote.versionId)
+    document.getElementById('decision-versions')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }
 
   const confirmProps = (() => {
     switch (confirmation?.kind) {
@@ -386,7 +451,7 @@ export default function DecisionDetailPage() {
         {canManage && (
           <DecisionActionsMenu
             isClosed={isClosed}
-            onToggleStatus={() => void onToggleStatus()}
+            onClose={() => void onClose()}
             onDelete={() => setConfirmation({ kind: 'decision' })}
           />
         )}
@@ -399,6 +464,11 @@ export default function DecisionDetailPage() {
             <TemplateIcon className={cn('h-3.5 w-3.5', TEMPLATE_ICON_COLOR[decision.template_type])} aria-hidden="true" />
             {config.label}
           </Badge>
+          {/* Emplacement Nominatif / Anonyme (spec Susan §4) : « Anonyme » arrive au lot 5. */}
+          <Badge variant="outline" className="gap-1 font-medium" data-testid="decision-privacy">
+            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+            {isPrivate ? 'Anonyme' : 'Nominatif'}
+          </Badge>
           {isClosed && (
             <Badge variant="outline" className="gap-1 font-medium">
               <Lock className="h-3 w-3" aria-hidden="true" />
@@ -407,28 +477,91 @@ export default function DecisionDetailPage() {
           )}
         </div>
         <h1 className="text-xl font-bold leading-tight sm:text-2xl">{decision.title}</h1>
-        {deadline &&
-          (deadlineSoon ? (
+        {!isClosed &&
+          (deadlineReached ? (
+            <p
+              role="status"
+              data-testid="decision-closing"
+              className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400"
+            >
+              <Hourglass className="h-3.5 w-3.5" aria-hidden="true" />
+              Échéance atteinte — résultat en cours de calcul
+            </p>
+          ) : !deadline ? (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+              Pas d&apos;échéance — clôture manuelle par l&apos;auteur ou un admin
+            </p>
+          ) : deadlineSoon ? (
             <p className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
               <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              Échéance proche : {deadline}
+              Échéance proche — clôture automatique le {deadline}
             </p>
           ) : (
             <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Échéance : {deadline}
+              Clôture automatique le {deadline}
             </p>
           ))}
       </div>
 
-      {/* Ton vote — visible sans défiler */}
-      <VoteCard state={voteState} isClosed={votesClosed} />
+      {isClosed ? (
+        // Décision close : le verdict figé par la base passe en tête (spec Susan §2).
+        result ? (
+          <DecisionVerdict
+            verdict={approveRejectVerdict(result)}
+            closedAt={result.closed_at}
+            versionNumber={result.version_number}
+            closeLabel={closeReasonLabel(
+              result.close_reason,
+              result.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null
+            )}
+          >
+            <div className="space-y-3">
+              <VoteResults counts={result.tally} />
+              <p className="text-sm text-muted-foreground" data-testid="my-vote-status">
+                {myVoteText}
+              </p>
+              {voteState.failure?.refusal && (
+                // Vote envoyé alors que la décision se clôturait : jamais d'échec silencieux (parcours Zoé §4).
+                <p role="alert" className="text-sm text-destructive">
+                  Ton vote n&apos;a pas été pris en compte. {voteState.failure.refusal}
+                </p>
+              )}
+            </div>
+          </DecisionVerdict>
+        ) : (
+          <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-verdict-error">
+            <p className="text-sm text-muted-foreground">Impossible d&apos;afficher le résultat.</p>
+            <Button variant="outline" className="min-h-11" onClick={() => void reloadVotes()}>
+              Réessayer
+            </Button>
+          </div>
+        )
+      ) : (
+        <>
+          {previousVote && latestVersion && !deadlineReached && (
+            <RevoteBanner
+              currentVersion={latestVersion.version_number}
+              previousVote={previousVote.vote}
+              previousVersion={previousVote.version}
+              onShowPrevious={showPreviousVersion}
+            />
+          )}
+          {/* Ton vote — visible sans défiler ; il porte toujours sur la dernière version. */}
+          <VoteCard
+            state={voteState}
+            isClosed={votesClosed}
+            versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+          />
+        </>
+      )}
 
-      {/* Participation puis résultats */}
+      {/* Participation (figée une fois la décision close) puis résultats en cours */}
       <Card>
         <CardContent className="space-y-5 p-4">
-          <ParticipationSummary participation={participation} />
-          <VoteResults counts={voteCounts} />
+          <ParticipationSummary participation={shownParticipation} />
+          {!isClosed && <VoteResults counts={voteCounts} />}
         </CardContent>
       </Card>
 
@@ -437,7 +570,7 @@ export default function DecisionDetailPage() {
       )}
 
       {/* Versions */}
-      <section className="space-y-3 pt-2">
+      <section id="decision-versions" className="scroll-mt-4 space-y-3 pt-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-lg font-bold">Versions</h2>
           {canManage && !isClosed && (
@@ -489,6 +622,12 @@ export default function DecisionDetailPage() {
                 )}
               </CardTitle>
               <p className="text-xs text-muted-foreground">Ajoutée le {formatShortDate(activeVersion.created_at)}</p>
+              {viewingArchived && (
+                <p className="text-xs text-muted-foreground" data-testid="version-archived">
+                  Votes de la V{activeVersion.version_number} (archivés) : seuls les votes de la V
+                  {latestVersion?.version_number} comptent.
+                </p>
+              )}
             </CardHeader>
             <CardContent className="p-4 pt-0">
               <VersionContent version={activeVersion} templateType={decision.template_type} />
@@ -574,9 +713,10 @@ export default function DecisionDetailPage() {
         open={isAddVersionOpen}
         onOpenChange={setIsAddVersionOpen}
         templateType={decision.template_type}
-        versionNumber={versions.length + 1}
+        versionNumber={(latestVersion?.version_number ?? 0) + 1}
         onSubmit={submitVersion}
         isSubmitting={isSavingVersion}
+        currentVotes={votes.length}
       />
 
       <ConfirmDialog

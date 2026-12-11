@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { HardDrive, Music, Plus, X } from 'lucide-react'
+import { HardDrive, Music, Plus, RotateCcw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
+import { ConfirmDialog } from './ConfirmDialog'
 
 export interface VersionDraft {
   title: string
@@ -31,6 +32,12 @@ interface Props {
   versionNumber: number
   onSubmit: (draft: VersionDraft) => Promise<void>
   isSubmitting: boolean
+  /** Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). */
+  currentVotes?: number
+}
+
+function votesLabel(n: number): string {
+  return `${n} vote${n > 1 ? 's' : ''}`
 }
 
 const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
@@ -42,7 +49,9 @@ export function AddVersionDialog({
   versionNumber,
   onSubmit,
   isSubmitting,
+  currentVotes = 0,
 }: Props) {
+  const [confirmReset, setConfirmReset] = useState(false)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [mediaUrl, setMediaUrl] = useState('')
@@ -99,6 +108,12 @@ export function AddVersionDialog({
   const addContentFile = () => openFilePicker((file) => setContentFiles((prev) => [...prev, file]))
   const removeContentFile = (i: number) => setContentFiles((prev) => prev.filter((_, idx) => idx !== i))
 
+  // Des votes existent : confirmation chiffrée avant de les remettre à zéro (parcours Zoé §3).
+  const requestSubmit = () => {
+    if (currentVotes > 0) setConfirmReset(true)
+    else void handleSubmit()
+  }
+
   const handleSubmit = async () => {
     await onSubmit({
       title: title.trim(),
@@ -128,6 +143,21 @@ export function AddVersionDialog({
         </DialogHeader>
 
         <div className="space-y-4">
+          {currentVotes > 0 && (
+            <div
+              role="status"
+              data-testid="version-votes-reset-warning"
+              className="flex gap-2 rounded-lg border border-amber-600/40 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-200"
+            >
+              <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                Publier une nouvelle version <strong>remet tous les votes à zéro</strong>.{' '}
+                {currentVotes > 1
+                  ? `Les ${currentVotes} membres qui ont voté devront revoter.`
+                  : 'Le membre qui a voté devra revoter.'}
+              </p>
+            </div>
+          )}
           <div className="space-y-2">
             <Label>Titre de la version (optionnel)</Label>
             <Input
@@ -284,12 +314,20 @@ export function AddVersionDialog({
             <Button variant="outline" onClick={() => handleOpenChange(false)}>
               Annuler
             </Button>
-            <Button onClick={() => void handleSubmit()} disabled={isSubmitting}>
-              {isSubmitting ? 'Ajout…' : 'Ajouter la version'}
+            <Button onClick={requestSubmit} disabled={isSubmitting} aria-busy={isSubmitting || undefined}>
+              {isSubmitting ? 'Publication…' : `Publier la version ${versionNumber}`}
             </Button>
           </div>
         </div>
       </DialogContent>
+      <ConfirmDialog
+        open={confirmReset}
+        onOpenChange={setConfirmReset}
+        title={`Remettre ${votesLabel(currentVotes)} à zéro ?`}
+        description={`Les ${votesLabel(currentVotes)} déjà exprimés seront effacés. Chacun devra revoter sur la version ${versionNumber}.`}
+        confirmLabel="Publier et remettre à zéro"
+        onConfirm={() => void handleSubmit()}
+      />
     </Dialog>
   )
 }

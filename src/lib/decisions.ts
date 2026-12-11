@@ -344,6 +344,22 @@ export async function listDecisionVoteHistory(decisionId: string): Promise<Decis
   return (data ?? []) as DecisionVote[]
 }
 
+/**
+ * Décisions sur lesquelles l'utilisateur a voté, toutes versions confondues (table
+ * decision_votes) : sert à repérer les décisions « À revoter » dans la liste (BAR-141).
+ */
+export async function listMyDecisionVoteHistory(
+  userId: string
+): Promise<Pick<DecisionVote, 'decision_id' | 'version_id'>[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase
+    .from('decision_votes')
+    .select('decision_id, version_id')
+    .eq('user_id', userId)
+  if (error) throw error
+  return (data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id'>[]
+}
+
 export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'vote'>
 
 /** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
@@ -475,25 +491,41 @@ export function computeParticipation(
   }
 }
 
+/**
+ * Échéance atteinte (comparaison d'instants, comme la base : `now() > deadline`). La base
+ * refuse alors tout vote, même si la clôture automatique (toutes les minutes) n'est pas passée.
+ */
+export function isDecisionDeadlineReached(deadline: string | null, now: Date = new Date()): boolean {
+  if (!deadline) return false
+  const time = new Date(deadline).getTime()
+  return !Number.isNaN(time) && now.getTime() > time
+}
+
 export interface GroupedDecisions<T extends Decision = Decision> {
-  /** Ouvertes, sans vote de l'utilisateur courant. */
+  /** Ouvertes, échéance non atteinte, sans vote de l'utilisateur sur la dernière version. */
   toVote: T[]
-  /** Ouvertes, avec un vote de l'utilisateur courant. */
+  /** Ouvertes, avec un vote sur la dernière version — ou échéance atteinte, clôture en cours. */
   inProgress: T[]
   closed: T[]
 }
 
-/** Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ». */
+/**
+ * Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ».
+ * `votes` doit ne contenir que les votes qui comptent (dernière version, vue
+ * decision_current_votes) : une nouvelle version renvoie donc la décision dans
+ * « À toi de voter » (BAR-141).
+ */
 export function groupDecisionsForUser<T extends Decision>(
   decisions: T[],
   votes: Pick<DecisionVote, 'decision_id' | 'user_id'>[],
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  now: Date = new Date()
 ): GroupedDecisions<T> {
   const mine = new Set(votes.filter((v) => !!userId && v.user_id === userId).map((v) => v.decision_id))
   const result: GroupedDecisions<T> = { toVote: [], inProgress: [], closed: [] }
   for (const d of decisions) {
     if (d.status === 'closed') result.closed.push(d)
-    else if (mine.has(d.id)) result.inProgress.push(d)
+    else if (mine.has(d.id) || isDecisionDeadlineReached(d.deadline, now)) result.inProgress.push(d)
     else result.toVote.push(d)
   }
   return result

@@ -10,10 +10,12 @@ import { VOTE_ICONS, VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
 interface VoteCardProps {
   state: DecisionVoteState
   isClosed: boolean
+  /** Numéro de la version votée, affiché quand la décision en a plusieurs (BAR-141). */
+  versionNumber?: number | null
 }
 
 /** Bloc « Ton vote », placé juste sous le titre de la décision (BAR-104, parcours §1-3). */
-export function VoteCard({ state, isClosed }: VoteCardProps) {
+export function VoteCard({ state, isClosed, versionNumber = null }: VoteCardProps) {
   const { vote, pending, failure, cast, remove, retry } = state
   const isBusy = pending !== null
 
@@ -26,7 +28,9 @@ export function VoteCard({ state, isClosed }: VoteCardProps) {
   return (
     <Card>
       <CardHeader className="p-4 pb-3">
-        <CardTitle className="text-base font-semibold">Ton vote</CardTitle>
+        <CardTitle className="text-base font-semibold">
+          Ton vote{versionNumber !== null && <span className="font-normal text-muted-foreground"> · V{versionNumber}</span>}
+        </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0">
         {!isClosed && (
