@@ -7,6 +7,8 @@ export const MESSAGE_DROITS_DECISION =
   "Seul le créateur de la décision ou un administrateur peut faire cette action."
 export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes sont fermés.'
 export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
+/** Parcours de Zoé (BAR-138 §3) : vote envoyé pendant la publication d'une nouvelle version. */
+export const MESSAGE_NOUVELLE_VERSION = 'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
 export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
 export const MESSAGE_SESSION = 'Votre session a expiré. Reconnectez-vous puis réessayez.'
 export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un instant.'
@@ -54,7 +56,7 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   // libellés définitifs viennent du parcours de Zoé (BAR-138).
   [
     'decision_version_outdated',
-    'Une nouvelle version a été publiée : les votes ont été remis à zéro. Votez sur la dernière version.',
+    MESSAGE_NOUVELLE_VERSION,
   ],
   ['decision_closed_final', 'Une décision close ne peut pas être rouverte : son résultat est figé.'],
   ['decision_result_frozen', 'Le résultat de cette décision est figé.'],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isDeadlinePassed, isDeadlineSoon } from '@/app/decisions/decision-ui'
+import { approveRejectVerdict, closeReasonLabel, isDeadlinePassed, isDeadlineSoon } from '@/app/decisions/decision-ui'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -83,5 +83,42 @@ describe('isDeadlinePassed (BAR-136)', () => {
 
   it('date invalide : jamais passée', () => {
     expect(isDeadlinePassed('pas-une-date', new Date())).toBe(false)
+  })
+})
+
+describe('approveRejectVerdict (BAR-141)', () => {
+  const tally = (approve: number, reject: number, abstain = 0) => ({ approve, reject, abstain })
+
+  it('adoptée : issue et décompte', () => {
+    expect(approveRejectVerdict({ verdict: 'adopted', tally: tally(3, 1, 1) })).toEqual({
+      outcome: 'adopted',
+      headline: 'Adoptée',
+      summary: '3 pour, 1 contre, 1 abstention.',
+    })
+  })
+
+  it('égalité : rejetée, avec la règle écrite', () => {
+    const v = approveRejectVerdict({ verdict: 'rejected', tally: tally(2, 2) })
+    expect(v.headline).toBe('Rejetée')
+    expect(v.summary).toBe("Égalité 2 pour, 2 contre. En cas d'égalité, la proposition est rejetée.")
+  })
+
+  it('aucun vote, ou seulement des abstentions : rejetée et expliquée', () => {
+    expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(0, 0) }).summary).toMatch(/^Personne n'a voté/)
+    expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(0, 0, 2) }).summary).toMatch(/2 abstentions/)
+  })
+
+  it("l'issue vient toujours du serveur, jamais du décompte", () => {
+    expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(3, 1) }).outcome).toBe('rejected')
+    expect(approveRejectVerdict({ verdict: 'adopted', tally: tally(1, 3) }).outcome).toBe('adopted')
+  })
+})
+
+describe('closeReasonLabel (BAR-141)', () => {
+  it('mode de clôture', () => {
+    expect(closeReasonLabel('auto_deadline', null)).toBe("clôture automatique à l'échéance")
+    expect(closeReasonLabel('auto_all_voted', null)).toMatch(/tout le monde a voté/)
+    expect(closeReasonLabel('manual', 'Paul')).toBe('clôturée par Paul')
+    expect(closeReasonLabel('manual', null)).toBeNull()
   })
 })

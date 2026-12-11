@@ -103,7 +103,9 @@ describe('brouillon de décision (BAR-141)', () => {
       description: 'Deux options',
       template_type: 'binary',
       deadline: '2026-12-18T19:00:00.000Z',
+      client_request_id: d.clientRequestId,
     })
+    expect(input.decision.client_request_id).toMatch(/.+/)
     expect(input.version).toMatchObject({
       title: null,
       tags: ['rock', 'live'],
