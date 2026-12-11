@@ -1,9 +1,9 @@
-import { Button } from '@/components/ui/button'
 import type { DecisionVoteState } from '@/hooks/useDecisionVote'
 import { VOTE_CONFIG, type DecisionResult, type DecisionVoteValue } from '@/lib/decisions'
 import { approveRejectVerdict, closeReasonLabel } from '../decision-ui'
 import { DecisionVerdict } from './DecisionVerdict'
 import { VoteResults } from './ParticipationSummary'
+import { RetryButton } from './RetryButton'
 import { RevoteBanner } from './RevoteBanner'
 import { VoteCard } from './VoteCard'
 
@@ -24,6 +24,8 @@ interface DecisionVoteSectionProps {
   latestVersionNumber: number | null
   previousVote: { vote: DecisionVoteValue; version: number } | null
   onShowPrevious: () => void
+  /** Relecture du résultat en cours après « Réessayer » (BAR-174). */
+  retryingResult?: boolean
   onRetryResult: () => void
 }
 
@@ -43,6 +45,7 @@ export function DecisionVoteSection({
   latestVersionNumber,
   previousVote,
   onShowPrevious,
+  retryingResult = false,
   onRetryResult,
 }: DecisionVoteSectionProps) {
   if (isClosed) {
@@ -50,9 +53,7 @@ export function DecisionVoteSection({
       return (
         <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-verdict-error">
           <p className="text-sm text-muted-foreground">Impossible d&apos;afficher le résultat.</p>
-          <Button variant="outline" className="min-h-11" onClick={onRetryResult}>
-            Réessayer
-          </Button>
+          <RetryButton retrying={retryingResult} onRetry={onRetryResult} />
         </div>
       )
     }
