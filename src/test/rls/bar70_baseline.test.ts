@@ -68,16 +68,19 @@ const PROD_04_12 = {
 // sans cela, l'ordre de string_agg dépendait de la collation de la base
 // (Supabase en_US ignore les « _ »), et « fonctions » différait entre PGlite et
 // la base de test pour une même liste de fonctions.
+// Puis 20261212120000_decisions_bulletin_par_membre (BAR-181) : relevée sur la
+// base de test le 12/12/2026 après application à la même version ; total
+// 2c5ad78f2f440e2ffc0b8e2143e859ba, identique au rejeu PGlite.
 const BASE_TEST_08_12 = {
-  colonnes: '053650d34c6a4eb3d4dbcc64efd7277e',
+  colonnes: '86953b80125944d7408210e849b284f7',
   contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
-  fonctions: '5ba165beec732e8a2ce87ed7ccc5c28c',
-  index: 'e042cffe9136065decf3f6fea94eebbe',
-  politiques: 'cbccc0b8a7f34459d8f68cda934df61c',
+  fonctions: 'ad92b8e658e281acac4cb08d32c85192',
+  index: '6f32881a6627e8b5ae1d622c3e9a5621',
+  politiques: 'c2bdfd1d8d0e2a14aeda730f1846675d',
   'rls+droits tables': 'a41a2cf076bc921b0d849f17ecc5402f',
-  triggers: 'fd003b8f6d7b523e5629836ffe2c189c',
+  triggers: '9e1f00b10ccb808b337f5a1a270d2d21',
   types: '196251ea0a23ad7aac02f35c2f62e5e0',
-  total: 'c7feab8ad43dbff65000a25eadf67e36',
+  total: '2c5ad78f2f440e2ffc0b8e2143e859ba',
 }
 
 async function baseVierge() {
