@@ -66,10 +66,23 @@ export function VoteCard({ state, isClosed }: VoteCardProps) {
             role="alert"
             className="flex items-center justify-between gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-2 pl-3 text-sm text-destructive"
           >
-            <span>{failure.action === 'remove' ? "Ton vote n'a pas été retiré." : "Ton vote n'a pas été envoyé."}</span>
-            <Button type="button" variant="outline" className="min-h-11 shrink-0" disabled={isBusy} onClick={() => void retry()}>
-              Réessayer
-            </Button>
+            {failure.refusal ? (
+              // Refus de la base (BAR-134) : message lisible, pas de « Réessayer » inutile.
+              <span>{failure.refusal}</span>
+            ) : (
+              <>
+                <span>{failure.action === 'remove' ? "Ton vote n'a pas été retiré." : "Ton vote n'a pas été envoyé."}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="min-h-11 shrink-0"
+                  disabled={isBusy}
+                  onClick={() => void retry()}
+                >
+                  Réessayer
+                </Button>
+              </>
+            )}
           </div>
         )}
 

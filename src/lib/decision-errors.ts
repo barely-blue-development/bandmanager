@@ -82,3 +82,13 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
   }
   return parDefaut
 }
+
+/**
+ * BAR-134 : distingue un refus de la base (décision close, échue, droits, session…)
+ * d'un échec réseau ou inconnu. Renvoie le message lisible quand la base a refusé —
+ * réessayer ne servirait alors à rien —, `null` quand un nouvel essai peut aboutir.
+ */
+export function refusDecision(err: unknown): string | null {
+  const message = messageErreurDecision(err)
+  return message === MESSAGE_RESEAU || message === MESSAGE_INCONNU ? null : message
+}
