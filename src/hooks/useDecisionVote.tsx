@@ -8,7 +8,7 @@ import {
   VOTE_CONFIG,
   type DecisionVoteValue,
 } from '@/lib/decisions'
-import { refusDecision } from '@/lib/decision-errors'
+import { MESSAGE_DECISION_CLOSE, MESSAGE_ECHEANCE_PASSEE, refusDecision } from '@/lib/decision-errors'
 
 /** Délai pendant lequel « Annuler » reste proposé après un retrait de vote. */
 export const UNDO_DURATION_MS = 5000
@@ -29,13 +29,21 @@ function withRefusal<T extends { action: 'vote' | 'remove' }>(failure: T, err: u
   return refusal ? { ...failure, refusal } : failure
 }
 
+/** Refus parce que le vote est fermé (close ou échéance passée) : l'écran doit se recharger (BAR-136). */
+function votesFermes(failure: { refusal?: string }): boolean {
+  return failure.refusal === MESSAGE_DECISION_CLOSE || failure.refusal === MESSAGE_ECHEANCE_PASSEE
+}
+
 interface Options {
   decisionId: string | undefined
   userId: string | undefined
   versionId: string | null
   /** Vote connu du serveur (recalculé à chaque rechargement). */
   currentVote: DecisionVoteValue | null
-  /** Appelé après chaque écriture réussie (rechargement silencieux de la participation). */
+  /**
+   * Appelé après chaque écriture réussie (rechargement silencieux de la participation),
+   * et après un refus « décision close » / « échéance passée » pour afficher « Vote clos » (BAR-136).
+   */
   onChanged?: () => void
 }
 
@@ -104,7 +112,9 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
           onChanged?.()
         }
       } catch (err) {
-        setFailure(withRefusal({ action: 'vote', value }, err))
+        const next = withRefusal({ action: 'vote', value }, err)
+        setFailure(next)
+        if (votesFermes(next)) onChanged?.()
       } finally {
         busy.current = false
         setPending(null)
@@ -133,7 +143,9 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
         onChanged?.()
       } catch (err) {
         // Pas d'état optimiste : `vote` reste la dernière valeur confirmée.
-        setFailure(withRefusal({ action: 'vote', value }, err))
+        const next = withRefusal({ action: 'vote', value }, err)
+        setFailure(next)
+        if (votesFermes(next)) onChanged?.()
       } finally {
         busy.current = false
         setPending(null)
@@ -163,7 +175,9 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
       })
       onChanged?.()
     } catch (err) {
-      setFailure(withRefusal({ action: 'remove' }, err))
+      const next = withRefusal({ action: 'remove' as const }, err)
+      setFailure(next)
+      if (votesFermes(next)) onChanged?.()
     } finally {
       busy.current = false
       setPending(null)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { isDeadlineSoon } from '@/app/decisions/decision-ui'
+import { isDeadlinePassed, isDeadlineSoon } from '@/app/decisions/decision-ui'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -65,5 +65,23 @@ describe('isDeadlineSoon (BAR-112)', () => {
   it('sans échéance ou date invalide : pas de bandeau', () => {
     expect(isDeadlineSoon(null)).toBe(false)
     expect(isDeadlineSoon('pas-une-date')).toBe(false)
+  })
+})
+
+describe('isDeadlinePassed (BAR-136)', () => {
+  const deadline = '2026-12-10T18:00:00+01:00'
+
+  it('faux sans échéance, avant ou pile à l’échéance (la base compare `now() > deadline`)', () => {
+    expect(isDeadlinePassed(null)).toBe(false)
+    expect(isDeadlinePassed(deadline, at(deadline, -1))).toBe(false)
+    expect(isDeadlinePassed(deadline, at(deadline, 0))).toBe(false)
+  })
+
+  it('vrai dès que l’échéance est dépassée', () => {
+    expect(isDeadlinePassed(deadline, at(deadline, 1))).toBe(true)
+  })
+
+  it('date invalide : jamais passée', () => {
+    expect(isDeadlinePassed('pas-une-date', new Date())).toBe(false)
   })
 })
