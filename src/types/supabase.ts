@@ -919,6 +919,72 @@ export type Database = {
           },
         ]
       }
+      decision_results: {
+        Row: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by: string | null
+          created_at: string
+          decision_id: string
+          migrated: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id: string | null
+          version_number: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        Insert: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by?: string | null
+          created_at?: string
+          decision_id: string
+          migrated?: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id?: string | null
+          version_number?: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        Update: {
+          active_members_count?: number
+          close_reason?: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at?: string
+          closed_by?: string | null
+          created_at?: string
+          decision_id?: string
+          migrated?: boolean
+          non_voters_count?: number
+          tally?: NonNullable<Json>
+          verdict?: Database["public"]["Enums"]["decision_verdict"]
+          version_id?: string | null
+          version_number?: number | null
+          vote_system?: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_results_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: true
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_results_version_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id", "decision_id"]
+          },
+        ]
+      }
       decision_versions: {
         Row: {
           content_text: string | null
@@ -995,30 +1061,33 @@ export type Database = {
       }
       decision_votes: {
         Row: {
+          choice: Json | null
           created_at: string
           decision_id: string
           id: string
           updated_at: string
           user_id: string
-          version_id: string | null
+          version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"]
         }
         Insert: {
+          choice?: Json | null
           created_at?: string
           decision_id: string
           id?: string
           updated_at?: string
           user_id: string
-          version_id?: string | null
+          version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"]
         }
         Update: {
+          choice?: Json | null
           created_at?: string
           decision_id?: string
           id?: string
           updated_at?: string
           user_id?: string
-          version_id?: string | null
+          version_id?: string
           vote?: Database["public"]["Enums"]["decision_vote_value"]
         }
         Relationships: [
@@ -1040,37 +1109,58 @@ export type Database = {
       }
       decisions: {
         Row: {
+          auto_close_when_all_voted: boolean
+          client_request_id: string | null
           created_at: string
           created_by: string | null
           deadline: string | null
           description: string | null
           id: string
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           status: Database["public"]["Enums"]["decision_status"]
-          template_type: Database["public"]["Enums"]["decision_template_type"]
+          subject: Database["public"]["Enums"]["decision_subject"]
+          template_type:
+            | Database["public"]["Enums"]["decision_template_type"]
+            | null
           title: string
           updated_at: string
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
         }
         Insert: {
+          auto_close_when_all_voted?: boolean
+          client_request_id?: string | null
           created_at?: string
           created_by?: string | null
           deadline?: string | null
           description?: string | null
           id?: string
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           status?: Database["public"]["Enums"]["decision_status"]
-          template_type: Database["public"]["Enums"]["decision_template_type"]
+          subject: Database["public"]["Enums"]["decision_subject"]
+          template_type?:
+            | Database["public"]["Enums"]["decision_template_type"]
+            | null
           title: string
           updated_at?: string
+          vote_system?: Database["public"]["Enums"]["decision_vote_system"]
         }
         Update: {
+          auto_close_when_all_voted?: boolean
+          client_request_id?: string | null
           created_at?: string
           created_by?: string | null
           deadline?: string | null
           description?: string | null
           id?: string
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           status?: Database["public"]["Enums"]["decision_status"]
-          template_type?: Database["public"]["Enums"]["decision_template_type"]
+          subject?: Database["public"]["Enums"]["decision_subject"]
+          template_type?:
+            | Database["public"]["Enums"]["decision_template_type"]
+            | null
           title?: string
           updated_at?: string
+          vote_system?: Database["public"]["Enums"]["decision_vote_system"]
         }
         Relationships: []
       }
@@ -1743,9 +1833,87 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      decision_current_votes: {
+        Row: {
+          choice: Json | null
+          created_at: string | null
+          decision_id: string | null
+          id: string | null
+          updated_at: string | null
+          user_id: string | null
+          version_id: string | null
+          vote: Database["public"]["Enums"]["decision_vote_value"] | null
+        }
+        Insert: {
+          choice?: Json | null
+          created_at?: string | null
+          decision_id?: string | null
+          id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+          version_id?: string | null
+          vote?: Database["public"]["Enums"]["decision_vote_value"] | null
+        }
+        Update: {
+          choice?: Json | null
+          created_at?: string | null
+          decision_id?: string | null
+          id?: string | null
+          updated_at?: string | null
+          user_id?: string | null
+          version_id?: string | null
+          vote?: Database["public"]["Enums"]["decision_vote_value"] | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id", "decision_id"]
+          },
+        ]
+      }
     }
     Functions: {
+      _activity_log_filtered: {
+        Args: {
+          p_actor_emails: string[]
+          p_entity_id: string
+          p_entity_type: string
+          p_event_types: string[]
+          p_from: string
+          p_modules: string[]
+          p_search: string
+          p_sensitive_only: boolean
+          p_to: string
+        }
+        Returns: {
+          actor_uid: string | null
+          changed_fields: string[] | null
+          entity_id: string | null
+          entity_type: string | null
+          event_type: string
+          id: number
+          is_sensitive: boolean
+          label: string | null
+          module: string
+          occurred_at: string
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "activity_log"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       add_decision_version: {
         Args: { p_decision_id: string; p_version?: Json }
         Returns: {
@@ -1776,6 +1944,55 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      cast_decision_vote: {
+        Args: {
+          p_choice?: Json
+          p_decision_id: string
+          p_version_id?: string
+          p_vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Returns: {
+          choice: Json | null
+          created_at: string
+          decision_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          version_id: string
+          vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_votes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      close_decision: {
+        Args: { p_decision_id: string }
+        Returns: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by: string | null
+          created_at: string
+          decision_id: string
+          migrated: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id: string | null
+          version_number: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_results"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       count_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -1792,22 +2009,34 @@ export type Database = {
       }
       create_decision: {
         Args: {
+          p_auto_close_when_all_voted?: boolean
+          p_client_request_id?: string
           p_deadline?: string
           p_description?: string
-          p_template_type: Database["public"]["Enums"]["decision_template_type"]
+          p_privacy?: Database["public"]["Enums"]["decision_privacy"]
+          p_subject?: Database["public"]["Enums"]["decision_subject"]
+          p_template_type?: Database["public"]["Enums"]["decision_template_type"]
           p_title: string
           p_versions?: Json
+          p_vote_system?: Database["public"]["Enums"]["decision_vote_system"]
         }
         Returns: {
+          auto_close_when_all_voted: boolean
+          client_request_id: string | null
           created_at: string
           created_by: string | null
           deadline: string | null
           description: string | null
           id: string
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           status: Database["public"]["Enums"]["decision_status"]
-          template_type: Database["public"]["Enums"]["decision_template_type"]
+          subject: Database["public"]["Enums"]["decision_subject"]
+          template_type:
+            | Database["public"]["Enums"]["decision_template_type"]
+            | null
           title: string
           updated_at: string
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
         }
         SetofOptions: {
           from: "*"
@@ -1816,10 +2045,59 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      decision_all_voted: { Args: { p_version_id: string }; Returns: boolean }
+      decision_close_if_all_voted: {
+        Args: { p_decision_id: string }
+        Returns: boolean
+      }
+      decision_freeze_result: {
+        Args: {
+          p_closed_at?: string
+          p_closed_by?: string
+          p_decision_id: string
+          p_migrated?: boolean
+          p_reason: Database["public"]["Enums"]["decision_close_reason"]
+        }
+        Returns: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by: string | null
+          created_at: string
+          decision_id: string
+          migrated: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id: string | null
+          version_number: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_results"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      decision_has_votes: { Args: { p_decision_id: string }; Returns: boolean }
+      decision_latest_version_id: {
+        Args: { p_decision_id: string }
+        Returns: string
+      }
+      decision_lock: { Args: { p_decision_id: string }; Returns: undefined }
+      decision_subject_from_template: {
+        Args: {
+          p_template: Database["public"]["Enums"]["decision_template_type"]
+        }
+        Returns: Database["public"]["Enums"]["decision_subject"]
+      }
       decision_version_verrouillee: {
         Args: { p_version_id: string }
         Returns: boolean
       }
+      decisions_close_due: { Args: never; Returns: number }
       get_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -1862,6 +2140,10 @@ export type Database = {
         Args: { p_older_than?: unknown }
         Returns: number
       }
+      retract_decision_vote: {
+        Args: { p_decision_id: string; p_version_id?: string }
+        Returns: boolean
+      }
     }
     Enums: {
       captation_type: "photo" | "video" | "audio"
@@ -1885,7 +2167,15 @@ export type Database = {
         | "refused"
         | "completed"
         | "cancelled"
+      decision_close_reason: "manual" | "auto_deadline" | "auto_all_voted"
+      decision_privacy: "nominative" | "anonymous"
       decision_status: "open" | "closed"
+      decision_subject:
+        | "question"
+        | "date"
+        | "options"
+        | "social_post"
+        | "document"
       decision_template_type:
         | "story"
         | "post"
@@ -1893,6 +2183,8 @@ export type Database = {
         | "date"
         | "binary"
         | "google_drive"
+      decision_verdict: "adopted" | "rejected"
+      decision_vote_system: "approve_reject"
       decision_vote_value: "approve" | "reject" | "abstain"
       equipment_category:
         | "instrument"
@@ -2079,7 +2371,16 @@ export const Constants = {
         "completed",
         "cancelled",
       ],
+      decision_close_reason: ["manual", "auto_deadline", "auto_all_voted"],
+      decision_privacy: ["nominative", "anonymous"],
       decision_status: ["open", "closed"],
+      decision_subject: [
+        "question",
+        "date",
+        "options",
+        "social_post",
+        "document",
+      ],
       decision_template_type: [
         "story",
         "post",
@@ -2088,6 +2389,8 @@ export const Constants = {
         "binary",
         "google_drive",
       ],
+      decision_verdict: ["adopted", "rejected"],
+      decision_vote_system: ["approve_reject"],
       decision_vote_value: ["approve", "reject", "abstain"],
       equipment_category: [
         "instrument",
@@ -2126,3 +2429,4 @@ export const Constants = {
     },
   },
 } as const
+

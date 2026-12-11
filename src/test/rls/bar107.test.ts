@@ -15,8 +15,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
 const FICHIER = '20261209143000_decisions_droits_base.sql'
+// Lot 0 : on rejoue l'état antérieur au moteur de vote du lot 2 (BAR-140,
+// 20261211120000), qui change volontairement ces règles (plus de réouverture,
+// vote rattaché à une version, clôture par RPC). Le lot 2 est couvert par
+// src/test/rls/bar140.test.ts (scénarios à plusieurs utilisateurs).
+const LOT2 = '20261211120000'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
-  .filter((f) => f.endsWith('.sql'))
+  .filter((f) => f.endsWith('.sql') && f < LOT2)
   .sort()
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)

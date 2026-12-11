@@ -58,16 +58,19 @@ const PROD_04_12 = {
 // 20261209120000 pour rester postérieure à toutes les versions de dev) : seules
 // « fonctions » et « politiques » changent ; total 6081c1e6eafbc3617ee83eccba224fdd,
 // celui de la base de test qui porte déjà cette migration.
+// Puis 20261211120000_decisions_moteur_vote (BAR-140, lot 2) : relevée sur la
+// base de test le 11/12/2026 après application à la même version ;
+// total f4e13c1e0bd79f06aeaa7695e5d4e09c.
 const BASE_TEST_08_12 = {
-  colonnes: '47f90c29b4d658cbcce00838a05d2b99',
-  contraintes: '9044f3e82dcd776a9056558b42d41623',
-  fonctions: '55c16975ccc17d5cc6906ace07019949',
-  index: 'e7f251e791ff8d1d47490d85153c90d3',
-  politiques: '527b82f08143391ce00adad8283449da',
-  'rls+droits tables': 'e01e97e0bdb61ff35f8104cf9c53c46b',
-  triggers: '10a9dce0bc017de6f73284fa903f4169',
-  types: '2fd89f0d8f58e60f00c1c7c42444592b',
-  total: '6081c1e6eafbc3617ee83eccba224fdd',
+  colonnes: '603c9ead65d9a525c08a17cbefcc371b',
+  contraintes: '4ad5f2c3c65126b1db8553dab329b01b',
+  fonctions: '37cdb349d884ffb383481d6a8bc75038',
+  index: 'daa314d764679a784e008883015fe4e9',
+  politiques: 'e0c11cd5ea110f5c7665a270afe8c4b7',
+  'rls+droits tables': 'd7fcffd4365256c7543da4f5011c6d3b',
+  triggers: '388bb84a5528f1d77710f6dc0f11b31e',
+  types: '0281131c859b26ddeadc742d74bf0ed6',
+  total: 'f4e13c1e0bd79f06aeaa7695e5d4e09c',
 }
 
 async function baseVierge() {
