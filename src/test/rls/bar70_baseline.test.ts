@@ -71,13 +71,13 @@ const PROD_04_12 = {
 const BASE_TEST_08_12 = {
   colonnes: '053650d34c6a4eb3d4dbcc64efd7277e',
   contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
-  fonctions: '332206d45717bdb17d65e64d24079587',
+  fonctions: '5ba165beec732e8a2ce87ed7ccc5c28c',
   index: 'e042cffe9136065decf3f6fea94eebbe',
   politiques: 'cbccc0b8a7f34459d8f68cda934df61c',
   'rls+droits tables': 'a41a2cf076bc921b0d849f17ecc5402f',
   triggers: 'fd003b8f6d7b523e5629836ffe2c189c',
   types: '196251ea0a23ad7aac02f35c2f62e5e0',
-  total: 'a5c7ebafedeb194a1c8ae63eee4b0c51',
+  total: 'c7feab8ad43dbff65000a25eadf67e36',
 }
 
 async function baseVierge() {

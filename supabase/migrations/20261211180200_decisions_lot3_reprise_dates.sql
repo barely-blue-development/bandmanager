@@ -28,17 +28,22 @@
 --        portait cette date. Correspondance : approve -> yes, reject -> no,
 --        abstain -> maybe (« Si besoin » : ni accord ni refus, il peut venir ;
 --        proposition de la tâche, retenue faute d'équivalent plus proche).
---        Un bulletin repris peut être incomplet (dates proposées dans une
---        version que le membre n'a pas votée) : compté en « no_answer » au
---        calcul ; le membre peut revoter un bulletin complet ;
+--        Un bulletin repris peut être partiel (dates proposées dans une
+--        version que le membre n'a pas votée) : accepté (règles rév. 2), ses
+--        dates sans réponse sont en « no_answer » au calcul, et il ne compte
+--        PAS pour la clôture automatique « tous ont voté », qui exige un
+--        bulletin complet (decision_all_voted, 20261211180100). Le membre
+--        complète son bulletin à l'écran (« à compléter ») ;
 --      - sur la dernière version, la ligne de vote existante garde son vote
 --        d'origine (colonne vote) et reçoit le bulletin ; sinon une ligne est
 --        ajoutée (vote null). Les votes des anciennes versions ne bougent pas
 --        (historique) ;
 --      - vote_system passe à 'availability'.
 --   Enfin, les décisions converties où tous les membres actifs ont désormais
---   voté sont closes selon le réglage auto_close_when_all_voted (même règle
---   que le trigger de vote).
+--   un bulletin COMPLET sont closes selon le réglage auto_close_when_all_voted
+--   (même règle que le trigger de vote et que la tâche planifiée). Un bulletin
+--   repris qui ne répond qu'à une partie des dates ne déclenche jamais cette
+--   clôture.
 --
 -- Rien n'est supprimé. Chaque décision traitée est consignée dans
 -- decision_reprise_dates_lot3 (état avant, bulletins posés), qui sert au
@@ -77,7 +82,7 @@ create policy "Admins can read decision_reprise_dates_lot3" on public.decision_r
 -- 2. Reprise
 -- ---------------------------------------------------------------------------
 -- Les triggers de vote refuseraient les bulletins repris (vote non nul,
--- bulletin incomplet) et clôtureraient en cours de route : suspendus le temps
+-- bulletin vide) et clôtureraient en cours de route : suspendus le temps
 -- de la reprise (même transaction), comme aux lots 0 et 2.
 alter table public.decision_votes disable trigger decision_votes_ouverts;
 alter table public.decision_votes disable trigger decision_votes_cloture_auto;
@@ -216,7 +221,8 @@ $$;
 alter table public.decision_votes enable trigger decision_votes_ouverts;
 alter table public.decision_votes enable trigger decision_votes_cloture_auto;
 
--- Clôture « tous votants » des décisions converties (le trigger était suspendu).
+-- Clôture « tous votants » des décisions converties (le trigger était suspendu) :
+-- seulement si chaque membre actif a un bulletin complet.
 do $$
 declare
   rec record;
@@ -228,7 +234,7 @@ begin
     end if;
   end loop;
   if n > 0 then
-    raise notice 'BAR-168 : % décision(s) convertie(s) close(s) : tous les membres actifs avaient voté', n;
+    raise notice 'BAR-168 : % décision(s) convertie(s) close(s) : tous les membres actifs avaient un bulletin complet', n;
   end if;
 end;
 $$;

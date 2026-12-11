@@ -2146,6 +2146,16 @@ export type Database = {
         }
       }
       decision_all_voted: { Args: { p_version_id: string }; Returns: boolean }
+      decision_ballot_complete: {
+        Args: {
+          p_choice: Json
+          p_system: Database["public"]["Enums"]["decision_vote_system"]
+          p_version_id: string
+          p_vote: Database["public"]["Enums"]["decision_vote_value"]
+        }
+        Returns: boolean
+      }
+      decision_ballot_nonempty: { Args: { p_choice: Json }; Returns: boolean }
       decision_choice_error: {
         Args: {
           p_allow_multiple: boolean

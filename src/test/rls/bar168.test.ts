@@ -136,6 +136,9 @@ const bulletin = (db: PGlite, who: string, d: Creee, choice: unknown, version?: 
     db.query(`select public.cast_decision_ballot($1, $2, $3::jsonb)`, [d.id, version ?? d.v, JSON.stringify(choice)]),
   )
 
+const ligne = (db: PGlite, version: string, user: string) =>
+  val<string>(db, `select choice::text as v from public.decision_votes where version_id = $1 and user_id = $2`, [version, user])
+
 const dispo = (d: Creee, ...r: string[]) => ({ availability: Object.fromEntries(d.o.map((id, i) => [id, r[i]])) })
 const choix = (d: Creee, ...positions: number[]) => ({ options: positions.map((p) => d.o[p]) })
 const notes = (d: Creee, ...n: number[]) => ({ ratings: Object.fromEntries(d.o.map((id, i) => [id, n[i]])) })
@@ -323,6 +326,53 @@ describe('BAR-168 : calcul des verdicts', () => {
     expect((await resultat(db, z.id)).verdict).toBe('no_result')
   })
 
+  it('règles rév. 2 : bulletins partiels comptés (votants, « sans réponse ») mais ne déclenchent pas la clôture « tous ont voté »', async () => {
+    const d = await creer(db, 'availability', [{ date_at: SAM12 }, { date_at: DIM13 }])
+    // Chacun n'a répondu qu'à sam. 12 (premier tap) : tous votants, aucun bulletin complet.
+    for (const u of ACTIFS) await bulletin(db, u, d, { availability: { [d.o[0]]: 'yes' } })
+    expect(await statut(db, d.id)).toBe('open')
+    // La tâche planifiée ne clôt pas non plus.
+    await db.query(`select public.decisions_close_due()`)
+    expect(await statut(db, d.id)).toBe('open')
+    // Quatre complètent : toujours ouverte ; le cinquième complète : close.
+    for (const u of ACTIFS.slice(0, 4)) await bulletin(db, u, d, dispo(d, 'yes', 'no'))
+    expect(await statut(db, d.id)).toBe('open')
+    await bulletin(db, U_M3, d, dispo(d, 'yes', 'yes'))
+    expect(await statut(db, d.id)).toBe('closed')
+    expect((await resultat(db, d.id)).close_reason).toBe('auto_all_voted')
+
+    // Clôture manuelle sur des bulletins partiels : votants = bulletins non vides, dates sans réponse en no_answer.
+    const e = await creer(db, 'availability', [{ date_at: SAM12 }, { date_at: DIM13 }], { auto: false })
+    await bulletin(db, U_M1, e, { availability: { [e.o[0]]: 'yes' } })
+    await bulletin(db, U_M2, e, { availability: { [e.o[1]]: 'maybe' } })
+    await bulletin(db, U_M3, e, { availability: { [e.o[0]]: 'no' } })
+    await cloturer(db, U_CREATEUR, e.id)
+    const r = await resultat(db, e.id)
+    expect([r.voters_count, r.non_voters_count, r.tally.voters]).toEqual([3, 2, 3])
+    expect(r.tally.options.map((o) => [o.yes, o.maybe, o.no, o.no_answer, o.available])).toEqual([
+      [1, 0, 1, 1, 1],
+      [0, 1, 0, 2, 1],
+    ])
+    expect(r.verdict).toBe('selected') // 1 dispo partout, départagé par 1 Oui contre 0
+    expect(r.tally.top_option_ids).toEqual([e.o[0]])
+  })
+
+  it('règles rév. 2, Noter : une option non notée n’est pas un 0 (moyenne des notes reçues)', async () => {
+    const d = await creer(db, 'rating', [{ label: 'A' }, { label: 'B' }], { auto: false })
+    // A : 5, 5 (deux notes, moyenne 5) ; B : 4 x 5 (moyenne 4). Avec des 0, A aurait 2.
+    for (const u of ACTIFS) await bulletin(db, u, d, { ratings: { [d.o[1]]: 4 } })
+    await bulletin(db, U_M1, d, notes(d, 5, 4))
+    await bulletin(db, U_M2, d, notes(d, 5, 4))
+    await cloturer(db, U_CREATEUR, d.id)
+    const r = await resultat(db, d.id)
+    expect(r.verdict).toBe('selected')
+    expect(r.tally.top_option_ids).toEqual([d.o[0]])
+    expect(r.tally.options.map((o) => [o.ratings, Number(o.average)])).toEqual([
+      [2, 5],
+      [5, 4],
+    ])
+  })
+
   it('le bulletin d’un ancien membre (devenu inactif après son vote) compte, comme au lot 2', async () => {
     const d = await creer(db, 'choice', [{ label: 'A' }, { label: 'B' }], { auto: false })
     await bulletin(db, U_M1, d, choix(d, 1))
@@ -392,42 +442,55 @@ describe('BAR-168 : validation des bulletins par la base', () => {
 
   const INCONNUE = '00000000-0000-0000-0000-0000000000ff'
 
-  it('Disponibilités : option inconnue, réponse invalide, bulletin incomplet, forme invalide', async () => {
+  it('Disponibilités : option inconnue, réponse invalide, forme invalide refusées ; bulletin partiel accepté ; bulletin vide = vote retiré', async () => {
     await refus(bulletin(db, U_M1, av, { availability: { [av.o[0]]: 'yes', [av.o[1]]: 'no', [INCONNUE]: 'yes' } }), 'decision_choice_unknown_option')
     await refus(bulletin(db, U_M1, av, dispo(av, 'yes', 'peut-être')), 'decision_choice_invalid_value')
     await refus(bulletin(db, U_M1, av, { availability: { [av.o[0]]: true, [av.o[1]]: 'no' } }), 'decision_choice_invalid_value')
-    await refus(bulletin(db, U_M1, av, { availability: { [av.o[0]]: 'yes' } }), 'decision_choice_incomplete')
     await refus(bulletin(db, U_M1, av, { availability: { [av.o[0]]: 'yes', [av.o[1]]: 'no' }, x: 1 }), 'decision_choice_invalid')
     await refus(bulletin(db, U_M1, av, { options: [av.o[0]] }), 'decision_choice_invalid')
     await refus(bulletin(db, U_M1, av, null), 'decision_choice_required')
     await refus(bulletin(db, U_M1, av, ['yes']), 'decision_choice_required')
+    // Règles rév. 2 : bulletin partiel accepté (une seule date renseignée).
+    await bulletin(db, U_M1, av, { availability: { [av.o[0]]: 'yes' } })
+    expect(JSON.parse((await ligne(db, av.v, U_M1))!)).toEqual({ availability: { [av.o[0]]: 'yes' } })
+    // Bulletin vide = vote retiré : la ligne disparaît, la RPC renvoie null.
+    const vide = await bulletin(db, U_M1, av, { availability: {} })
+    expect((vide.rows[0] as { cast_decision_ballot: unknown }).cast_decision_ballot).toBeNull()
+    expect(await ligne(db, av.v, U_M1)).toBeNull()
+    // Bulletin vide sans vote existant : sans effet, sans erreur.
+    await bulletin(db, U_M1, av, { availability: {} })
     await bulletin(db, U_M1, av, dispo(av, 'yes', 'maybe'))
     // Changement de bulletin : remplacé d'un coup, une seule ligne.
     await bulletin(db, U_M1, av, dispo(av, 'no', 'no'))
     expect(await val<number>(db, `select count(*)::int as v from public.decision_votes where version_id = $1`, [av.v])).toBe(1)
   })
 
-  it('Choix unique : plusieurs choix refusés ; aucun choix, doublon et option inconnue refusés', async () => {
+  it('Choix unique : plusieurs choix, doublon et option inconnue refusés ; aucun choix = vote retiré', async () => {
     await refus(bulletin(db, U_M1, un, choix(un, 0, 1)), 'decision_choice_single_only')
-    await refus(bulletin(db, U_M1, un, { options: [] }), 'decision_choice_incomplete')
     await refus(bulletin(db, U_M1, un, { options: [INCONNUE] }), 'decision_choice_unknown_option')
     await refus(bulletin(db, U_M1, un, { options: [un.o[0], un.o[0]] }), 'decision_choice_invalid')
     await refus(bulletin(db, U_M1, un, { options: [1] }), 'decision_choice_invalid')
     await refus(bulletin(db, U_M1, un, { options: un.o[0] }), 'decision_choice_invalid')
+    await bulletin(db, U_M1, un, choix(un, 0))
+    await bulletin(db, U_M1, un, { options: [] })
+    expect(await ligne(db, un.v, U_M1)).toBeNull()
     await bulletin(db, U_M1, un, choix(un, 1))
   })
 
-  it('Plusieurs réponses : au moins une case, sans doublon', async () => {
-    await refus(bulletin(db, U_M1, multi, { options: [] }), 'decision_choice_incomplete')
+  it('Plusieurs réponses : sans doublon ; décocher la dernière case = vote retiré', async () => {
     await refus(bulletin(db, U_M1, multi, { options: [multi.o[1], multi.o[1]] }), 'decision_choice_invalid')
+    await bulletin(db, U_M1, multi, choix(multi, 0, 1))
+    await bulletin(db, U_M1, multi, choix(multi, 1))
+    await bulletin(db, U_M1, multi, { options: [] })
+    expect(await ligne(db, multi.v, U_M1)).toBeNull()
     await bulletin(db, U_M1, multi, choix(multi, 0, 1))
   })
 
-  it('Noter : note hors 1–5, non entière ou en texte refusée ; bulletin incomplet refusé', async () => {
+  it('Noter : note hors 1–5, non entière ou en texte refusée ; bulletin partiel accepté', async () => {
     for (const n of [0, 6, 4.5, -1]) await refus(bulletin(db, U_M1, note, notes(note, n, 3)), 'decision_rating_out_of_range')
     await refus(bulletin(db, U_M1, note, { ratings: { [note.o[0]]: '4', [note.o[1]]: 3 } }), 'decision_rating_out_of_range')
-    await refus(bulletin(db, U_M1, note, { ratings: { [note.o[0]]: 4 } }), 'decision_choice_incomplete')
     await refus(bulletin(db, U_M1, note, { ratings: { [note.o[0]]: 4, [INCONNUE]: 4 } }), 'decision_choice_unknown_option')
+    await bulletin(db, U_M1, note, { ratings: { [note.o[0]]: 4 } })
     await bulletin(db, U_M1, note, notes(note, 1, 5))
   })
 
@@ -461,10 +524,16 @@ describe('BAR-168 : validation des bulletins par la base', () => {
     await refus(
       as(db, U_M3, () =>
         db.query(`update public.decision_votes set choice = $2::jsonb where version_id = $1 and user_id = $3`, [
-          note.v, JSON.stringify({ ratings: { [note.o[0]]: 2 } }), U_M3,
+          note.v, JSON.stringify({ ratings: {} }), U_M3,
         ]),
       ),
-      'decision_choice_incomplete',
+      'decision_choice_required',
+    )
+    // Partiel : accepté aussi en écriture directe.
+    await as(db, U_M3, () =>
+      db.query(`update public.decision_votes set choice = $2::jsonb where version_id = $1 and user_id = $3`, [
+        note.v, JSON.stringify({ ratings: { [note.o[0]]: 2 } }), U_M3,
+      ]),
     )
   })
 
@@ -573,7 +642,7 @@ describe('BAR-168 : droits', () => {
     expect(await val<number>(db, `select count(*)::int as v from public.decisions where title = 'X'`)).toBe(0)
   })
 
-  it('« plusieurs réponses » et système verrouillés dès le premier vote, modifiables avant', async () => {
+  it('« plusieurs réponses » verrouillé dès le premier vote, modifiable avant ; système fixé dès la création', async () => {
     const d = await creer(db, 'choice', [{ label: 'A' }, { label: 'B' }], { auto: false })
     await as(db, U_CREATEUR, () => db.query(`update public.decisions set allow_multiple = true where id = $1`, [d.id]))
     await bulletin(db, U_M1, d, choix(d, 0, 1))
@@ -583,7 +652,95 @@ describe('BAR-168 : droits', () => {
     )
     await refus(
       as(db, U_ADMIN, () => db.query(`update public.decisions set vote_system = 'rating' where id = $1`, [d.id])),
-      'decision_settings_locked',
+      'decision_vote_system_locked',
+    )
+  })
+
+  it('revue Victor : changer de système avant tout vote est refusé (la décision resterait impossible à voter)', async () => {
+    // choice -> availability : les options « Noir » / « Blanc » n'ont pas de date.
+    const d = await creer(db, 'choice', [{ label: 'Noir' }, { label: 'Blanc' }], { auto: false })
+    for (const s of ['availability', 'rating', 'approve_reject']) {
+      await refus(
+        as(db, U_CREATEUR, () => db.query(`update public.decisions set vote_system = $2::public.decision_vote_system where id = $1`, [d.id, s])),
+        'decision_vote_system_locked',
+      )
+    }
+    // approve_reject -> choice : décision sans option.
+    const pc = await as(db, U_CREATEUR, () =>
+      val<string>(db, `select (public.create_decision(p_title => 'PC', p_subject => 'question', p_versions => '[{}]'::jsonb)).id as v`),
+    )
+    await refus(
+      as(db, U_ADMIN, () => db.query(`update public.decisions set vote_system = 'choice' where id = $1`, [pc])),
+      'decision_vote_system_locked',
+    )
+    // Les autres réglages restent modifiables avant le premier vote, et la décision reste votable.
+    await as(db, U_CREATEUR, () => db.query(`update public.decisions set allow_multiple = true where id = $1`, [d.id]))
+    await bulletin(db, U_M1, d, choix(d, 0, 1))
+    // Le propriétaire (migration, reprise) garde la main.
+    expect(await val<string>(db, `select vote_system::text as v from public.decisions where id = $1`, [d.id])).toBe('choice')
+  })
+
+  it('revue Victor : un retrait d’option ne descend pas sous le minimum du système', async () => {
+    const c = await creer(db, 'choice', [{ label: 'A' }, { label: 'B' }, { label: 'C' }], { auto: false })
+    await as(db, U_CREATEUR, () => db.query(`delete from public.decision_options where id = $1`, [c.o[2]]))
+    await refus(
+      as(db, U_CREATEUR, () => db.query(`delete from public.decision_options where id = $1`, [c.o[1]])),
+      'decision_options_required',
+    )
+    // Plusieurs lignes d'un coup : la garde voit les retraits précédents de la même commande.
+    const c2 = await creer(db, 'choice', [{ label: 'A' }, { label: 'B' }, { label: 'C' }], { auto: false })
+    await refus(
+      as(db, U_ADMIN, () => db.query(`delete from public.decision_options where version_id = $1`, [c2.v])),
+      'decision_options_required',
+    )
+    expect(await val<number>(db, `select count(*)::int as v from public.decision_options where version_id = $1`, [c2.v])).toBe(3)
+    for (const [s, opts] of [
+      ['availability', [{ date_at: SAM12 }]],
+      ['rating', [{ label: 'A' }]],
+    ] as const) {
+      const d = await creer(db, s, [...opts], { auto: false })
+      await refus(
+        as(db, U_CREATEUR, () => db.query(`delete from public.decision_options where id = $1`, [d.o[0]])),
+        'decision_options_required',
+      )
+    }
+  })
+
+  it('options d’une ancienne version : ni ajout ni retrait (historique figé)', async () => {
+    const d = await creer(db, 'choice', [{ label: 'A' }, { label: 'B' }, { label: 'C' }], { auto: false })
+    await as(db, U_CREATEUR, () =>
+      db.query(`select public.add_decision_version($1, '{"title":"V2","options":[{"label":"X"},{"label":"Y"}]}'::jsonb)`, [d.id]),
+    )
+    await refus(
+      as(db, U_CREATEUR, () =>
+        db.query(`insert into public.decision_options (decision_id, version_id, position, label) values ($1, $2, 4, 'D')`, [d.id, d.v]),
+      ),
+      'decision_version_outdated',
+    )
+    await refus(
+      as(db, U_CREATEUR, () => db.query(`delete from public.decision_options where id = $1`, [d.o[2]])),
+      'decision_version_outdated',
+    )
+  })
+
+  it('une date mal formée est refusée avec un code lisible', async () => {
+    await refus(
+      as(db, U_CREATEUR, () =>
+        db.query(
+          `select public.create_decision(p_title => 'X', p_subject => 'date', p_vote_system => 'availability',
+                  p_versions => '[{"options":[{"date_at":"samedi soir"}]}]'::jsonb)`,
+        ),
+      ),
+      'decision_options_invalid',
+    )
+    await refus(
+      as(db, U_CREATEUR, () =>
+        db.query(
+          `select public.create_decision(p_title => 'X', p_subject => 'date', p_vote_system => 'availability',
+                  p_versions => '[{"options":[{"date_at":"2026-13-45T25:00:00Z"}]}]'::jsonb)`,
+        ),
+      ),
+      'decision_options_invalid',
     )
   })
 
@@ -781,9 +938,9 @@ describe('BAR-168 : reprise des décisions « date »', () => {
     expect(await val<number>(db, `select count(*)::int as v from public.decision_results`)).toBe(3)
   })
 
-  it('un membre complète son bulletin repris (bulletin complet), puis la décision se vote normalement', async () => {
+  it('un membre complète son bulletin repris, puis la décision se vote normalement', async () => {
     const d = await lire(db, D(1))
-    await refus(bulletin(db, U_M2, d, { availability: { [d.o[0]]: 'maybe' } }), 'decision_choice_incomplete')
+    await bulletin(db, U_M2, d, { availability: { [d.o[0]]: 'maybe' } })
     await bulletin(db, U_M2, d, dispo(d, 'maybe', 'yes'))
     expect(await choixDe(V(13), U_M2)).toMatchObject({ vote: null })
     // Pour / Contre refusé désormais sur une décision reprise.
@@ -792,6 +949,50 @@ describe('BAR-168 : reprise des décisions « date »', () => {
       'decision_choice_invalid',
     )
   })
+
+  it('revue Victor : un bulletin repris partiel ne clôt pas la décision (reprise, trigger, tâche planifiée)', async () => {
+    // 4 membres votent sam. 12 sur v1, le créateur publie v2 (dim. 13), M3 vote v2.
+    const jeu = `
+      insert into public.decisions (id, title, template_type, subject, status, created_by, auto_close_when_all_voted) values
+        ('${D(90)}','DV','date','date','open','${U_CREATEUR}', true);
+      insert into public.decision_versions (id, decision_id, title, date_option, created_by) values
+        ('${V(91)}','${D(90)}','v1','${SAM12}','${U_CREATEUR}');
+      insert into public.decision_votes (decision_id, version_id, user_id, vote) values
+        ('${D(90)}','${V(91)}','${U_CREATEUR}','approve'), ('${D(90)}','${V(91)}','${U_ADMIN}','approve'),
+        ('${D(90)}','${V(91)}','${U_M1}','approve'), ('${D(90)}','${V(91)}','${U_M2}','approve');
+      insert into public.decision_versions (id, decision_id, title, date_option, created_by) values
+        ('${V(92)}','${D(90)}','v2','${DIM13}','${U_CREATEUR}');
+      insert into public.decision_votes (decision_id, version_id, user_id, vote) values
+        ('${D(90)}','${V(92)}','${U_M3}','approve');`
+    const t = await base({ seed: jeu, reprise: false })
+    try {
+      await t.exec(read(`supabase/migrations/${REPRISE}`))
+      expect(await val<string>(t, `select vote_system::text as v from public.decisions where id = '${D(90)}'`)).toBe('availability')
+      expect(await statut(t, D(90))).toBe('open')
+      // Les 5 membres ont un bulletin repris, chacun sur une seule des deux dates.
+      expect(await val<number>(t, `select count(*)::int as v from public.decision_votes where version_id = '${V(92)}'`)).toBe(5)
+      await t.query(`select public.decisions_close_due()`)
+      expect(await statut(t, D(90))).toBe('open')
+      // Un membre complète : toujours ouverte (le trigger ne compte que les bulletins complets).
+      const d = await lire(t, D(90))
+      const [sam, dim] = d.o
+      await bulletin(t, U_M1, d, { availability: { [sam]: 'yes', [dim]: 'no' } })
+      expect(await statut(t, D(90))).toBe('open')
+      for (const u of [U_CREATEUR, U_ADMIN, U_M2]) await bulletin(t, u, d, { availability: { [sam]: 'yes', [dim]: 'yes' } })
+      expect(await statut(t, D(90))).toBe('open')
+      await bulletin(t, U_M3, d, { availability: { [sam]: 'no', [dim]: 'yes' } })
+      expect(await statut(t, D(90))).toBe('closed')
+      const r = await resultat(t, D(90))
+      expect(r.close_reason).toBe('auto_all_voted')
+      expect(r.tally.options.map((o) => [o.yes, o.no, o.no_answer])).toEqual([
+        [4, 1, 0],
+        [4, 1, 0],
+      ])
+      expect(r.verdict).toBe('tie') // 4 dispo et 4 Oui partout : à départager
+    } finally {
+      await t.close()
+    }
+  }, 120_000)
 
   // Un script refusé laisse la session dans une transaction avortée : on l'annule.
   const refuse = async (base_: PGlite, sql: string, re: RegExp) => {
@@ -871,7 +1072,7 @@ describe('BAR-168 : suite pgTAP sur PGlite', () => {
         .filter((v): v is string => typeof v === 'string' && /^(1\.\.|ok|not ok|FIN)/.test(v))
       const plan = Number(lignes.find((l) => l.startsWith('1..'))?.slice(3))
       expect(lignes.filter((l) => l.startsWith('not ok'))).toEqual([])
-      expect(plan).toBe(34)
+      expect(plan).toBe(43)
       expect(lignes.filter((l) => l.startsWith('ok')).length).toBe(plan)
     } finally {
       await db.close()

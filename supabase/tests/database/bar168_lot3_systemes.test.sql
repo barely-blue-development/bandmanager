@@ -9,7 +9,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(34);
+select plan(43);
 
 -- ---------------------------------------------------------------------------
 -- Données (en tant que postgres) : 5 membres actifs, 1 ancien membre
@@ -224,8 +224,11 @@ select pg_temp.creer(13, 'availability', '[{"date_at":"2026-12-12T19:00:00+01:00
 select pg_temp.creer(14, 'choice', '[{"label":"A"},{"label":"B"}]', false, false);
 select pg_temp.creer(15, 'rating', '[{"label":"A"},{"label":"B"}]', false, false);
 
-select throws_ok($$select pg_temp.vote('m1', 13, jsonb_build_object('availability', jsonb_build_object(pg_temp.o(13, 1), 'yes')))$$,
-  '22023', 'decision_choice_incomplete', 'bulletin incomplet refusé (une date sans réponse)');
+select lives_ok($$select pg_temp.vote('m1', 13, jsonb_build_object('availability', jsonb_build_object(pg_temp.o(13, 1), 'yes')))$$,
+  'règles rév. 2 : bulletin partiel accepté (une date sans réponse)');
+select lives_ok($$select pg_temp.vote('m1', 13, '{"availability":{}}')$$, 'bulletin vide accepté par la RPC');
+select is((select count(*)::int from public.decision_votes where version_id = pg_temp.v(13)), 0,
+  'bulletin vide = vote retiré (ligne supprimée)');
 select throws_ok($$select pg_temp.vote('m1', 13, pg_temp.dispo(13, 'yes', 'peut-être'))$$,
   '22023', 'decision_choice_invalid_value', 'réponse autre que yes / maybe / no refusée');
 select throws_ok($$select pg_temp.vote('m1', 14, '{"options":["00000000-0000-0000-0000-0000000000ff"]}')$$,
@@ -237,6 +240,17 @@ select throws_ok($$select pg_temp.vote('m1', 15, pg_temp.notes(15, 6, 3))$$,
 select throws_ok($$select pg_temp.vote('m1', 15, pg_temp.notes(15, 0, 3))$$,
   '22023', 'decision_rating_out_of_range', 'note 0 refusée');
 select lives_ok($$select pg_temp.vote('m1', 15, pg_temp.notes(15, 1, 5))$$, 'bulletin complet de notes accepté');
+
+-- Clôture « tous ont voté » : bulletins complets seulement (revue Victor).
+select pg_temp.creer(16, 'availability', '[{"date_at":"2026-12-12T19:00:00+01:00"},{"date_at":"2026-12-13T19:00:00+01:00"}]', false, true);
+select pg_temp.vote(p, 16, jsonb_build_object('availability', jsonb_build_object(pg_temp.o(16, 1), 'yes')))
+  from unnest(array['c', 'a', 'm1', 'm2', 'm3']) p;
+select public.decisions_close_due();
+select is((select status::text from public.decisions where id = pg_temp.d(16)), 'open',
+  'bulletins partiels de tous les membres : pas de clôture automatique (trigger, tâche planifiée)');
+select pg_temp.vote(p, 16, pg_temp.dispo(16, 'yes', 'no')) from unnest(array['c', 'a', 'm1', 'm2', 'm3']) p;
+select is((select close_reason::text from public.decision_results where decision_id = pg_temp.d(16)), 'auto_all_voted',
+  'bulletins complets de tous les membres : clôture automatique');
 
 -- ---------------------------------------------------------------------------
 -- 5. Droits
@@ -257,7 +271,7 @@ select throws_ok(
   'un membre (non créateur) n''ajoute pas d''option');
 select throws_ok(
   $$update public.decision_votes set choice = '{"ratings":{}}' where version_id = pg_temp.v(15) and user_id = pg_temp.u('m1')$$,
-  '22023', 'decision_choice_incomplete', 'une écriture directe passe aussi par la validation');
+  '22023', 'decision_choice_required', 'une écriture directe passe aussi par la validation (bulletin vide)');
 reset role;
 
 select pg_temp.login(pg_temp.u('c'));
@@ -269,6 +283,23 @@ select throws_ok(
   $$update public.decisions set allow_multiple = true where id = pg_temp.d(13)$$,
   '23514', 'new row for relation "decisions" violates check constraint "decisions_allow_multiple_choice"',
   'plusieurs réponses : refusé hors du système Choisir une option (contrainte)');
+select throws_ok(
+  $$update public.decisions set vote_system = 'availability' where id = pg_temp.d(14)$$,
+  '42501', 'decision_vote_system_locked', 'système fixé à la création, même avant tout vote');
+select throws_ok(
+  $$delete from public.decision_options where id = pg_temp.o(14, 2)::uuid$$,
+  '22023', 'decision_options_required', 'retrait refusé sous le minimum (2 options pour Choisir)');
+select throws_ok(
+  $$select public.create_decision(p_title => 'X', p_subject => 'date', p_vote_system => 'availability',
+      p_versions => '[{"options":[{"date_at":"samedi soir"}]}]'::jsonb)$$,
+  '22023', 'decision_options_invalid', 'date mal formée : code lisible');
+select lives_ok(
+  $$select public.add_decision_version(pg_temp.d(14), '{"title":"V2","options":[{"label":"X"},{"label":"Y"}]}'::jsonb)$$,
+  'nouvelle version avec ses options');
+select throws_ok(
+  $$insert into public.decision_options (decision_id, version_id, position, label)
+      select pg_temp.d(14), v.id, 3, 'C' from public.decision_versions v where v.decision_id = pg_temp.d(14) and v.version_number = 1$$,
+  'P0001', 'decision_version_outdated', 'pas d''option ajoutée à une ancienne version');
 reset role;
 
 select finish();

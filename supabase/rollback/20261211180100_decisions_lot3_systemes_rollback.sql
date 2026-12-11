@@ -444,6 +444,34 @@ grant execute on function public.create_decision(
   public.decision_subject, public.decision_vote_system, public.decision_privacy, boolean, uuid
 ) to authenticated;
 
+-- decision_all_voted : corps de 20261211120000 (toute ligne de vote compte).
+create or replace function public.decision_all_voted(p_version_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_version_id is not null
+     and exists (select 1 from public.app_users u where u.is_active)
+     and not exists (
+           select 1
+             from public.app_users u
+            where u.is_active
+              and not exists (
+                    select 1
+                      from public.app_user_identities i
+                      join public.decision_votes vo on vo.user_id = i.auth_uid
+                     where i.email = u.email
+                       and vo.version_id = p_version_id
+                  )
+         );
+$$;
+
+revoke all on function public.decision_all_voted(uuid) from public, anon, authenticated;
+
+drop function if exists public.decision_ballot_complete(uuid, public.decision_vote_system, public.decision_vote_value, jsonb);
+drop function if exists public.decision_ballot_nonempty(jsonb);
 drop function if exists public.decision_choice_error(uuid, public.decision_vote_system, boolean, jsonb);
 
 -- 4. Colonnes

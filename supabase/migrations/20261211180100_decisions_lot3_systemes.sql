@@ -8,22 +8,31 @@
 -- 2. Table decision_options : dates ou options proposées, rattachées à une
 --    version (une nouvelle version a ses propres options : les votes repartent
 --    de zéro, comme au lot 2). Lecture : membres actifs. Ajout / retrait :
---    créateur de la décision ou admin, tant que la version n'est pas verrouillée
---    (votée, ou décision close) et avant l'échéance. Aucune modification
+--    créateur de la décision ou admin, sur la dernière version seulement, tant
+--    qu'elle n'est pas verrouillée (votée, ou décision close), avant l'échéance
+--    et sans descendre sous le minimum du système. Aucune modification
 --    (UPDATE) : on retire puis on ajoute, ou on publie une nouvelle version.
--- 3. Bulletin complet dans decision_votes.choice (une ligne par membre et par
---    version) ; decision_votes.vote devient nullable : renseigné pour
+--    Le système de vote d'une décision est fixé à la création (les options en
+--    dépendent) : decision_vote_system_locked.
+-- 3. Bulletin dans decision_votes.choice (une ligne par membre et par version ;
+--    règles « regles-verdict » rév. 2 : bulletin PARTIEL accepté, bulletin vide
+--    = vote retiré) ; decision_votes.vote devient nullable : renseigné pour
 --    approve_reject, null pour les nouveaux systèmes. Formes :
 --      availability  {"availability": {"<option_id>": "yes" | "maybe" | "no", ...}}
---                    une réponse pour chaque option de la version ;
+--                    au moins une date, pas forcément toutes ;
 --      choice        {"options": ["<option_id>", ...]} au moins une option,
 --                    une seule si allow_multiple = false, sans doublon ;
---      rating        {"ratings": {"<option_id>": 1..5, ...}} une note entière
---                    pour chaque option de la version.
+--      rating        {"ratings": {"<option_id>": 1..5, ...}} au moins une note
+--                    entière, pas forcément toutes.
 --    Validation par la base (trigger decision_votes_ouverts, donc aussi pour une
 --    écriture directe dans la table), codes lisibles par decision-errors.ts.
--- 4. RPC cast_decision_ballot (bulletin des nouveaux systèmes) ;
---    cast_decision_vote et retract_decision_vote inchangées.
+--    Votant = ligne au bulletin non vide (dénominateur, verdict). Clôture
+--    automatique « tous ont voté » : chaque membre actif a un bulletin COMPLET
+--    (chaque date / chaque option renseignée ; au moins une option en choice),
+--    sinon un bulletin partiel enregistré au premier tap, ou repris d'une
+--    ancienne version, clôturerait la décision trop tôt.
+-- 4. RPC cast_decision_ballot (bulletin des nouveaux systèmes ; bulletin vide =
+--    retrait) ; cast_decision_vote et retract_decision_vote inchangées.
 -- 5. Calcul isolé dans decision_compute_result, appelé par
 --    decision_freeze_result à la clôture (manuelle, tous votants, échéance) ;
 --    approve_reject calculé exactement comme au lot 2.
@@ -145,6 +154,12 @@ begin
     return o; -- la RLS / la clé étrangère refuseront.
   end if;
 
+  if o.version_id is distinct from public.decision_latest_version_id(o.decision_id) then
+    raise exception 'decision_version_outdated'
+      using errcode = 'P0001',
+            hint = 'Seules les options de la dernière version peuvent changer : publiez une nouvelle version.';
+  end if;
+
   if public.decision_version_verrouillee(o.version_id) then
     raise exception 'decision_version_locked'
       using errcode = '42501',
@@ -164,6 +179,17 @@ begin
         using errcode = '22023',
               hint = 'Les options ne correspondent pas au système de vote (une date par option pour Disponibilités, un libellé sinon).';
     end if;
+  elsif v_system <> 'approve_reject'
+        and (select count(*) from public.decision_options x
+              where x.version_id = o.version_id and x.id <> o.id)
+            < (case when v_system = 'choice' then 2 else 1 end) then
+    -- DELETE : une décision doit rester votable. Les lignes déjà retirées par
+    -- la même commande sont visibles ici (fonction volatile).
+    raise exception 'decision_options_required'
+      using errcode = '22023',
+            hint = case when v_system = 'choice' then 'Gardez au moins 2 options.'
+                        when v_system = 'availability' then 'Gardez au moins une date.'
+                        else 'Gardez au moins une option à noter.' end;
   end if;
 
   return o;
@@ -185,10 +211,11 @@ comment on column public.decision_votes.vote is
   'Approuver / Refuser / S''abstenir : obligatoire pour approve_reject, null pour les autres systèmes '
   '(sauf bulletins repris des décisions « date », qui gardent leur vote d''origine : BAR-168).';
 comment on column public.decision_votes.choice is
-  'BAR-168 : bulletin complet des systèmes autres que approve_reject (null pour approve_reject). '
-  'availability {"availability": {"<option_id>": "yes"|"maybe"|"no"}} (toutes les options) ; '
+  'BAR-168 : bulletin des systèmes autres que approve_reject (null pour approve_reject), partiel accepté. '
+  'availability {"availability": {"<option_id>": "yes"|"maybe"|"no"}} (au moins une date) ; '
   'choice {"options": ["<option_id>", ...]} (au moins une, une seule si allow_multiple = false) ; '
-  'rating {"ratings": {"<option_id>": 1..5}} (toutes les options). Validé par decision_choice_error.';
+  'rating {"ratings": {"<option_id>": 1..5}} (au moins une note). Validé par decision_choice_error. '
+  'Un bulletin vide n''est pas stocké (cast_decision_ballot retire le vote), sauf bulletins repris sans réponse (BAR-168).';
 
 -- Code d'erreur (ou null si valide) d'un bulletin pour une version. security
 -- invoker : lit les options sous la RLS de l'appelant (membre actif). Sert au
@@ -238,10 +265,10 @@ begin
                 where jsonb_typeof(e.value) <> 'string' or (e.value #>> '{}') not in ('yes', 'maybe', 'no')) then
       return 'decision_choice_invalid_value';
     end if;
-    if exists (select 1 from unnest(v_ids) i where not (v_sel ? i)) then
-      return 'decision_choice_incomplete';
+    if v_sel = '{}'::jsonb then
+      return 'decision_choice_required';
     end if;
-    return null;
+    return null; -- bulletin partiel accepté (rév. 2)
   end if;
 
   if p_system = 'choice' then
@@ -263,7 +290,7 @@ begin
       return 'decision_choice_invalid'; -- doublon
     end if;
     if v_n = 0 then
-      return 'decision_choice_incomplete';
+      return 'decision_choice_required';
     end if;
     if v_n > 1 and not coalesce(p_allow_multiple, false) then
       return 'decision_choice_single_only';
@@ -287,10 +314,10 @@ begin
                 where jsonb_typeof(e.value) <> 'number' or (e.value::text) !~ '^[1-5]$') then
       return 'decision_rating_out_of_range';
     end if;
-    if exists (select 1 from unnest(v_ids) i where not (v_sel ? i)) then
-      return 'decision_choice_incomplete';
+    if v_sel = '{}'::jsonb then
+      return 'decision_choice_required';
     end if;
-    return null;
+    return null; -- bulletin partiel accepté (rév. 2)
   end if;
 
   return 'decision_choice_invalid';
@@ -299,6 +326,84 @@ $$;
 
 revoke all on function public.decision_choice_error(uuid, public.decision_vote_system, boolean, jsonb) from public, anon;
 grant execute on function public.decision_choice_error(uuid, public.decision_vote_system, boolean, jsonb) to authenticated;
+
+-- Vrai si le bulletin porte au moins une réponse (date, option ou note). Un
+-- membre dont le bulletin est vide n'est pas votant (rév. 2).
+create or replace function public.decision_ballot_nonempty(p_choice jsonb)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(jsonb_typeof(p_choice) = 'object' and exists (
+           select 1 from jsonb_each(p_choice) e
+            where (jsonb_typeof(e.value) = 'object' and e.value <> '{}'::jsonb)
+               or (jsonb_typeof(e.value) = 'array' and jsonb_array_length(e.value) > 0)), false);
+$$;
+
+revoke all on function public.decision_ballot_nonempty(jsonb) from public, anon;
+grant execute on function public.decision_ballot_nonempty(jsonb) to authenticated;
+
+-- Vrai si le bulletin est complet pour la clôture automatique « tous ont
+-- voté » : approve_reject, un vote ; availability, une réponse pour chaque
+-- date ; rating, une note pour chaque option ; choice, au moins une option.
+-- Interne (appelée par decision_all_voted, security definer).
+create or replace function public.decision_ballot_complete(
+  p_version_id uuid,
+  p_system public.decision_vote_system,
+  p_vote public.decision_vote_value,
+  p_choice jsonb
+)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select case p_system
+    when 'approve_reject' then p_vote is not null
+    when 'choice' then coalesce(jsonb_typeof(p_choice -> 'options') = 'array'
+                                and jsonb_array_length(p_choice -> 'options') > 0, false)
+    else coalesce(jsonb_typeof(p_choice -> (case p_system when 'availability' then 'availability' else 'ratings' end)) = 'object', false)
+         and exists (select 1 from public.decision_options o where o.version_id = p_version_id)
+         and not exists (
+               select 1 from public.decision_options o
+                where o.version_id = p_version_id
+                  and not ((p_choice -> (case p_system when 'availability' then 'availability' else 'ratings' end)) ? o.id::text))
+  end;
+$$;
+
+revoke all on function public.decision_ballot_complete(uuid, public.decision_vote_system, public.decision_vote_value, jsonb)
+  from public, anon, authenticated;
+
+-- Remplace la fonction de 20261211120000. Vrai si chaque membre actif a, sur la
+-- version, un bulletin complet (decision_ballot_complete) par l'une de ses
+-- identités. approve_reject : inchangé (toute ligne a un vote).
+create or replace function public.decision_all_voted(p_version_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select p_version_id is not null
+     and exists (select 1 from public.app_users u where u.is_active)
+     and not exists (
+           select 1
+             from public.app_users u
+            where u.is_active
+              and not exists (
+                    select 1
+                      from public.app_user_identities i
+                      join public.decision_votes vo on vo.user_id = i.auth_uid
+                      join public.decisions d on d.id = vo.decision_id
+                     where i.email = u.email
+                       and vo.version_id = p_version_id
+                       and public.decision_ballot_complete(vo.version_id, d.vote_system, vo.vote, vo.choice)
+                  )
+         );
+$$;
+
+revoke all on function public.decision_all_voted(uuid) from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. Trigger de vote : codes du lot 2 + validation du bulletin
@@ -401,12 +506,11 @@ begin
     raise exception '%', v_err
       using errcode = '22023',
             hint = case v_err
-                     when 'decision_choice_required' then 'Le bulletin est vide.'
+                     when 'decision_choice_required' then 'Le bulletin est vide : pour retirer son vote, utiliser cast_decision_ballot ou retract_decision_vote.'
                      when 'decision_options_missing' then 'Cette version ne propose aucune option.'
                      when 'decision_options_invalid' then 'Les options de cette version ne correspondent pas au système de vote.'
                      when 'decision_choice_unknown_option' then 'Le bulletin vise une option qui n''existe pas dans cette version.'
                      when 'decision_choice_invalid_value' then 'Réponse attendue pour chaque date : yes, maybe ou no.'
-                     when 'decision_choice_incomplete' then 'Le bulletin doit répondre à chaque option (au moins une option cochée en choix multiple).'
                      when 'decision_choice_single_only' then 'Une seule option peut être choisie.'
                      when 'decision_rating_out_of_range' then 'Chaque note est un entier de 1 à 5.'
                      else 'Ce choix ne correspond pas au système de vote de la décision.'
@@ -457,8 +561,11 @@ begin
     raise exception 'decision_compute_result : approve_reject est calculé par decision_freeze_result';
   end if;
 
+  -- Votants : bulletins non vides (rév. 2). Un bulletin repris sans réponse
+  -- (20261211180200) ne compte pas.
   select count(distinct vo.user_id)::integer into v_voters
-    from public.decision_votes vo where vo.version_id = p_version_id;
+    from public.decision_votes vo
+   where vo.version_id = p_version_id and public.decision_ballot_nonempty(vo.choice);
 
   with o as (
     select op.id, op.position, op.label, op.date_at
@@ -467,7 +574,7 @@ begin
   ),
   b as (
     select vo.choice from public.decision_votes vo
-     where vo.version_id = p_version_id and vo.choice is not null
+     where vo.version_id = p_version_id and public.decision_ballot_nonempty(vo.choice)
   ),
   c as (
     select o.*, x.*
@@ -602,6 +709,12 @@ begin
      where vo.version_id = v_version.id;
   end if;
 
+  if d.vote_system <> 'approve_reject' then
+    select count(distinct vo.user_id)::integer into v_voters
+      from public.decision_votes vo
+     where vo.version_id = v_version.id and public.decision_ballot_nonempty(vo.choice);
+  end if;
+
   if d.vote_system = 'approve_reject' then
     -- Lot 2 : adopté si Pour > Contre ; égalité (dont 0 - 0) = rejet.
     v_verdict := case when v_approve > v_reject then 'adopted' else 'rejected' end;
@@ -620,6 +733,7 @@ begin
              join public.decision_votes vo on vo.user_id = i.auth_uid
             where i.email = u.email
               and vo.version_id = v_version.id
+              and (d.vote_system = 'approve_reject' or public.decision_ballot_nonempty(vo.choice))
          );
 
   insert into public.decision_results (
@@ -658,14 +772,16 @@ comment on table public.decision_results is
   'approve_reject : verdict adopted | rejected, tally {"approve": n, "reject": n, "abstain": n}. '
   'availability, choice, rating : verdict selected | tie | no_result, tally {"system", "voters", "top_option_ids", '
   '"options": [{option_id, position, label, date_at, ...décompte}], "allow_multiple" (choice)} (voir decision_compute_result). '
-  'voters_count : votants sur la version (anciens membres compris) ; non_voters_count : membres actifs sans vote sur la version. '
+  'voters_count : votants sur la version (anciens membres compris ; bulletin non vide hors approve_reject) ; '
+  'non_voters_count : membres actifs sans vote (ou au bulletin vide) sur la version. '
   'close_reason : manual | auto_deadline | auto_all_voted. closed_by : auteur d''une clôture manuelle. migrated : décision close avant le lot 2.';
 
 -- ---------------------------------------------------------------------------
 -- 6. decisions : allow_multiple verrouillé avec les autres réglages
 -- ---------------------------------------------------------------------------
--- Remplace la fonction de 20261211120000 (même trigger) ; seul ajout :
--- allow_multiple dans la liste des réglages verrouillés.
+-- Remplace la fonction de 20261211120000 (même trigger). Ajouts :
+-- allow_multiple dans la liste des réglages verrouillés ; vote_system fixé dès
+-- la création pour l'API (decision_vote_system_locked).
 create or replace function public.decisions_garde_moteur()
 returns trigger
 language plpgsql
@@ -719,6 +835,14 @@ begin
   if new.client_request_id is distinct from old.client_request_id then
     raise exception 'decision_client_request_id_immutable'
       using errcode = '42501', hint = 'La clé de création ne peut pas être modifiée.';
+  end if;
+
+  -- Le système fixe la forme des options et des bulletins : il ne change pas
+  -- après la création (sinon la décision devient impossible à voter).
+  if new.vote_system is distinct from old.vote_system then
+    raise exception 'decision_vote_system_locked'
+      using errcode = '42501',
+            hint = 'Le système de vote est fixé à la création : créez une nouvelle décision pour en changer.';
   end if;
 
   if (new.subject, new.template_type, new.vote_system, new.privacy, new.auto_close_when_all_voted, new.allow_multiple)
@@ -817,9 +941,13 @@ begin
              nullif(btrim(e.value->>'label'), ''),
              nullif(e.value->>'date_at', '')::timestamptz
         from jsonb_array_elements(j->'options') with ordinality e(value, ord);
-    exception when unique_violation then
-      raise exception 'decision_options_duplicate'
-        using errcode = '22023', hint = 'Deux options identiques (même date ou même libellé) dans la même version.';
+    exception
+      when unique_violation then
+        raise exception 'decision_options_duplicate'
+          using errcode = '22023', hint = 'Deux options identiques (même date ou même libellé) dans la même version.';
+      when invalid_datetime_format or datetime_field_overflow then
+        raise exception 'decision_options_invalid'
+          using errcode = '22023', hint = 'Une date proposée n''est pas une date valide (format ISO 8601 attendu).';
     end;
   end if;
 
@@ -939,8 +1067,9 @@ grant execute on function public.create_decision(
 -- Bulletin (ou changement de bulletin) du membre connecté sur la version
 -- p_version_id, pour les systèmes availability, choice et rating. Remplace tout
 -- le bulletin d'un coup. security invoker : RLS et trigger de vote (droits,
--- version à jour, validation) s'appliquent. Retirer son bulletin :
--- retract_decision_vote.
+-- version à jour, validation) s'appliquent. Bulletin vide de la bonne forme
+-- ({"availability": {}}, {"options": []}, {"ratings": {}}) = vote retiré
+-- (retract_decision_vote, mêmes droits) : renvoie null.
 create or replace function public.cast_decision_ballot(
   p_decision_id uuid,
   p_version_id uuid,
@@ -953,7 +1082,22 @@ set search_path = ''
 as $$
 declare
   r public.decision_votes;
+  v_key text;
 begin
+  select case d.vote_system when 'availability' then 'availability'
+                            when 'choice' then 'options'
+                            when 'rating' then 'ratings' end
+    into v_key
+    from public.decisions d where d.id = p_decision_id;
+
+  if v_key is not null
+     and jsonb_typeof(p_choice) = 'object'
+     and array(select jsonb_object_keys(p_choice)) = array[v_key]
+     and p_choice -> v_key in ('{}'::jsonb, '[]'::jsonb) then
+    perform public.retract_decision_vote(p_decision_id, p_version_id);
+    return null;
+  end if;
+
   insert into public.decision_votes (decision_id, version_id, user_id, vote, choice)
   values (p_decision_id, p_version_id, auth.uid(), null, p_choice)
   on conflict (version_id, user_id) do update

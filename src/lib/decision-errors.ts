@@ -32,7 +32,7 @@ export const DECISION_VOTE_REFUS = [
   'decision_choice_required', // bulletin absent
   'decision_choice_unknown_option', // option absente de la version votée
   'decision_choice_invalid_value', // disponibilité autre que yes / maybe / no
-  'decision_choice_incomplete', // date ou option sans réponse, ou aucune case cochée
+  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 (bulletin partiel accepté) ; gardé pour les anciens clients
   'decision_choice_single_only', // plusieurs choix en mode choix unique
   'decision_rating_out_of_range', // note hors 1–5 ou non entière
   'decision_options_missing', // version sans option
@@ -74,6 +74,7 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_options_required', 'Ajoutez au moins une date, ou au moins deux options.'],
   ['decision_options_too_many', '30 options au maximum.'],
   ['decision_options_duplicate', 'Deux dates ou deux options sont identiques.'],
+  ['decision_vote_system_locked', 'Le système de vote est fixé à la création. Créez une nouvelle décision pour en changer.'],
   ['decision_allow_multiple_invalid', '« Plusieurs réponses » ne s’applique qu’au système « Choisir une option ».'],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).

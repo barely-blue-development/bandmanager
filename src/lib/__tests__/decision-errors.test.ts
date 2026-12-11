@@ -109,6 +109,7 @@ describe('messageErreurDecision — moteur de vote (BAR-140)', () => {
       'decision_choice_unknown_option',
       'decision_choice_invalid_value',
       'decision_choice_incomplete',
+      'decision_vote_system_locked',
       'decision_choice_single_only',
       'decision_rating_out_of_range',
       'decision_options_missing',
