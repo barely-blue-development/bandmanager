@@ -34,7 +34,7 @@ export const DECISION_VOTE_REFUS = [
   'decision_choice_required',
   'decision_choice_unknown_option',
   'decision_choice_invalid_value',
-  'decision_choice_incomplete',
+  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 ; gardé pour les anciens clients
   'decision_choice_single_only',
   'decision_rating_out_of_range',
   'decision_options_missing',
@@ -76,6 +76,7 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
   ['decision_options_too_many', '30 dates ou options au maximum.'],
   ['decision_options_duplicate', 'Deux dates ou options sont identiques : corrige-les.'],
+  ['decision_vote_system_locked', 'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.'],
   ['decision_allow_multiple_invalid', '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».'],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).

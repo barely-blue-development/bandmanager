@@ -21,6 +21,10 @@ const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 const ROLLBACK = read('supabase/rollback/20261211120000_decisions_moteur_vote_rollback.sql')
+// BAR-168 : les migrations postérieures (lot 3) se retirent d'abord, dans l'ordre inverse.
+const ROLLBACKS_APRES = APRES.slice()
+  .reverse()
+  .map((f) => read(`supabase/rollback/${f.replace(/\.sql$/, '_rollback.sql')}`))
 const CRON = read('supabase/ops/decisions_cloture_auto_cron.sql')
 const CRON_ROLLBACK = read('supabase/ops/decisions_cloture_auto_cron_rollback.sql')
 
@@ -892,6 +896,7 @@ describe('BAR-140 : retour arrière', () => {
       await voter(db, U_M1, d.id, 'reject')
       const nbAvant = await val<number>(db, `select count(*)::int as v from public.decisions`)
 
+      for (const r of ROLLBACKS_APRES) await db.exec(r)
       await db.exec(ROLLBACK)
       expect(await val(db, `select count(*)::int as v from public.decisions`)).toBe(nbAvant)
       expect(

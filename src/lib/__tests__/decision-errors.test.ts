@@ -103,6 +103,30 @@ describe('messageErreurDecision — moteur de vote (BAR-140)', () => {
     for (const m of messages) expect(m).not.toBe(MESSAGE_INCONNU)
     expect(messageErreurDecision(pg('42501', 'decision_vote_not_member'))).toMatch(/membres actifs/)
   })
+
+  it('BAR-168 : chaque refus de bulletin ou d’options du lot 3 a un message lisible, sans confusion de préfixe', () => {
+    const codes = [
+      'decision_choice_required',
+      'decision_choice_unknown_option',
+      'decision_choice_invalid_value',
+      'decision_choice_incomplete',
+      'decision_vote_system_locked',
+      'decision_choice_single_only',
+      'decision_rating_out_of_range',
+      'decision_options_missing',
+      'decision_options_invalid',
+      'decision_options_required',
+      'decision_options_too_many',
+      'decision_options_duplicate',
+      'decision_allow_multiple_invalid',
+    ]
+    const messages = codes.map((c) => messageErreurDecision(pg('22023', c)))
+    expect(new Set(messages).size).toBe(codes.length)
+    for (const m of messages) expect(m).not.toBe(MESSAGE_INCONNU)
+    // decision_choice_invalid ne capte pas decision_choice_invalid_value (et inversement).
+    expect(messageErreurDecision(pg('22023', 'decision_choice_invalid_value'))).toMatch(/Si besoin/)
+    expect(messageErreurDecision(pg('22023', 'decision_choice_invalid'))).toMatch(/système de vote/)
+  })
 })
 
 describe('codes de refus du lot 3 (BAR-168 §5, BAR-169)', () => {
