@@ -383,6 +383,29 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté")
   })
 
+  it("options illisibles : message d'erreur et « Réessayer », jamais un bulletin vide", async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    listDecisionOptions.mockRejectedValueOnce(new Error('réseau')).mockResolvedValue(dateOptions)
+    await renderPage()
+    expect(screen.getByTestId('decision-options-error')).toHaveTextContent("Impossible d'afficher les options de vote.")
+    expect(screen.queryByTestId('ballot-submit')).toBeNull()
+    expect(screen.queryByText(/sur 0 remplies/)).toBeNull()
+    expect(screen.queryByText('Résultats provisoires')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('radiogroup', { name: 'sam. 12 déc. · 20:00' })).toBeInTheDocument()
+    expect(screen.queryByTestId('decision-options-error')).toBeNull()
+    expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
+  })
+
+  it('Pour / Contre : un échec de lecture des options ne change rien', async () => {
+    listDecisionOptions.mockRejectedValue(new Error('réseau'))
+    await renderPage()
+    expect(screen.queryByTestId('decision-options-error')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Approuver' })).toBeInTheDocument()
+  })
+
   it('décision « date » close et reprise : son verdict Pour / Contre d’origine reste affiché', async () => {
     getDecision.mockResolvedValue({ ...availability, status: 'closed' })
     getDecisionResult.mockResolvedValue(result({ vote_system: 'approve_reject', verdict: 'adopted' }))
