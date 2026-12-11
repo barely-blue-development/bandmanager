@@ -1,17 +1,24 @@
 import {
   Calendar,
+  CalendarCheck,
+  Check,
   CircleCheck,
+  CircleHelp,
   CircleDashed,
   CircleX,
   Film,
   FileText,
   Image,
+  ListChecks,
   Minus,
+  Scale,
   Smartphone,
+  Star,
   ThumbsDown,
   ThumbsUp,
   ToggleLeft,
   Trophy,
+  X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { formatDistanceStrict, parseISO } from 'date-fns'
@@ -24,6 +31,7 @@ import {
   type DecisionTemplateType,
   type DecisionVoteValue,
 } from '@/lib/decisions'
+import type { Availability, VoteSystem } from '@/lib/decision-systems'
 import { formatParis, type ParisDateStyle } from '@/lib/paris-time'
 
 /** Ordre d'affichage des boutons de vote (BAR-104 : système inchangé). */
@@ -135,7 +143,7 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
  * Forme générique d'un verdict affiché (spec Susan BAR-139 §2) : `selected` et
  * `no_result` serviront aux systèmes des lots 3 et 6.
  */
-export type VerdictOutcome = 'adopted' | 'rejected' | 'selected' | 'no_result'
+export type VerdictOutcome = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result'
 
 export interface VerdictView {
   outcome: VerdictOutcome
@@ -192,5 +200,78 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
     text: 'text-red-700 dark:text-red-400',
   },
   selected: { icon: Trophy, border: 'border-l-primary', text: 'text-foreground' },
+  // Lot 3 : égalité en tête = aucun gagnant (BAR-163), même neutralité que « aucun résultat ».
+  tie: { icon: Scale, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
   no_result: { icon: CircleDashed, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
 }
+
+// --- Systèmes de vote (lot 3, BAR-169) ---
+
+/**
+ * Cartes « Comment décider ? » (maquettes BAR-167 §1, textes validés par Zoé le 11/12).
+ * Ordre d'affichage : Disponibilités, Pour / Contre, Choisir une option, Noter.
+ */
+export const SYSTEM_CARDS: Record<VoteSystem, { label: string; description: string; example: string; icon: LucideIcon }> = {
+  availability: {
+    label: 'Disponibilités',
+    description: "Chacun dit s'il est dispo à chaque date : Oui, Si besoin, Non.",
+    example: 'date de la release party ?',
+    icon: CalendarCheck,
+  },
+  approve_reject: {
+    label: 'Pour / Contre',
+    description: 'Chacun répond Oui ou Non.',
+    example: 'on signe avec ce label ?',
+    icon: ThumbsUp,
+  },
+  choice: {
+    label: 'Choisir une option',
+    description: 'Chacun choisit son option préférée (ou plusieurs).',
+    example: 'T-shirt noir ou blanc ?',
+    icon: ListChecks,
+  },
+  rating: {
+    label: 'Noter',
+    description: 'Chacun donne 1 à 5 étoiles à chaque option.',
+    example: 'quel morceau en rappel ?',
+    icon: Star,
+  },
+}
+
+export const SYSTEM_ORDER: readonly VoteSystem[] = ['availability', 'approve_reject', 'choice', 'rating']
+
+/** Icône du verdict « Retenu » propre au système (remplace l'emoji 📅 / ✅ / ⭐). */
+export const SYSTEM_VERDICT_ICON: Record<Exclude<VoteSystem, 'approve_reject'>, LucideIcon> = {
+  availability: CalendarCheck,
+  choice: CircleCheck,
+  rating: Star,
+}
+
+/**
+ * Couleurs d'état Oui · Si besoin · Non (maquettes BAR-167 §0.3, vérifiées AA dans les
+ * deux thèmes). Jamais `text-destructive` en sombre. Chaque état porte aussi une icône
+ * et son libellé.
+ */
+export const AVAILABILITY_STYLES: Record<Availability, { selected: string; icon: LucideIcon; bar: string }> = {
+  yes: {
+    selected:
+      'border-green-700 bg-green-50 text-green-800 hover:bg-green-50 dark:border-green-500 dark:bg-green-950 dark:text-green-300 dark:hover:bg-green-950',
+    icon: Check,
+    bar: 'bg-emerald-600 dark:bg-emerald-500',
+  },
+  maybe: {
+    selected:
+      'border-amber-700 bg-amber-50 text-amber-800 hover:bg-amber-50 dark:border-amber-500 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-950',
+    icon: CircleHelp,
+    bar: 'bg-amber-500 dark:bg-amber-400',
+  },
+  no: {
+    selected:
+      'border-red-700 bg-red-50 text-red-800 hover:bg-red-50 dark:border-red-500 dark:bg-red-950 dark:text-red-300 dark:hover:bg-red-950',
+    icon: X,
+    bar: 'bg-red-600 dark:bg-red-500',
+  },
+}
+
+/** Avertissement « ⚠ À remplir » / « ⚠ À noter » (ambre AA, maquettes §2). */
+export const WARNING_TEXT = 'text-amber-800 dark:text-amber-300'
