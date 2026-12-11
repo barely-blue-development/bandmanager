@@ -123,7 +123,10 @@ describe('décompte (lecture seule)', () => {
   })
 
   it('résiste à un tally illisible', () => {
-    expect(parseOptionsTally(null)).toEqual({ options: [], top: [], voters: null })
+    const vide = { options: [], top: [], voters: null }
+    expect(parseOptionsTally('illisible')).toEqual(vide)
+    expect(parseOptionsTally([])).toEqual(vide)
+    expect(parseOptionsTally({ options: [null, 3, { label: 'sans id' }] })).toEqual(vide)
   })
 
   it('résultats provisoires : comptes seulement, dans l’ordre des options', () => {

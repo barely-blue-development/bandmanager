@@ -17,7 +17,14 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
 import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
-import type { Json } from '@/types/supabase'
+import type { Database } from '@/types/supabase'
+
+type Tables = Database['public']['Tables']
+/** `decision_votes.choice` (types générés) : bulletin encodé, null pour Pour / Contre. */
+export type DecisionChoice = Tables['decision_votes']['Row']['choice']
+/** `decision_results.tally` (types générés) : décompte figé par la base à la clôture. */
+export type DecisionTally = Tables['decision_results']['Row']['tally']
+type DecisionOptionRow = Tables['decision_options']['Row']
 
 // --- Systèmes ---
 
@@ -37,17 +44,13 @@ export const MAX_OPTIONS = 10
 
 // --- Options ---
 
-export interface DecisionOption {
-  id: string
-  decision_id: string
-  version_id: string
-  /** Ordre d'affichage (1 à 30). */
-  position: number
-  /** Libellé (Choisir une option, Noter). */
-  label: string | null
-  /** Date proposée (Disponibilités), instant ISO. */
-  date_at: string | null
-}
+/**
+ * Option d'une version (table `decision_options`, types générés) :
+ * - `position` : ordre d'affichage (1 à 30) ;
+ * - `label` : libellé (Choisir une option, Noter) ;
+ * - `date_at` : date proposée (Disponibilités), instant ISO.
+ */
+export type DecisionOption = Pick<DecisionOptionRow, 'id' | 'decision_id' | 'version_id' | 'position' | 'label' | 'date_at'>
 
 /** Option à créer : champ `options` d'une version (create_decision / add_decision_version). */
 export type DecisionOptionDraft = { label: string } | { date_at: string }
@@ -114,7 +117,7 @@ function isMissingSchema(error: { code?: string; message?: string } | null): boo
 export async function listDecisionOptions(decisionId: string): Promise<DecisionOption[]> {
   if (isE2EMode()) return []
   const { data, error } = await supabase
-    .from('decision_options' as never)
+    .from('decision_options')
     .select('*')
     .eq('decision_id', decisionId)
     .order('position', { ascending: true })
@@ -122,7 +125,7 @@ export async function listDecisionOptions(decisionId: string): Promise<DecisionO
     if (isMissingSchema(error)) return []
     throw error
   }
-  return (data ?? []) as unknown as DecisionOption[]
+  return data ?? []
 }
 
 /**
@@ -133,7 +136,7 @@ export async function listDecisionOptions(decisionId: string): Promise<DecisionO
 export async function optionSystemsAvailable(): Promise<boolean> {
   if (isE2EMode()) return true
   try {
-    const { error } = await supabase.from('decision_options' as never).select('id').limit(0)
+    const { error } = await supabase.from('decision_options').select('id').limit(0)
     return !isMissingSchema(error)
   } catch {
     return true
@@ -164,7 +167,7 @@ export function isBallotEmpty(ballot: Ballot): boolean {
 }
 
 /** Bulletin → `decision_votes.choice` (contrat BAR-168). */
-export function encodeBallot(ballot: Ballot): Json {
+export function encodeBallot(ballot: Ballot): NonNullable<DecisionChoice> {
   if (ballot.system === 'availability') return { availability: { ...ballot.answers } }
   if (ballot.system === 'choice') return { options: [...ballot.selected] }
   return { ratings: { ...ballot.ratings } }
@@ -178,7 +181,7 @@ function isRecord(x: unknown): x is Record<string, unknown> {
  * `decision_votes.choice` → bulletin, en ne gardant que les options connues (une valeur
  * inattendue est ignorée plutôt que d'afficher un état incohérent).
  */
-export function decodeBallot(system: OptionSystem, choice: Json | null | undefined, optionIds: readonly string[]): Ballot {
+export function decodeBallot(system: OptionSystem, choice: DecisionChoice | undefined, optionIds: readonly string[]): Ballot {
   const known = new Set(optionIds)
   const ballot = emptyBallot(system)
   if (!isRecord(choice)) return ballot
@@ -263,12 +266,11 @@ export function ballotSummary(ballot: Ballot, options: readonly DecisionOption[]
  * incohérent (codes dans decision-errors.ts). Le retrait passe par retract_decision_vote.
  */
 export async function castDecisionBallot(decisionId: string, versionId: string, ballot: Ballot): Promise<void> {
-  // RPC du lot 3, absente des types générés tant que la PR de Karim n'est pas fusionnée.
-  const { error } = await supabase.rpc('cast_decision_ballot' as never, {
+  const { error } = await supabase.rpc('cast_decision_ballot', {
     p_decision_id: decisionId,
     p_version_id: versionId,
     p_choice: encodeBallot(ballot),
-  } as never)
+  })
   if (error) throw error
 }
 
@@ -305,9 +307,10 @@ const num = (x: unknown): number => (typeof x === 'number' && Number.isFinite(x)
 const ids = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string') : [])
 
 /** `decision_results.tally` d'un système à options, tel que figé par la base. */
-export function parseOptionsTally(tally: unknown): OptionsTally {
+export function parseOptionsTally(tally: DecisionTally): OptionsTally {
   const t = isRecord(tally) ? tally : {}
-  const options = (Array.isArray(t.options) ? t.options : []).filter(isRecord).map(
+  const rows: unknown[] = Array.isArray(t.options) ? t.options : []
+  const options = rows.filter(isRecord).map(
     (o): OptionTally => ({
       option_id: typeof o.option_id === 'string' ? o.option_id : '',
       label: typeof o.label === 'string' ? o.label : null,
@@ -338,7 +341,7 @@ export function parseOptionsTally(tally: unknown): OptionsTally {
 export function provisionalTally(
   system: OptionSystem,
   options: readonly DecisionOption[],
-  choices: readonly (Json | null)[]
+  choices: readonly DecisionChoice[]
 ): OptionTally[] {
   const optionIds = options.map((o) => o.id)
   const rows = new Map<string, OptionTally>(
