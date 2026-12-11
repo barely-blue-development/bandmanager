@@ -7,17 +7,67 @@ import type { Json } from '@/types/supabase'
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 export type DecisionStatus = 'open' | 'closed'
 export type DecisionVoteValue = 'approve' | 'reject' | 'abstain'
+// BAR-140 (lot 2) : trois réglages indépendants, verrouillés dès le premier vote.
+export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 'document'
+export type DecisionVoteSystem = 'approve_reject'
+/** `anonymous` est refusé par la base jusqu'au lot 5. */
+export type DecisionPrivacy = 'nominative' | 'anonymous'
+/** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
+export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
+export type DecisionVerdict = 'adopted' | 'rejected'
 
 export interface Decision {
   id: string
   title: string
   description: string | null
+  /**
+   * Ancien gabarit, gardé en lecture pendant la transition. Nullable en base depuis
+   * BAR-140 (décision créée par sujet seul, ex. `options`) : l'écran doit s'appuyer
+   * sur `subject` (BAR-141) avant de créer des décisions sans gabarit.
+   */
   template_type: DecisionTemplateType
+  subject: DecisionSubject
+  vote_system: DecisionVoteSystem
+  privacy: DecisionPrivacy
+  auto_close_when_all_voted: boolean
+  client_request_id: string | null
   status: DecisionStatus
   created_by: string | null
   deadline: string | null
   created_at: string
   updated_at: string
+}
+
+/** Décompte du système approve_reject (forme de `decision_results.tally`). */
+export interface ApproveRejectTally {
+  approve: number
+  reject: number
+  abstain: number
+}
+
+/**
+ * Résultat figé d'une décision close (table decision_results, BAR-140). Calculé
+ * uniquement par la base ; l'écran ne recalcule jamais le verdict.
+ */
+export interface DecisionResult {
+  decision_id: string
+  version_id: string | null
+  version_number: number | null
+  vote_system: DecisionVoteSystem
+  verdict: DecisionVerdict
+  tally: ApproveRejectTally
+  /** Votants sur la version (anciens membres compris). */
+  voters_count: number
+  active_members_count: number
+  /** Membres actifs sans vote sur la version concernée. */
+  non_voters_count: number
+  closed_at: string
+  close_reason: DecisionCloseReason
+  /** auth.uid() de l'auteur d'une clôture manuelle ; null pour une clôture automatique ou une reprise. */
+  closed_by: string | null
+  /** Décision close avant le lot 2 : résultat calculé par la reprise. */
+  migrated: boolean
+  created_at: string
 }
 
 export interface DecisionVersion {
@@ -45,9 +95,12 @@ export interface DecisionVersion {
 export interface DecisionVote {
   id: string
   decision_id: string
-  version_id: string | null
+  /** Version votée. Seuls les votes de la dernière version comptent (BAR-140). */
+  version_id: string
   user_id: string
   vote: DecisionVoteValue
+  /** Choix des systèmes futurs (lot 3) ; null pour approve_reject. */
+  choice: Json | null
   created_at: string
   updated_at: string
 }
@@ -132,6 +185,13 @@ export interface DecisionDraftInput {
   description: string | null
   template_type: DecisionTemplateType
   deadline: string | null
+  /** Déduit de template_type par la base s'il est absent. */
+  subject?: DecisionSubject
+  vote_system?: DecisionVoteSystem
+  privacy?: DecisionPrivacy
+  auto_close_when_all_voted?: boolean
+  /** Clé d'idempotence (ex. crypto.randomUUID() gardé avec le brouillon) : un renvoi ne crée pas de doublon. */
+  client_request_id?: string
 }
 
 /**
@@ -148,18 +208,63 @@ export async function createDecision(
     p_description: draft.description ?? undefined,
     p_deadline: draft.deadline ?? undefined,
     p_versions: versions as unknown as Json,
+    p_subject: draft.subject,
+    p_vote_system: draft.vote_system,
+    p_privacy: draft.privacy,
+    p_auto_close_when_all_voted: draft.auto_close_when_all_voted,
+    p_client_request_id: draft.client_request_id,
   })
   if (error) throw error
   return data as Decision
 }
 
+/**
+ * Modifie titre, description ou échéance. Le statut ne se modifie plus
+ * directement (BAR-140) : `status: 'closed'` passe par closeDecision ; la
+ * réouverture est refusée par la base (decision_closed_final).
+ */
 export async function updateDecision(
   id: string,
   patch: Partial<Pick<Decision, 'title' | 'description' | 'status' | 'deadline'>>
 ): Promise<void> {
-  const { data, error } = await supabase.from('decisions').update(patch).eq('id', id).select('id')
+  const { status, ...reste } = patch
+  if (Object.keys(reste).length > 0) {
+    const { data, error } = await supabase.from('decisions').update(reste).eq('id', id).select('id')
+    if (error) throw error
+    exigerUneLigne(data)
+  }
+  if (status === 'closed') await closeDecision(id)
+  else if (status === 'open') throw new Error('decision_closed_final')
+}
+
+/**
+ * Clôture manuelle (RPC close_decision, créateur ou admin). Calcule et fige le
+ * résultat ; idempotente (renvoie le résultat déjà figé si la décision est close).
+ */
+export async function closeDecision(id: string): Promise<DecisionResult> {
+  const { data, error } = await supabase.rpc('close_decision', { p_decision_id: id })
   if (error) throw error
-  exigerUneLigne(data)
+  return data as unknown as DecisionResult
+}
+
+/** Résultat figé d'une décision (null tant qu'elle est ouverte). */
+export async function getDecisionResult(decisionId: string): Promise<DecisionResult | null> {
+  if (isE2EMode()) return null
+  const { data, error } = await supabase
+    .from('decision_results')
+    .select('*')
+    .eq('decision_id', decisionId)
+    .maybeSingle()
+  if (error) throw error
+  return data as unknown as DecisionResult | null
+}
+
+/** Tous les résultats figés visibles — sert à la liste (verdict des décisions closes). */
+export async function listDecisionResults(): Promise<DecisionResult[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase.from('decision_results').select('*')
+  if (error) throw error
+  return (data ?? []) as unknown as DecisionResult[]
 }
 
 export async function deleteDecision(id: string): Promise<void> {
@@ -214,7 +319,22 @@ export async function deleteDecisionVersion(id: string): Promise<void> {
 
 // --- Votes ---
 
+/** Votes qui comptent : ceux de la dernière version (vue decision_current_votes, BAR-140). */
 export async function listDecisionVotes(decisionId: string): Promise<DecisionVote[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase
+    .from('decision_current_votes')
+    .select('*')
+    .eq('decision_id', decisionId)
+  if (error) throw error
+  return (data ?? []) as DecisionVote[]
+}
+
+/**
+ * Tous les votes de la décision, toutes versions (historique, lecture seule) :
+ * ex. « Vous aviez voté Pour sur la v2 ».
+ */
+export async function listDecisionVoteHistory(decisionId: string): Promise<DecisionVote[]> {
   if (isE2EMode()) return []
   const { data, error } = await supabase
     .from('decision_votes')
@@ -224,37 +344,66 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
   return (data ?? []) as DecisionVote[]
 }
 
+/**
+ * Décisions sur lesquelles l'utilisateur a voté, toutes versions confondues (table
+ * decision_votes) : sert à repérer les décisions « À revoter » dans la liste (BAR-141).
+ */
+export async function listMyDecisionVoteHistory(
+  userId: string
+): Promise<Pick<DecisionVote, 'decision_id' | 'version_id'>[]> {
+  if (isE2EMode()) return []
+  const { data, error } = await supabase
+    .from('decision_votes')
+    .select('decision_id, version_id')
+    .eq('user_id', userId)
+  if (error) throw error
+  return (data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id'>[]
+}
+
 export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'vote'>
 
-/** Tous les votes visibles (une ligne par votant et par décision) — sert à la liste. */
+/** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
 export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
   if (isE2EMode()) return []
-  const { data, error } = await supabase.from('decision_votes').select('decision_id, user_id, vote')
+  const { data, error } = await supabase.from('decision_current_votes').select('decision_id, user_id, vote')
   if (error) throw error
   return (data ?? []) as DecisionVoteSummary[]
 }
 
+/**
+ * Vote (ou change son vote) sur une version (RPC cast_decision_vote, BAR-140).
+ * Le votant est l'utilisateur connecté (auth.uid()) : `_userId` n'est plus envoyé.
+ * `versionId` (la version affichée) est obligatoire : null est refusé par la base
+ * (decision_version_required). Codes de refus : voir DECISION_VOTE_REFUS
+ * (decision-errors.ts).
+ */
 export async function upsertDecisionVote(
   decisionId: string,
-  userId: string,
+  _userId: string,
   vote: DecisionVoteValue,
-  versionId?: string | null
+  versionId: string | null
 ): Promise<void> {
-  const { error } = await supabase
-    .from('decision_votes')
-    .upsert(
-      { decision_id: decisionId, user_id: userId, vote, version_id: versionId ?? null },
-      { onConflict: 'decision_id,user_id' }
-    )
+  const { error } = await supabase.rpc('cast_decision_vote', {
+    p_decision_id: decisionId,
+    p_vote: vote,
+    p_version_id: versionId as string,
+  })
   if (error) throw error
 }
 
-export async function deleteDecisionVote(decisionId: string, userId: string): Promise<void> {
-  const { error } = await supabase
-    .from('decision_votes')
-    .delete()
-    .eq('decision_id', decisionId)
-    .eq('user_id', userId)
+/**
+ * Retire son vote sur la version affichée (RPC retract_decision_vote, BAR-140).
+ * Mêmes codes de refus que le vote.
+ */
+export async function deleteDecisionVote(
+  decisionId: string,
+  _userId: string,
+  versionId: string | null
+): Promise<void> {
+  const { error } = await supabase.rpc('retract_decision_vote', {
+    p_decision_id: decisionId,
+    p_version_id: versionId as string,
+  })
   if (error) throw error
 }
 
@@ -342,25 +491,41 @@ export function computeParticipation(
   }
 }
 
+/**
+ * Échéance atteinte (comparaison d'instants, comme la base : `now() > deadline`). La base
+ * refuse alors tout vote, même si la clôture automatique (toutes les minutes) n'est pas passée.
+ */
+export function isDecisionDeadlineReached(deadline: string | null, now: Date = new Date()): boolean {
+  if (!deadline) return false
+  const time = new Date(deadline).getTime()
+  return !Number.isNaN(time) && now.getTime() > time
+}
+
 export interface GroupedDecisions<T extends Decision = Decision> {
-  /** Ouvertes, sans vote de l'utilisateur courant. */
+  /** Ouvertes, échéance non atteinte, sans vote de l'utilisateur sur la dernière version. */
   toVote: T[]
-  /** Ouvertes, avec un vote de l'utilisateur courant. */
+  /** Ouvertes, avec un vote sur la dernière version — ou échéance atteinte, clôture en cours. */
   inProgress: T[]
   closed: T[]
 }
 
-/** Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ». */
+/**
+ * Regroupe les décisions pour la liste : « À toi de voter », « En cours », « Clôturées ».
+ * `votes` doit ne contenir que les votes qui comptent (dernière version, vue
+ * decision_current_votes) : une nouvelle version renvoie donc la décision dans
+ * « À toi de voter » (BAR-141).
+ */
 export function groupDecisionsForUser<T extends Decision>(
   decisions: T[],
   votes: Pick<DecisionVote, 'decision_id' | 'user_id'>[],
-  userId: string | null | undefined
+  userId: string | null | undefined,
+  now: Date = new Date()
 ): GroupedDecisions<T> {
   const mine = new Set(votes.filter((v) => !!userId && v.user_id === userId).map((v) => v.decision_id))
   const result: GroupedDecisions<T> = { toVote: [], inProgress: [], closed: [] }
   for (const d of decisions) {
     if (d.status === 'closed') result.closed.push(d)
-    else if (mine.has(d.id)) result.inProgress.push(d)
+    else if (mine.has(d.id) || isDecisionDeadlineReached(d.deadline, now)) result.inProgress.push(d)
     else result.toVote.push(d)
   }
   return result

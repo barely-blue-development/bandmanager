@@ -8,12 +8,43 @@ import {
   VOTE_CONFIG,
   type DecisionVoteValue,
 } from '@/lib/decisions'
+import {
+  MESSAGE_DECISION_CLOSE,
+  MESSAGE_ECHEANCE_PASSEE,
+  MESSAGE_NOUVELLE_VERSION,
+  refusDecision,
+} from '@/lib/decision-errors'
 
 /** Délai pendant lequel « Annuler » reste proposé après un retrait de vote. */
 export const UNDO_DURATION_MS = 5000
 
 export type VotePending = DecisionVoteValue | 'remove' | null
-export type VoteFailure = { action: 'vote'; value: DecisionVoteValue } | { action: 'remove' } | null
+/**
+ * Échec d'écriture. `refusal` (BAR-134) porte le message lisible quand la base a refusé
+ * l'écriture (décision close, échéance passée…) : réessayer ne servirait à rien.
+ * Absent pour un échec réseau ou inconnu, qui reste réessayable.
+ */
+export type VoteFailure =
+  | { action: 'vote'; value: DecisionVoteValue; refusal?: string }
+  | { action: 'remove'; refusal?: string }
+  | null
+
+function withRefusal<T extends { action: 'vote' | 'remove' }>(failure: T, err: unknown): T & { refusal?: string } {
+  const refusal = refusDecision(err)
+  return refusal ? { ...failure, refusal } : failure
+}
+
+/**
+ * Refus qui rend l'écran obsolète : vote fermé (close ou échéance passée, BAR-136) ou
+ * version dépassée (BAR-141). L'écran doit se recharger.
+ */
+function votesFermes(failure: { refusal?: string }): boolean {
+  return (
+    failure.refusal === MESSAGE_DECISION_CLOSE ||
+    failure.refusal === MESSAGE_ECHEANCE_PASSEE ||
+    failure.refusal === MESSAGE_NOUVELLE_VERSION
+  )
+}
 
 interface Options {
   decisionId: string | undefined
@@ -21,7 +52,10 @@ interface Options {
   versionId: string | null
   /** Vote connu du serveur (recalculé à chaque rechargement). */
   currentVote: DecisionVoteValue | null
-  /** Appelé après chaque écriture réussie (rechargement silencieux de la participation). */
+  /**
+   * Appelé après chaque écriture réussie (rechargement silencieux de la participation),
+   * et après un refus « décision close » / « échéance passée » pour afficher « Vote clos » (BAR-136).
+   */
   onChanged?: () => void
 }
 
@@ -89,8 +123,10 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
           toast({ title: `Vote rétabli : ${VOTE_CONFIG[value].label}` })
           onChanged?.()
         }
-      } catch {
-        setFailure({ action: 'vote', value })
+      } catch (err) {
+        const next = withRefusal({ action: 'vote', value }, err)
+        setFailure(next)
+        if (votesFermes(next)) onChanged?.()
       } finally {
         busy.current = false
         setPending(null)
@@ -117,9 +153,11 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
         const label = VOTE_CONFIG[value].label
         toast({ title: previous ? `Vote modifié : ${label}` : `Vote enregistré : ${label}` })
         onChanged?.()
-      } catch {
+      } catch (err) {
         // Pas d'état optimiste : `vote` reste la dernière valeur confirmée.
-        setFailure({ action: 'vote', value })
+        const next = withRefusal({ action: 'vote', value }, err)
+        setFailure(next)
+        if (votesFermes(next)) onChanged?.()
       } finally {
         busy.current = false
         setPending(null)
@@ -135,7 +173,7 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
     setPending('remove')
     setFailure(null)
     try {
-      await deleteDecisionVote(decisionId, userId)
+      await deleteDecisionVote(decisionId, userId, versionId)
       const removalRevision = ++revision.current
       setVote(null)
       toast({
@@ -148,16 +186,18 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
         ),
       })
       onChanged?.()
-    } catch {
-      setFailure({ action: 'remove' })
+    } catch (err) {
+      const next = withRefusal({ action: 'remove' as const }, err)
+      setFailure(next)
+      if (votesFermes(next)) onChanged?.()
     } finally {
       busy.current = false
       setPending(null)
     }
-  }, [decisionId, userId, vote, restore, onChanged])
+  }, [decisionId, userId, versionId, vote, restore, onChanged])
 
   const retry = useCallback(async () => {
-    if (!failure) return
+    if (!failure || failure.refusal) return
     if (failure.action === 'remove') await remove()
     else await cast(failure.value)
   }, [failure, cast, remove])

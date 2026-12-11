@@ -2,6 +2,17 @@
 <html lang="fr" class="dark">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // BAR-136 : thème mémorisé appliqué avant le premier rendu (pas de flash sombre).
+      // Même logique que src/lib/theme.ts (clé « theme », défaut sombre).
+      (function () {
+        try {
+          var t = localStorage.getItem('theme');
+          var dark = t === 'light' ? false : t === 'system' ? window.matchMedia('(prefers-color-scheme: dark)').matches : true;
+          document.documentElement.classList.toggle('dark', dark);
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&family=Outfit:wght@100..900&display=swap" rel="stylesheet">

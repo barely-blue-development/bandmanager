@@ -101,6 +101,15 @@ describe('groupDecisionsForUser (« À toi de voter »)', () => {
     const g = groupDecisionsForUser(decisions, votes, undefined)
     expect(g.toVote.map((d) => d.id)).toEqual(['a', 'b', 'd'])
   })
+
+  it("échéance atteinte sans clôture : la décision n'est plus « à voter » (BAR-141)", () => {
+    const now = new Date('2026-12-11T12:00:00Z')
+    const due = { ...decision('e'), deadline: '2026-12-11T11:59:00Z' }
+    const later = { ...decision('f'), deadline: '2026-12-11T12:01:00Z' }
+    const g = groupDecisionsForUser([due, later], [], 'uid-ines', now)
+    expect(g.toVote.map((d) => d.id)).toEqual(['f'])
+    expect(g.inProgress.map((d) => d.id)).toEqual(['e'])
+  })
 })
 
 describe('buildActiveMembers', () => {

@@ -21,6 +21,7 @@ const EmailsPage = lazyPage(() => import('./app/emails/page'))
 const VenuesPage = lazyPage(() => import('./app/venues/page'))
 const EquipmentPage = lazyPage(() => import('./app/equipment/page'))
 const DecisionsPage = lazyPage(() => import('./app/decisions/page'))
+const NewDecisionPage = lazyNamedPage(() => import('./app/decisions/new/NewDecisionPage'), 'NewDecisionPage')
 const UsersPage = lazyNamedPage(() => import('./app/settings/users/UsersPage'), 'UsersPage')
 const GmailCallback = lazyNamedPage(
   () => import('./components/features/settings/SettingsGmail'),
@@ -68,6 +69,16 @@ export function App() {
             {/* Public routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/access-denied" element={<AccessDeniedPage />} />
+
+            {/* Création d'une décision en plein écran, hors de l'en-tête et de la navigation (BAR-141) */}
+            <Route
+              path="/decisions/new"
+              element={
+                <ProtectedRoute>
+                  <NewDecisionPage />
+                </ProtectedRoute>
+              }
+            />
 
             {/* Protected routes */}
             <Route

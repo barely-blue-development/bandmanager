@@ -7,12 +7,29 @@ export const MESSAGE_DROITS_DECISION =
   "Seul le créateur de la décision ou un administrateur peut faire cette action."
 export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes sont fermés.'
 export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
+/** Parcours de Zoé (BAR-138 §3) : vote envoyé pendant la publication d'une nouvelle version. */
+export const MESSAGE_NOUVELLE_VERSION = 'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
 export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
 export const MESSAGE_SESSION = 'Votre session a expiré. Reconnectez-vous puis réessayez.'
 export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un instant.'
 
 /** Code renvoyé par src/lib/decisions.ts quand la base n'a modifié aucune ligne. */
 export const CODE_REFUS_SILENCIEUX = 'decision_forbidden'
+
+/**
+ * BAR-140 : codes de refus d'un vote ou d'un retrait de vote (message de l'erreur
+ * Postgres, `error.message` côté supabase-js), dans l'ordre où la base les teste.
+ */
+export const DECISION_VOTE_REFUS = [
+  'decision_vote_not_member', // 42501 : non-membre ou ancien membre
+  'decision_closed', // P0001 : décision clôturée
+  'decision_deadline_passed', // P0001 : échéance atteinte (même si la clôture auto n'est pas passée)
+  'decision_version_required', // 22023 : aucune version envoyée
+  'decision_version_not_found', // P0002 : version d'une autre décision
+  'decision_version_outdated', // P0001 : une version plus récente a été publiée
+  'decision_choice_invalid', // 22023 : choix incompatible avec le système de vote
+] as const
+export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
 interface ErreurDecouverte {
   code: string
@@ -35,6 +52,28 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
+  // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
+  // libellés définitifs viennent du parcours de Zoé (BAR-138).
+  [
+    'decision_version_outdated',
+    MESSAGE_NOUVELLE_VERSION,
+  ],
+  ['decision_closed_final', 'Une décision close ne peut pas être rouverte : son résultat est figé.'],
+  ['decision_result_frozen', 'Le résultat de cette décision est figé.'],
+  ['decision_close_forbidden', MESSAGE_DROITS_DECISION],
+  [
+    'decision_settings_locked',
+    'La décision a déjà reçu des votes : son sujet, son système de vote et sa confidentialité ne changent plus.',
+  ],
+  ['decision_privacy_unavailable', "Le vote anonyme n'est pas encore disponible."],
+  ['decision_deadline_in_past', "L'échéance doit être dans le futur."],
+  ['decision_status_via_rpc', 'Utilisez « Clôturer » pour clore la décision.'],
+  ['decision_subject_required', 'Le sujet de la décision est obligatoire.'],
+  ['decision_version_required', 'Choisissez la version sur laquelle voter.'],
+  ['decision_version_not_found', "Cette version n'appartient pas à la décision. Rechargez la page."],
+  ['decision_vote_not_member', 'Seuls les membres actifs du groupe peuvent voter.'],
+  ['decision_choice_invalid', 'Ce choix ne correspond pas au système de vote de la décision.'],
+  ['decision_not_found', "Cette décision n'existe plus ou n'est plus accessible."],
   ['decision_closed', MESSAGE_DECISION_CLOSE],
   ['decision_deadline_passed', MESSAGE_ECHEANCE_PASSEE],
   ['decision_created_by_immutable', 'Le créateur d’une décision ne peut pas être modifié.'],
@@ -81,4 +120,14 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
     return MESSAGE_RESEAU
   }
   return parDefaut
+}
+
+/**
+ * BAR-134 : distingue un refus de la base (décision close, échue, droits, session…)
+ * d'un échec réseau ou inconnu. Renvoie le message lisible quand la base a refusé —
+ * réessayer ne servirait alors à rien —, `null` quand un nouvel essai peut aboutir.
+ */
+export function refusDecision(err: unknown): string | null {
+  const message = messageErreurDecision(err)
+  return message === MESSAGE_RESEAU || message === MESSAGE_INCONNU ? null : message
 }

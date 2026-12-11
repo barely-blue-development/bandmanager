@@ -4,16 +4,21 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 import type { Decision } from '@/lib/decisions'
+import { emptyDraft, loadDraft, saveDraft } from '@/lib/decision-draft'
 
 const listDecisions = vi.fn()
 const listAllDecisionVotes = vi.fn()
 const listActiveMembers = vi.fn()
+const listDecisionResults = vi.fn()
+const listMyDecisionVoteHistory = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' } }) }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   listDecisions: () => listDecisions(),
   listAllDecisionVotes: () => listAllDecisionVotes(),
+  listDecisionResults: () => listDecisionResults(),
+  listMyDecisionVoteHistory: (...args: unknown[]) => listMyDecisionVoteHistory(...args),
 }))
 vi.mock('@/lib/app-users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/app-users')>()),
@@ -29,6 +34,11 @@ function decision(id: string, title: string, status: Decision['status'] = 'open'
     title,
     description: null,
     template_type: 'binary',
+    subject: 'question',
+    vote_system: 'approve_reject',
+    privacy: 'nominative',
+    auto_close_when_all_voted: true,
+    client_request_id: null,
     status,
     created_by: 'uid-paul',
     deadline: null,
@@ -54,6 +64,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  window.localStorage.clear()
   listDecisions.mockReset().mockResolvedValue([
     decision('a', 'Affiche du concert'),
     decision('b', 'Setlist de Nantes'),
@@ -64,6 +75,8 @@ beforeEach(() => {
     { decision_id: 'b', user_id: 'uid-paul', vote: 'reject' },
   ])
   listActiveMembers.mockReset().mockResolvedValue(members)
+  listDecisionResults.mockReset().mockResolvedValue([])
+  listMyDecisionVoteHistory.mockReset().mockResolvedValue([])
 })
 
 describe('DecisionsPage', () => {
@@ -96,5 +109,65 @@ describe('DecisionsPage', () => {
     expect(await screen.findByText('Impossible de charger les décisions.')).toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByRole('link', { name: /Affiche du concert/ })).toBeInTheDocument()
+  })
+
+  it('sans brouillon : bouton « Nouvelle décision » vers l’écran plein écran', async () => {
+    renderPage()
+    await screen.findByRole('region', { name: /À toi de voter/ })
+    expect(screen.getByRole('link', { name: 'Nouvelle décision' })).toHaveAttribute('href', '/decisions/new')
+    expect(screen.queryByTestId('decision-draft-card')).toBeNull()
+  })
+
+  it('avec un brouillon : « Reprendre le brouillon » et carte supprimable (BAR-141)', async () => {
+    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche de Lyon' })
+    renderPage()
+    await screen.findByRole('region', { name: /À toi de voter/ })
+    expect(screen.getByRole('link', { name: 'Reprendre le brouillon' })).toHaveAttribute('href', '/decisions/new')
+    const card = screen.getByTestId('decision-draft-card')
+    expect(card).toHaveTextContent('Affiche de Lyon')
+    expect(card).toHaveTextContent("modifié à l'instant")
+
+    const user = userEvent.setup()
+    await user.click(within(card).getByRole('button', { name: 'Supprimer le brouillon' }))
+    await user.click(await screen.findByRole('button', { name: 'Supprimer' }))
+    expect(screen.queryByTestId('decision-draft-card')).toBeNull()
+    expect(loadDraft('uid-ines')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Nouvelle décision' })).toBeInTheDocument()
+  })
+})
+
+describe('DecisionsPage — lot 2 (BAR-141)', () => {
+  it('décision close : la carte affiche le verdict figé et la participation à la clôture', async () => {
+    listDecisionResults.mockResolvedValue([
+      {
+        decision_id: 'c',
+        verdict: 'adopted',
+        tally: { approve: 2, reject: 0, abstain: 0 },
+        active_members_count: 3,
+        non_voters_count: 1,
+      },
+    ])
+    renderPage()
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Clôturées/ }))
+    const card = screen.getByRole('link', { name: /Ancienne décision/ })
+    expect(within(card).getByTestId('decision-card-verdict')).toHaveTextContent('Adoptée')
+    expect(card).toHaveTextContent('2/3 ont voté')
+  })
+
+  it('résultat illisible : « Clôturée », sans verdict inventé', async () => {
+    listDecisionResults.mockRejectedValue(new Error('Failed to fetch'))
+    renderPage()
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Clôturées/ }))
+    const card = screen.getByRole('link', { name: /Ancienne décision/ })
+    expect(within(card).getByTestId('decision-card-verdict')).toHaveTextContent('Clôturée')
+  })
+
+  it('nouvelle version après mon vote : « À revoter » dans « À toi de voter »', async () => {
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'a', version_id: 'v1' }])
+    renderPage()
+    const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
+    const card = within(toVote).getByRole('link', { name: /Affiche du concert/ })
+    expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
+    expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines')
   })
 })
