@@ -28,17 +28,23 @@ export function useDecisionDraft(userId: string | undefined) {
 
   const latest = useRef(draft)
   const pending = useRef(false)
+  // Résultat de la dernière écriture : un brouillon déjà en erreur reste « non enregistré ».
+  const lastSaveOk = useRef(true)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  const flush = useCallback(() => {
+  /** Écrit ce qui est en attente. Renvoie `false` si le brouillon n'est pas sur l'appareil. */
+  const flush = useCallback((): boolean => {
     if (timer.current) {
       clearTimeout(timer.current)
       timer.current = null
     }
-    if (!userId || !pending.current) return
+    if (!userId) return false
+    if (!pending.current) return lastSaveOk.current
     pending.current = false
     const ok = saveDraft(userId, latest.current)
+    lastSaveOk.current = ok
     setStatus(!ok ? 'error' : isDraftEmpty(latest.current) ? 'idle' : 'saved')
+    return ok
   }, [userId])
 
   const update = useCallback(
@@ -71,6 +77,7 @@ export function useDecisionDraft(userId: string | undefined) {
   const reset = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
     pending.current = false
+    lastSaveOk.current = true
     if (userId) clearDraft(userId)
     const fresh = emptyDraft()
     latest.current = fresh
@@ -90,11 +97,12 @@ export function useDecisionDraft(userId: string | undefined) {
     const onHidden = () => {
       if (document.visibilityState === 'hidden') flush()
     }
+    const onPageHide = () => void flush()
     document.addEventListener('visibilitychange', onHidden)
-    window.addEventListener('pagehide', flush)
+    window.addEventListener('pagehide', onPageHide)
     return () => {
       document.removeEventListener('visibilitychange', onHidden)
-      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('pagehide', onPageHide)
       // Fermeture de l'écran : on écrit ce qui reste en attente.
       flush()
     }

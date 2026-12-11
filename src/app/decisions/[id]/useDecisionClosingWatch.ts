@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 /** Intervalle de relecture pendant la clôture automatique (la tâche planifiée passe toutes les minutes). */
 export const CLOSING_POLL_MS = 15_000
@@ -18,6 +18,11 @@ export function useDecisionClosingWatch(
   onClosing: () => void
 ): Date {
   const [now, setNow] = useState(() => new Date())
+  // Toujours la dernière version du rappel, sans relancer le minuteur à chaque rendu.
+  const onClosingRef = useRef(onClosing)
+  useEffect(() => {
+    onClosingRef.current = onClosing
+  })
   const deadlineMs = deadline ? new Date(deadline).getTime() : NaN
   const reached = !Number.isNaN(deadlineMs) && now.getTime() > deadlineMs
 
@@ -33,18 +38,17 @@ export function useDecisionClosingWatch(
   // Échéance atteinte, décision encore ouverte : on relit jusqu'à la clôture.
   useEffect(() => {
     if (isClosed || !reached) return
-    onClosing()
-    const timer = window.setInterval(onClosing, CLOSING_POLL_MS)
+    const poll = () => onClosingRef.current()
+    poll()
+    const timer = window.setInterval(poll, CLOSING_POLL_MS)
     const onVisible = () => {
-      if (document.visibilityState === 'visible') onClosing()
+      if (document.visibilityState === 'visible') poll()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-    // `onClosing` change à chaque rendu de la fiche : on ne relance pas le minuteur pour ça.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isClosed, reached])
 
   return now

@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Calendar, Hourglass, Lock, MessageSquare, Plus, Trash2, Users } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
 import { useAuth } from '@/contexts/AuthContext'
@@ -16,7 +14,6 @@ import {
   type ActiveMembersResult,
   type AppUserWithAuthUid,
 } from '@/lib/app-users'
-import { cn } from '@/lib/utils'
 import {
   closeDecision as closeDecisionRpc,
   computeParticipation,
@@ -31,8 +28,6 @@ import {
   listDecisionVersions,
   listDecisionVoteHistory,
   listDecisionVotes,
-  TEMPLATE_CONFIG,
-  VOTE_CONFIG,
   type Decision,
   type DecisionComment,
   type DecisionResult,
@@ -44,23 +39,14 @@ import { messageErreurDecision } from '@/lib/decision-errors'
 import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
-import {
-  approveRejectVerdict,
-  closeReasonLabel,
-  formatDeadline,
-  formatShortDate,
-  isDeadlineSoon,
-  isDeadlinePassed,
-  TEMPLATE_ICON_COLOR,
-  TEMPLATE_ICONS,
-} from '../decision-ui'
+import { formatDeadline, isDeadlineSoon, isDeadlinePassed } from '../decision-ui'
 import { DecisionActionsMenu } from './DecisionActionsMenu'
-import { DecisionVerdict } from './DecisionVerdict'
-import { RevoteBanner } from './RevoteBanner'
+import { DecisionComments } from './DecisionComments'
+import { DecisionHeader } from './DecisionHeader'
+import { DecisionVersionsSection } from './DecisionVersionsSection'
+import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
-import { VersionContent } from './VersionContent'
-import { VoteCard } from './VoteCard'
 
 type Confirmation =
   | { kind: 'close'; missing: number }
@@ -70,11 +56,6 @@ type Confirmation =
 
 function errorToast(e: unknown) {
   toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
-}
-
-function versionLabel(decision: Decision, v: DecisionVersion): string {
-  if (decision.template_type === 'date' && v.date_option) return formatShortDate(v.date_option)
-  return `V${v.version_number}${v.title ? ` — ${v.title}` : ''}`
 }
 
 function DetailSkeleton() {
@@ -376,16 +357,12 @@ export default function DecisionDetailPage() {
     )
   }
 
-  const TemplateIcon = TEMPLATE_ICONS[decision.template_type]
-  const config = TEMPLATE_CONFIG[decision.template_type]
   const isClosed = decision.status === 'closed'
   // La base refuse aussi les votes une fois l'échéance passée, même si la décision n'est pas close.
   const deadlineReached = !isClosed && isDeadlinePassed(decision.deadline, now)
   const votesClosed = isClosed || deadlineReached
   const deadline = formatDeadline(decision.deadline)
   const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline, now)
-  const isPrivate = decision.privacy === 'anonymous'
-  const viewingArchived = !!activeVersion && !!latestVersion && activeVersion.id !== latestVersion.id
   // Participation figée à la clôture (decision_results) ; sinon, en direct.
   const shownParticipation = result
     ? {
@@ -394,7 +371,6 @@ export default function DecisionDetailPage() {
         total: result.active_members_count,
       }
     : participation
-  const myVoteText = serverVote ? `Vote clos — ton vote : ${VOTE_CONFIG[serverVote].label}` : "Vote clos — tu n'as pas voté"
 
   const showPreviousVersion = () => {
     if (!previousVote) return
@@ -457,110 +433,33 @@ export default function DecisionDetailPage() {
         )}
       </div>
 
-      {/* Titre */}
-      <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="gap-1.5 font-medium">
-            <TemplateIcon className={cn('h-3.5 w-3.5', TEMPLATE_ICON_COLOR[decision.template_type])} aria-hidden="true" />
-            {config.label}
-          </Badge>
-          {/* Emplacement Nominatif / Anonyme (spec Susan §4) : « Anonyme » arrive au lot 5. */}
-          <Badge variant="outline" className="gap-1 font-medium" data-testid="decision-privacy">
-            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-            {isPrivate ? 'Anonyme' : 'Nominatif'}
-          </Badge>
-          {isClosed && (
-            <Badge variant="outline" className="gap-1 font-medium">
-              <Lock className="h-3 w-3" aria-hidden="true" />
-              Clôturée
-            </Badge>
-          )}
-        </div>
-        <h1 className="text-xl font-bold leading-tight sm:text-2xl">{decision.title}</h1>
-        {!isClosed &&
-          (deadlineReached ? (
-            <p
-              role="status"
-              data-testid="decision-closing"
-              className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400"
-            >
-              <Hourglass className="h-3.5 w-3.5" aria-hidden="true" />
-              Échéance atteinte — résultat en cours de calcul
-            </p>
-          ) : !deadline ? (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Pas d&apos;échéance — clôture manuelle par l&apos;auteur ou un admin
-            </p>
-          ) : deadlineSoon ? (
-            <p className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400">
-              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
-              Échéance proche — clôture automatique le {deadline}
-            </p>
-          ) : (
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
-              Clôture automatique le {deadline}
-            </p>
-          ))}
-      </div>
+      <DecisionHeader
+        decision={decision}
+        isClosed={isClosed}
+        deadlineReached={deadlineReached}
+        deadlineSoon={deadlineSoon}
+        deadline={deadline}
+      />
 
-      {isClosed ? (
-        // Décision close : le verdict figé par la base passe en tête (spec Susan §2).
-        result ? (
-          <DecisionVerdict
-            verdict={approveRejectVerdict(result)}
-            closedAt={result.closed_at}
-            versionNumber={result.version_number}
-            closeLabel={closeReasonLabel(
-              result.close_reason,
-              result.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null
-            )}
-          >
-            <div className="space-y-3">
-              <VoteResults counts={result.tally} />
-              <p className="text-sm text-muted-foreground" data-testid="my-vote-status">
-                {myVoteText}
-              </p>
-              {voteState.failure?.refusal && (
-                // Vote envoyé alors que la décision se clôturait : jamais d'échec silencieux (parcours Zoé §4).
-                <p role="alert" className="text-sm text-destructive">
-                  Ton vote n&apos;a pas été pris en compte. {voteState.failure.refusal}
-                </p>
-              )}
-            </div>
-          </DecisionVerdict>
-        ) : (
-          <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-verdict-error">
-            <p className="text-sm text-muted-foreground">Impossible d&apos;afficher le résultat.</p>
-            <Button variant="outline" className="min-h-11" onClick={() => void reloadVotes()}>
-              Réessayer
-            </Button>
-          </div>
-        )
-      ) : (
-        <>
-          {previousVote && latestVersion && !deadlineReached && (
-            <RevoteBanner
-              currentVersion={latestVersion.version_number}
-              previousVote={previousVote.vote}
-              previousVersion={previousVote.version}
-              onShowPrevious={showPreviousVersion}
-            />
-          )}
-          {/* Ton vote — visible sans défiler ; il porte toujours sur la dernière version. */}
-          <VoteCard
-            state={voteState}
-            isClosed={votesClosed}
-            versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
-          />
-        </>
-      )}
+      <DecisionVoteSection
+        isClosed={isClosed}
+        result={result}
+        closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
+        serverVote={serverVote}
+        voteState={voteState}
+        votesClosed={votesClosed}
+        deadlineReached={deadlineReached}
+        versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+        latestVersionNumber={latestVersion?.version_number ?? null}
+        previousVote={previousVote}
+        onShowPrevious={showPreviousVersion}
+        onRetryResult={() => void reloadVotes()}
+      />
 
       {/* Participation (figée une fois la décision close) puis résultats en cours */}
       <Card>
         <CardContent className="space-y-5 p-4">
-          <ParticipationSummary participation={shownParticipation} />
+          <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
           {!isClosed && <VoteResults counts={voteCounts} />}
         </CardContent>
       </Card>
@@ -569,145 +468,31 @@ export default function DecisionDetailPage() {
         <p className="whitespace-pre-wrap text-sm text-muted-foreground">{decision.description}</p>
       )}
 
-      {/* Versions */}
-      <section id="decision-versions" className="scroll-mt-4 space-y-3 pt-2">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-bold">Versions</h2>
-          {canManage && !isClosed && (
-            <Button variant="outline" className="min-h-11" onClick={() => setIsAddVersionOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-              Ajouter une version
-            </Button>
-          )}
-        </div>
+      <DecisionVersionsSection
+        decision={decision}
+        versions={versions}
+        activeVersion={activeVersion}
+        activeVersionId={activeVersionId}
+        latestVersion={latestVersion}
+        isClosed={isClosed}
+        canManage={canManage}
+        onSelect={setActiveVersionId}
+        onAdd={() => setIsAddVersionOpen(true)}
+        onDelete={(v) => setConfirmation({ kind: 'version', id: v.id, number: v.version_number })}
+      />
 
-        {versions.length > 1 && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Choisir une version">
-            {versions.map((v) => (
-              <button
-                key={v.id}
-                type="button"
-                aria-pressed={activeVersionId === v.id}
-                onClick={() => setActiveVersionId(v.id)}
-                className={cn(
-                  'min-h-11 rounded-full border px-3 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  activeVersionId === v.id
-                    ? 'border-primary bg-primary/10 text-primary'
-                    : 'border-border bg-muted text-muted-foreground hover:bg-accent'
-                )}
-              >
-                {versionLabel(decision, v)}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {activeVersion && (
-          <Card>
-            <CardHeader className="p-4 pb-2">
-              <CardTitle className="flex items-center justify-between gap-2 text-base">
-                <span>{versionLabel(decision, activeVersion)}</span>
-                {canManage && versions.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="-my-2 -mr-2 h-11 w-11 text-muted-foreground hover:text-destructive"
-                    aria-label={`Supprimer la version ${activeVersion.version_number}`}
-                    onClick={() =>
-                      setConfirmation({ kind: 'version', id: activeVersion.id, number: activeVersion.version_number })
-                    }
-                  >
-                    <Trash2 className="h-5 w-5" aria-hidden="true" />
-                  </Button>
-                )}
-              </CardTitle>
-              <p className="text-xs text-muted-foreground">Ajoutée le {formatShortDate(activeVersion.created_at)}</p>
-              {viewingArchived && (
-                <p className="text-xs text-muted-foreground" data-testid="version-archived">
-                  Votes de la V{activeVersion.version_number} (archivés) : seuls les votes de la V
-                  {latestVersion?.version_number} comptent.
-                </p>
-              )}
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-              <VersionContent version={activeVersion} templateType={decision.template_type} />
-            </CardContent>
-          </Card>
-        )}
-      </section>
-
-      {/* Commentaires */}
-      <section className="space-y-3 pt-2">
-        <h2 className="flex items-center gap-2 text-lg font-bold">
-          <MessageSquare className="h-5 w-5" aria-hidden="true" />
-          Commentaires
-          {comments.length > 0 && <Badge variant="secondary">{comments.length}</Badge>}
-        </h2>
-
-        <div className="space-y-3">
-          {comments.map((c) => {
-            const author = userById.get(c.user_id)
-            const authorName = author?.name ?? 'Membre'
-            const isOwn = c.user_id === user?.id
-            const vNum = c.version_id ? versions.find((v) => v.id === c.version_id)?.version_number : null
-            return (
-              <div key={c.id} className="flex gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-bold text-muted-foreground">
-                  {(authorName[0] ?? '?').toUpperCase()}
-                </div>
-                <div className="flex-1 rounded-lg border border-border bg-card p-3">
-                  <div className="mb-1 flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold">{authorName}</span>
-                      {vNum && (
-                        <Badge variant="outline" className="px-1.5 py-0 text-xs">
-                          V{vNum}
-                        </Badge>
-                      )}
-                      <span className="text-xs text-muted-foreground">{formatShortDate(c.created_at)}</span>
-                    </div>
-                    {isOwn && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="-my-2 -mr-2 h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
-                        aria-label={`Supprimer ton commentaire du ${formatShortDate(c.created_at)}`}
-                        onClick={() => setConfirmation({ kind: 'comment', id: c.id })}
-                      >
-                        <Trash2 className="h-5 w-5" aria-hidden="true" />
-                      </Button>
-                    )}
-                  </div>
-                  <p className="whitespace-pre-wrap text-sm">{c.content}</p>
-                </div>
-              </div>
-            )
-          })}
-          {comments.length === 0 && <p className="text-sm text-muted-foreground">Aucun commentaire pour l&apos;instant.</p>}
-        </div>
-
-        {!isClosed && (
-          <div className="space-y-2">
-            <Textarea
-              value={newComment}
-              onChange={(e) => setNewComment(e.target.value)}
-              placeholder="Ajouter un commentaire…"
-              aria-label="Ajouter un commentaire"
-              rows={3}
-            />
-            <div className="flex justify-end">
-              <Button
-                className="min-h-11"
-                disabled={!newComment.trim() || isSavingComment}
-                aria-busy={isSavingComment || undefined}
-                onClick={() => void submitComment()}
-              >
-                {isSavingComment ? 'Envoi…' : 'Commenter'}
-              </Button>
-            </div>
-          </div>
-        )}
-      </section>
+      <DecisionComments
+        comments={comments}
+        versions={versions}
+        userById={userById}
+        currentUserId={user?.id}
+        isClosed={isClosed}
+        newComment={newComment}
+        onNewCommentChange={setNewComment}
+        isSaving={isSavingComment}
+        onSubmit={() => void submitComment()}
+        onDelete={(commentId) => setConfirmation({ kind: 'comment', id: commentId })}
+      />
 
       <AddVersionDialog
         open={isAddVersionOpen}

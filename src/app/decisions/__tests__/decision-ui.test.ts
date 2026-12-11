@@ -104,7 +104,10 @@ describe('approveRejectVerdict (BAR-141)', () => {
   })
 
   it('aucun vote, ou seulement des abstentions : rejetée et expliquée', () => {
-    expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(0, 0) }).summary).toMatch(/^Personne n'a voté/)
+    // BAR-154 : deux phrases, pas de deux-points.
+    expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(0, 0) }).summary).toBe(
+      "Personne n'a voté. Sans vote Pour, la proposition est rejetée."
+    )
     expect(approveRejectVerdict({ verdict: 'rejected', tally: tally(0, 0, 2) }).summary).toMatch(/2 abstentions/)
   })
 

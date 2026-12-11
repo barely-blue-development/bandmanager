@@ -273,3 +273,40 @@ describe('DecisionDetailPage — clôture automatique (BAR-141)', () => {
     expect(screen.getByText('Clôture automatique le 18 déc. 2099 à 20h00')).toBeInTheDocument()
   })
 })
+
+describe('DecisionDetailPage — décision close sans vote (BAR-154)', () => {
+  const closedWithoutVotes = () => {
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    getDecisionResult.mockResolvedValue(
+      result({ verdict: 'rejected', tally: { approve: 0, reject: 0, abstain: 0 }, voters_count: 0, non_voters_count: 5 })
+    )
+  }
+
+  it('participation : « Aucun vote », sans appel à voter', async () => {
+    closedWithoutVotes()
+    await renderPage()
+    expect(screen.getByTestId('participation-empty')).toHaveTextContent(/^Aucun vote$/)
+    expect(screen.queryByText(/sois le premier/)).not.toBeInTheDocument()
+  })
+
+  it('verdict : deux phrases', async () => {
+    closedWithoutVotes()
+    await renderPage()
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent(
+      "Personne n'a voté. Sans vote Pour, la proposition est rejetée."
+    )
+  })
+
+  it('carte de version : plus de consigne « Répondez par Oui… »', async () => {
+    closedWithoutVotes()
+    await renderPage()
+    expect(screen.queryByTestId('version-vote-hint')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Répondez par/)).not.toBeInTheDocument()
+  })
+
+  it('décision ouverte : appel à voter et consigne toujours affichés', async () => {
+    await renderPage()
+    expect(screen.getByTestId('participation-empty')).toHaveTextContent("Personne n'a encore voté — sois le premier.")
+    expect(screen.getByTestId('version-vote-hint')).toHaveTextContent('Répondez par Oui (Approuver) ou Non (Refuser)')
+  })
+})

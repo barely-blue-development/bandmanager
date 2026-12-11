@@ -163,7 +163,7 @@ export function approveRejectVerdict(result: Pick<DecisionResult, 'verdict' | 't
     summary =
       abstain > 0
         ? `Aucun vote Pour ni Contre (${pluriel(abstain, 'abstention')}) : sans majorité Pour, la proposition est rejetée.`
-        : "Personne n'a voté : sans vote Pour, la proposition est rejetée."
+        : "Personne n'a voté. Sans vote Pour, la proposition est rejetée."
   } else if (approve === reject) {
     summary = `Égalité ${approve} pour, ${reject} contre${abstentions}. En cas d'égalité, la proposition est rejetée.`
   } else {
