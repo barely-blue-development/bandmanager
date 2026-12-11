@@ -28,6 +28,15 @@ export const DECISION_VOTE_REFUS = [
   'decision_version_not_found', // P0002 : version d'une autre décision
   'decision_version_outdated', // P0001 : une version plus récente a été publiée
   'decision_choice_invalid', // 22023 : choix incompatible avec le système de vote
+  // BAR-168 (lot 3) : validation du bulletin (Disponibilités, Choisir, Noter), errcode 22023.
+  'decision_choice_required', // bulletin absent
+  'decision_choice_unknown_option', // option absente de la version votée
+  'decision_choice_invalid_value', // disponibilité autre que yes / maybe / no
+  'decision_choice_incomplete', // date ou option sans réponse, ou aucune case cochée
+  'decision_choice_single_only', // plusieurs choix en mode choix unique
+  'decision_rating_out_of_range', // note hors 1–5 ou non entière
+  'decision_options_missing', // version sans option
+  'decision_options_invalid', // options incompatibles avec le système
 ] as const
 export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
@@ -52,6 +61,20 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
+  // BAR-168 (20261211180100_decisions_lot3_systemes). Textes provisoires : les
+  // libellés définitifs viennent du parcours de Zoé (BAR-164).
+  ['decision_choice_required', 'Votre réponse est vide. Choisissez avant d’enregistrer.'],
+  ['decision_choice_unknown_option', 'Une des options a changé. Rechargez la page puis revotez.'],
+  ['decision_choice_invalid_value', 'Répondez Oui, Si besoin ou Non pour chaque date.'],
+  ['decision_choice_incomplete', 'Répondez pour chaque date ou option avant d’enregistrer.'],
+  ['decision_choice_single_only', 'Une seule option peut être choisie.'],
+  ['decision_rating_out_of_range', 'Chaque note va de 1 à 5 étoiles.'],
+  ['decision_options_missing', 'Cette version ne propose aucune option.'],
+  ['decision_options_invalid', 'Les options ne correspondent pas au système de vote choisi.'],
+  ['decision_options_required', 'Ajoutez au moins une date, ou au moins deux options.'],
+  ['decision_options_too_many', '30 options au maximum.'],
+  ['decision_options_duplicate', 'Deux dates ou deux options sont identiques.'],
+  ['decision_allow_multiple_invalid', '« Plusieurs réponses » ne s’applique qu’au système « Choisir une option ».'],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).
   [

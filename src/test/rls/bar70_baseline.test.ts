@@ -61,16 +61,23 @@ const PROD_04_12 = {
 // Puis 20261211120000_decisions_moteur_vote (BAR-140, lot 2) : relevée sur la
 // base de test le 11/12/2026 après application à la même version ;
 // total f4e13c1e0bd79f06aeaa7695e5d4e09c.
+// Puis 20261211180000, 20261211180100 et 20261211180200 (BAR-168, lot 3) :
+// relevée sur la base de test le 11/12/2026 après application aux mêmes
+// versions ; total a5c7ebafedeb194a1c8ae63eee4b0c51, identique au rejeu PGlite.
+// La requête d'empreinte trie désormais en collation "C" (schema_fingerprint.sql) :
+// sans cela, l'ordre de string_agg dépendait de la collation de la base
+// (Supabase en_US ignore les « _ »), et « fonctions » différait entre PGlite et
+// la base de test pour une même liste de fonctions.
 const BASE_TEST_08_12 = {
-  colonnes: '603c9ead65d9a525c08a17cbefcc371b',
-  contraintes: '4ad5f2c3c65126b1db8553dab329b01b',
-  fonctions: '37cdb349d884ffb383481d6a8bc75038',
-  index: 'daa314d764679a784e008883015fe4e9',
-  politiques: 'e0c11cd5ea110f5c7665a270afe8c4b7',
-  'rls+droits tables': 'd7fcffd4365256c7543da4f5011c6d3b',
-  triggers: '388bb84a5528f1d77710f6dc0f11b31e',
-  types: '0281131c859b26ddeadc742d74bf0ed6',
-  total: 'f4e13c1e0bd79f06aeaa7695e5d4e09c',
+  colonnes: '053650d34c6a4eb3d4dbcc64efd7277e',
+  contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
+  fonctions: '332206d45717bdb17d65e64d24079587',
+  index: 'e042cffe9136065decf3f6fea94eebbe',
+  politiques: 'cbccc0b8a7f34459d8f68cda934df61c',
+  'rls+droits tables': 'a41a2cf076bc921b0d849f17ecc5402f',
+  triggers: 'fd003b8f6d7b523e5629836ffe2c189c',
+  types: '196251ea0a23ad7aac02f35c2f62e5e0',
+  total: 'a5c7ebafedeb194a1c8ae63eee4b0c51',
 }
 
 async function baseVierge() {

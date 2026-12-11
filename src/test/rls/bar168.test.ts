@@ -848,3 +848,33 @@ describe('BAR-168 : reprise des décisions « date »', () => {
     }
   }, 120_000)
 })
+
+// ---------------------------------------------------------------------------
+// 5. Le fichier pgTAP, exécuté sur PGlite avec le mini-pgTAP de BAR-6
+// ---------------------------------------------------------------------------
+const MINI_PGTAP = /-- Mini pgTAP[\s\S]*?grant execute on all functions in schema extensions to anon, authenticated;/.exec(
+  read('supabase/tests/harness/bar6_prod_baseline.sql'),
+)![0]
+const PGTAP = read('supabase/tests/database/bar168_lot3_systemes.test.sql').replace(
+  /^create extension if not exists pgtap.*$/m,
+  '',
+)
+
+describe('BAR-168 : suite pgTAP sur PGlite', () => {
+  it('toutes les assertions du plan passent', async () => {
+    const db = await base()
+    try {
+      await db.exec(MINI_PGTAP)
+      const res = await db.exec(PGTAP)
+      const lignes = res
+        .flatMap((r) => r.rows.flatMap((row) => Object.values(row)))
+        .filter((v): v is string => typeof v === 'string' && /^(1\.\.|ok|not ok|FIN)/.test(v))
+      const plan = Number(lignes.find((l) => l.startsWith('1..'))?.slice(3))
+      expect(lignes.filter((l) => l.startsWith('not ok'))).toEqual([])
+      expect(plan).toBe(34)
+      expect(lignes.filter((l) => l.startsWith('ok')).length).toBe(plan)
+    } finally {
+      await db.close()
+    }
+  }, 120_000)
+})
