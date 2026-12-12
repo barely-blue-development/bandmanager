@@ -381,15 +381,19 @@ export async function listDecisionVoteHistory(decisionId: string): Promise<Decis
  * decision_votes) : sert à repérer les décisions « À revoter » dans la liste (BAR-141).
  */
 export async function listMyDecisionVoteHistory(
-  userId: string
+  userId: string,
+  /** E-mail membre : compte aussi les bulletins déposés depuis un ancien compte (BAR-185). */
+  memberEmail?: string | null
 ): Promise<Pick<DecisionVote, 'decision_id' | 'version_id'>[]> {
   if (isE2EMode()) return []
-  const { data, error } = await supabase
-    .from('decision_votes')
-    .select('decision_id, version_id')
-    .eq('user_id', userId)
+  const query = supabase.from('decision_votes').select('decision_id, version_id, user_id, voter_email')
+  const { data, error } = memberEmail
+    ? await query.or(`user_id.eq.${userId},voter_email.eq."${memberEmail.replace(/["\\]/g, '')}"`)
+    : await query.eq('user_id', userId)
   if (error) throw error
-  return (data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id'>[]
+  return ((data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id' | 'user_id' | 'voter_email'>[])
+    .filter((v) => isOwnVote(v, userId, memberEmail))
+    .map(({ decision_id, version_id }) => ({ decision_id, version_id }))
 }
 
 export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'voter_email' | 'vote'>
@@ -403,7 +407,10 @@ export function isOwnVote(
   userId: string | null | undefined,
   memberEmail: string | null | undefined
 ): boolean {
-  return (!!userId && vote.user_id === userId) || (!!memberEmail && vote.voter_email === memberEmail)
+  // L'e-mail fait foi quand les deux côtés le connaissent : un compte rattaché depuis à un
+  // autre membre ne « possède » pas le bulletin déposé au nom de l'ancien (revue PR #86).
+  if (vote.voter_email && memberEmail) return vote.voter_email === memberEmail
+  return !!userId && vote.user_id === userId
 }
 
 /** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
@@ -516,7 +523,9 @@ export function computeParticipation(
   // BAR-185 : le bulletin est rattaché au membre par son e-mail (voter_email), même s'il a
   // été déposé par un ancien compte ; à défaut (ancien client, ligne sans e-mail), par le compte.
   const voteByEmail = new Map(votes.filter((v) => !!v.voter_email).map((v) => [v.voter_email as string, v.vote]))
-  const voteByUid = new Map(votes.map((v) => [v.user_id, v.vote]))
+  // Secours par compte réservé aux bulletins sans e-mail : sinon un compte rattaché depuis à
+  // un autre membre ferait compter le même bulletin pour deux personnes (revue PR #86).
+  const voteByUid = new Map(votes.filter((v) => !v.voter_email).map((v) => [v.user_id, v.vote]))
   const rows: MemberParticipation[] = members.map((member) => {
     if (voteByEmail.has(member.email)) return { member, status: 'voted', vote: voteByEmail.get(member.email) ?? null }
     const uid = member.authUids.find((u) => voteByUid.has(u))
@@ -568,9 +577,14 @@ export function groupDecisionsForUser<T extends Decision>(
   decisions: T[],
   votes: (Pick<DecisionVote, 'decision_id' | 'user_id'> & { voter_email?: string | null })[],
   userId: string | null | undefined,
-  now: Date = new Date(),
-  /** E-mail membre de l'utilisateur : son bulletin déposé depuis un autre compte compte aussi (BAR-185). */
-  memberEmail?: string | null
+  {
+    now = new Date(),
+    memberEmail,
+  }: {
+    now?: Date
+    /** E-mail membre de l'utilisateur : son bulletin déposé depuis un autre compte compte aussi (BAR-185). */
+    memberEmail?: string | null
+  } = {}
 ): GroupedDecisions<T> {
   const mine = new Set(
     votes.filter((v) => isOwnVote({ voter_email: null, ...v }, userId, memberEmail)).map((v) => v.decision_id)

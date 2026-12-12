@@ -12,7 +12,7 @@ const listActiveMembers = vi.fn()
 const listDecisionResults = vi.fn()
 const listMyDecisionVoteHistory = vi.fn()
 
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' } }) }))
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' }, appUser: { email: 'ines@x.fr' } }) }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   listDecisions: () => listDecisions(),
@@ -168,6 +168,6 @@ describe('DecisionsPage — lot 2 (BAR-141)', () => {
     const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
     const card = within(toVote).getByRole('link', { name: /Affiche du concert/ })
     expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
-    expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines')
+    expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines', 'ines@x.fr')
   })
 })

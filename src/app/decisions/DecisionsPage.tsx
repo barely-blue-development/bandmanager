@@ -70,7 +70,7 @@ export default function DecisionsPage() {
         // Compléments non bloquants : sans eux, la carte affiche « Clôturée » / « À voter ».
         const [r, h] = await Promise.allSettled([
           listDecisionResults(),
-          userId ? listMyDecisionVoteHistory(userId) : Promise.resolve([]),
+          userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
         ])
         if (cancelled) return
         setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
@@ -88,7 +88,7 @@ export default function DecisionsPage() {
     return () => {
       cancelled = true
     }
-  }, [reloadKey, userId])
+  }, [reloadKey, userId, memberEmail])
 
   const filtered = useMemo(() => {
     const needle = debouncedSearch.trim().toLowerCase()
@@ -97,7 +97,7 @@ export default function DecisionsPage() {
       .filter((d) => !needle || d.title.toLowerCase().includes(needle) || (d.description ?? '').toLowerCase().includes(needle))
   }, [decisions, debouncedSearch, templateFilter])
 
-  const groups = useMemo(() => groupDecisionsForUser(filtered, votes, user?.id, undefined, memberEmail),
+  const groups = useMemo(() => groupDecisionsForUser(filtered, votes, user?.id, { memberEmail }),
     [filtered, votes, user, memberEmail]
   )
 
