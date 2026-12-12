@@ -2040,6 +2040,7 @@ export type Database = {
           user_id: string
           version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email: string | null
         }
         SetofOptions: {
           from: "*"
@@ -2064,6 +2065,7 @@ export type Database = {
           user_id: string
           version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email: string | null
         }
         SetofOptions: {
           from: "*"

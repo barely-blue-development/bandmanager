@@ -72,8 +72,9 @@ const PROD_04_12 = {
 // base de test le 12/12/2026 après application à la même version ; total
 // 2c5ad78f2f440e2ffc0b8e2143e859ba, identique au rejeu PGlite.
 // Puis 20261212160000_decisions_votant_par_email (BAR-185) : relevée sur le
-// rejeu PGlite (total c732a4704d8f089727b81e72ac146779), à confirmer sur la base
-// de test après application à la même version.
+// rejeu PGlite, puis confirmée sur la base de test le 12/12/2026 après
+// application à la même version : total c732a4704d8f089727b81e72ac146779,
+// identique composante par composante.
 const BASE_TEST_08_12 = {
   colonnes: '1fb80952cef717df4740a903914ad142',
   contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
