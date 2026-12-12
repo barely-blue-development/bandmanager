@@ -1,0 +1,137 @@
+import { test, expect, type Page } from '@playwright/test'
+
+// BAR-200 : décisions lot 3 — Disponibilités, Choisir une option, Noter.
+// Données : harnais `?__e2e` (src/lib/e2e-decisions.ts), sans Supabase.
+// Les verdicts des décisions closes sont figés dans l'amorce (jamais recalculés à l'écran).
+
+async function reset(page: Page) {
+  await page.goto('/?__e2e')
+  await page.evaluate(() => window.localStorage.clear())
+}
+
+async function openDecision(page: Page, id: string, title: string) {
+  await page.goto(`/decisions/${id}?__e2e`)
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+}
+
+/** Cible tactile d'au moins 44 px (mobile-first). */
+async function expectTouchTarget(page: Page, testId: string) {
+  const box = await page.getByTestId(testId).boundingBox()
+  expect(box, testId).not.toBeNull()
+  expect(box!.height).toBeGreaterThanOrEqual(44)
+}
+
+test.describe('Décisions lot 3 (E2E mode)', () => {
+  // Téléphone hors de France : l'écran doit quand même afficher les dates à l'heure de Paris (BAR-35).
+  test.use({ timezoneId: 'America/Los_Angeles' })
+
+  test.beforeEach(async ({ page }) => {
+    await reset(page)
+  })
+
+  test('Disponibilités : dates à l’heure de Paris, bulletin complet puis modifiable', async ({ page }) => {
+    await openDecision(page, 'e2e-dispo', 'Date de la répétition générale')
+    const ballot = page.getByTestId('ballot-availability')
+    await expect(ballot).toBeVisible()
+
+    // Date sans heure (00:00 Paris = 23:00 UTC la veille) et 00:30 la nuit du passage à l'heure d'été.
+    await expect(ballot).toContainText('ven. 15 janv.')
+    await expect(ballot).not.toContainText('jeu. 14 janv.')
+    await expect(ballot).toContainText('dim. 28 mars · 00:30')
+    await expect(ballot).toContainText('ven. 2 avr. · 20:30')
+
+    await expectTouchTarget(page, 'ballot-date-0-yes')
+    await page.getByTestId('ballot-date-0-yes').click()
+    await page.getByTestId('ballot-date-1-maybe').click()
+    await expect(page.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('ballot-progress')).toBeVisible()
+
+    await page.getByTestId('ballot-date-2-no').click()
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+
+    // Le bulletin est conservé au rechargement.
+    await page.reload()
+    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+    await page.getByTestId('ballot-edit').click()
+    await expect(page.getByTestId('ballot-date-1-maybe')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('ballot-date-2-no')).toHaveAttribute('aria-checked', 'true')
+  })
+
+  test('Choisir une option (choix unique) : une seule option cochée à la fois', async ({ page }) => {
+    await openDecision(page, 'e2e-choix', 'Morceau d’ouverture')
+    await expect(page.getByTestId('ballot-choice')).toHaveAttribute('role', 'radiogroup')
+    await expectTouchTarget(page, 'ballot-option-0')
+
+    await page.getByTestId('ballot-option-0').click()
+    await page.getByTestId('ballot-option-2').click()
+    await expect(page.getByTestId('ballot-option-0')).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByTestId('ballot-option-2')).toHaveAttribute('aria-checked', 'true')
+
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('my-vote-status')).toContainText('Néons')
+  })
+
+  test('Choisir une option (plusieurs réponses) : cases à cocher', async ({ page }) => {
+    await openDecision(page, 'e2e-choix-multi', 'Merch à commander')
+    await expect(page.getByTestId('ballot-choice')).toHaveAttribute('role', 'group')
+    await page.getByTestId('ballot-option-0').click()
+    await page.getByTestId('ballot-option-2').click()
+    await expect(page.getByTestId('ballot-option-0')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('ballot-option-2')).toHaveAttribute('aria-checked', 'true')
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+  })
+
+  test('Noter : étoiles par option, effacer une note', async ({ page }) => {
+    await openDecision(page, 'e2e-note', 'Visuels de l’affiche')
+    await expect(page.getByTestId('ballot-rating')).toBeVisible()
+    await expectTouchTarget(page, 'ballot-star-0-4')
+
+    await page.getByTestId('ballot-star-0-4').click()
+    await expect(page.getByTestId('ballot-star-0-4')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('ballot-rating-label-0')).toContainText('4')
+
+    await page.getByRole('button', { name: 'Effacer la note de Visuel A' }).click()
+    await expect(page.getByTestId('ballot-star-0-4')).toHaveAttribute('aria-checked', 'false')
+
+    await page.getByTestId('ballot-star-0-5').click()
+    await page.getByTestId('ballot-star-1-2').click()
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+  })
+
+  test('Verdicts figés : date retenue, égalité, option retenue', async ({ page }) => {
+    await openDecision(page, 'e2e-dispo-close', 'Date du concert de Noël')
+    await expect(page.getByTestId('option-ballot')).toHaveCount(0)
+    await expect(page.getByTestId('verdict-headline')).toContainText('ven. 18 déc.')
+
+    await openDecision(page, 'e2e-choix-close', 'Couleur du logo')
+    await expect(page.getByTestId('verdict-headline')).toContainText('Égalité')
+    await expect(page.getByTestId('verdict-headline')).toContainText('Rouge')
+    await expect(page.getByTestId('verdict-headline')).toContainText('Bleu')
+
+    await openDecision(page, 'e2e-note-close', 'Pochette du single')
+    await expect(page.getByTestId('verdict-headline')).toContainText('Pochette 1')
+    await expect(page.getByTestId('decision-verdict')).toBeVisible()
+  })
+
+  test('Création : système Choisir avec options, puis vote sur la fiche', async ({ page }) => {
+    await page.goto('/decisions/new?__e2e')
+    await page.getByTestId('decision-new-title').fill('Bar après le concert')
+    // Le sujet reste obligatoire ; le système de vote se choisit ensuite.
+    await page.getByTestId('decision-template-binary').click()
+    await page.getByTestId('decision-system-choice').click()
+    await page.getByTestId('decision-option-0').fill('Le Zinc')
+    await page.getByTestId('decision-option-1').fill('Chez Paulette')
+    await expect(page.getByTestId('decision-publish')).toBeEnabled()
+    await page.getByTestId('decision-publish').click()
+
+    await expect(page).toHaveURL(/\/decisions\/(?!new)[^/]+$/)
+    await expect(page.getByRole('heading', { name: 'Bar après le concert' })).toBeVisible()
+    await expect(page.getByTestId('ballot-option-1')).toContainText('Chez Paulette')
+    await page.getByTestId('ballot-option-1').click()
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('my-vote-status')).toContainText('Chez Paulette')
+  })
+})
