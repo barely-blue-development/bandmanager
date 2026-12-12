@@ -31,6 +31,14 @@ vi.mock('@/lib/app-users', async (importOriginal) => ({
   listAppUsersWithAuthUid: () => Promise.resolve([]),
   listActiveMembers: () => Promise.resolve({ members: [], identitiesComplete: true }),
 }))
+// Lot 3 (BAR-169) : options des systèmes Disponibilités / Choisir / Noter.
+const listDecisionOptions = vi.fn()
+const castDecisionBallot = vi.fn()
+vi.mock('@/lib/decision-systems', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decision-systems')>()),
+  listDecisionOptions: (...args: unknown[]) => listDecisionOptions(...args),
+  castDecisionBallot: (...args: unknown[]) => castDecisionBallot(...args),
+}))
 vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ openPicker: vi.fn(), isLoading: false }) }))
 
 import DecisionDetailPage from '@/app/decisions/[id]/DecisionDetailPage'
@@ -56,6 +64,17 @@ const version = (id: string, n: number) =>
   ({ id, decision_id: 'd1', version_number: n, is_active: n === 2, created_at: '2026-12-01T10:00:00Z' }) as DecisionVersion
 const versions = [version('v1', 1), version('v2', 2)]
 
+// BAR-174 : promesse pilotée par le test, pour observer l'état « relecture en cours ».
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
 async function renderPage() {
   render(
     <MemoryRouter initialEntries={['/decisions/d1']}>
@@ -76,6 +95,8 @@ beforeEach(() => {
   closeDecision.mockReset()
   listDecisionVotes.mockReset().mockResolvedValue([])
   listDecisionVoteHistory.mockReset().mockResolvedValue([])
+  listDecisionOptions.mockReset().mockResolvedValue([])
+  castDecisionBallot.mockReset().mockResolvedValue(undefined)
 })
 
 const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
@@ -186,6 +207,41 @@ describe('DecisionDetailPage — verdict et résultat figé (BAR-141)', () => {
     expect(screen.getByTestId('decision-verdict-error')).toHaveTextContent("Impossible d'afficher le résultat.")
     expect(screen.queryByText('Rejetée')).not.toBeInTheDocument()
     expect(screen.queryByText('Adoptée')).not.toBeInTheDocument()
+  })
+
+  // BAR-174 : « Réessayer » indique la relecture en cours, puis revient à l'état normal ou à l'erreur.
+  it('résultat illisible : « Chargement… » désactivé pendant la relecture, puis le verdict', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    const pending = deferred<DecisionResult>()
+    getDecisionResult.mockRejectedValueOnce(new Error('Failed to fetch')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    const busy = await screen.findByRole('button', { name: 'Chargement…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(busy).toHaveClass('min-h-11')
+    expect(screen.queryByRole('button', { name: 'Réessayer' })).toBeNull()
+
+    pending.resolve(result())
+    expect(await screen.findByTestId('verdict-headline')).toBeInTheDocument()
+    expect(screen.queryByTestId('decision-verdict-error')).toBeNull()
+  })
+
+  it('résultat toujours illisible : retour à « Réessayer » actif après la relecture', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...decision, status: 'closed' })
+    const pending = deferred<DecisionResult>()
+    getDecisionResult.mockRejectedValueOnce(new Error('Failed to fetch')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('button', { name: 'Chargement…' })).toBeDisabled()
+
+    pending.reject(new Error('Failed to fetch'))
+    expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(screen.getByTestId('decision-verdict-error')).toBeInTheDocument()
   })
 
   it('clôture définitive : plus de « Rouvrir » dans le menu ⋯', async () => {
@@ -308,5 +364,117 @@ describe('DecisionDetailPage — décision close sans vote (BAR-154)', () => {
     await renderPage()
     expect(screen.getByTestId('participation-empty')).toHaveTextContent("Personne n'a encore voté — sois le premier.")
     expect(screen.getByTestId('version-vote-hint')).toHaveTextContent('Répondez par Oui (Approuver) ou Non (Refuser)')
+  })
+})
+
+describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
+  const dateOptions = [
+    { id: 'sam', decision_id: 'd1', version_id: 'v2', position: 1, label: null, date_at: '2026-12-12T19:00:00Z' },
+    { id: 'dim', decision_id: 'd1', version_id: 'v2', position: 2, label: null, date_at: '2026-12-13T17:00:00Z' },
+    // Option d'une version précédente : jamais proposée au vote.
+    { id: 'old', decision_id: 'd1', version_id: 'v1', position: 1, label: null, date_at: '2026-12-05T19:00:00Z' },
+  ]
+  const availability = { ...decision, template_type: 'date' as const, subject: 'date' as const, vote_system: 'availability' as const }
+
+  it('ouverte : bulletin Disponibilités de la dernière version et résultats provisoires', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    listDecisionOptions.mockResolvedValue(dateOptions)
+    listDecisionVotes.mockResolvedValue([
+      vote({ user_id: 'uid-paul', version_id: 'v2', choice: { availability: { sam: 'yes', dim: 'maybe' } } }),
+    ])
+    await renderPage()
+    expect(screen.getByRole('radiogroup', { name: 'sam. 12 déc. · 20:00' })).toBeInTheDocument()
+    expect(screen.queryByRole('radiogroup', { name: /5 déc/ })).toBeNull()
+    // Pas de boutons Approuver / Refuser.
+    expect(screen.queryByRole('button', { name: 'Approuver' })).toBeNull()
+    expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
+    expect(screen.queryByText('✓ Retenu')).toBeNull()
+
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    await user.click(screen.getByTestId('ballot-submit'))
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+  })
+
+  it('close : verdict figé par la base, gagnante en tête du détail', async () => {
+    getDecision.mockResolvedValue({ ...availability, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(dateOptions)
+    getDecisionResult.mockResolvedValue(
+      result({
+        vote_system: 'availability',
+        verdict: 'selected',
+        voters_count: 5,
+        active_members_count: 6,
+        non_voters_count: 1,
+        tally: {
+          system: 'availability',
+          voters: 5,
+          top_option_ids: ['dim'],
+          options: [
+            { option_id: 'sam', position: 1, yes: 3, maybe: 1, no: 1, available: 4 },
+            { option_id: 'dim', position: 2, yes: 4, maybe: 0, no: 1, available: 4 },
+          ],
+        } as never,
+      })
+    )
+    await renderPage()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Retenu : dim. 13 déc.')
+    expect(screen.getByTestId('verdict-summary')).toHaveTextContent('4/5 dispo')
+    expect(screen.getByText('5 votants sur 6 membres')).toBeInTheDocument()
+    const rows = screen.getAllByTestId('option-result-row')
+    expect(rows[0]).toHaveTextContent('dim. 13 déc. · 18:00')
+    expect(rows[0]).toHaveTextContent('✓ Retenu')
+    expect(rows[1]).toHaveTextContent('3 Oui · 1 Si besoin · 1 Non')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté")
+  })
+
+  it("options illisibles : message d'erreur et « Réessayer », jamais un bulletin vide", async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    listDecisionOptions.mockRejectedValueOnce(new Error('réseau')).mockResolvedValue(dateOptions)
+    await renderPage()
+    expect(screen.getByTestId('decision-options-error')).toHaveTextContent("Impossible d'afficher les options de vote.")
+    expect(screen.queryByTestId('ballot-submit')).toBeNull()
+    expect(screen.queryByText(/sur 0 remplies/)).toBeNull()
+    expect(screen.queryByText('Résultats provisoires')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    expect(await screen.findByRole('radiogroup', { name: 'sam. 12 déc. · 20:00' })).toBeInTheDocument()
+    expect(screen.queryByTestId('decision-options-error')).toBeNull()
+    expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
+  })
+
+  it('options illisibles : « Chargement… » pendant la relecture, puis retour à l’erreur si elle échoue encore', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    const pending = deferred<never>()
+    listDecisionOptions.mockRejectedValueOnce(new Error('réseau')).mockReturnValueOnce(pending.promise)
+    await renderPage()
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    const busy = await screen.findByRole('button', { name: 'Chargement…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveClass('min-h-11')
+    expect(listDecisionOptions).toHaveBeenCalledTimes(2)
+
+    pending.reject(new Error('réseau'))
+    expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(screen.getByTestId('decision-options-error')).toBeInTheDocument()
+  })
+
+  it('Pour / Contre : un échec de lecture des options ne change rien', async () => {
+    listDecisionOptions.mockRejectedValue(new Error('réseau'))
+    await renderPage()
+    expect(screen.queryByTestId('decision-options-error')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Approuver' })).toBeInTheDocument()
+  })
+
+  it('décision « date » close et reprise : son verdict Pour / Contre d’origine reste affiché', async () => {
+    getDecision.mockResolvedValue({ ...availability, status: 'closed' })
+    getDecisionResult.mockResolvedValue(result({ vote_system: 'approve_reject', verdict: 'adopted' }))
+    await renderPage()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Adoptée')
+    expect(screen.queryByTestId('option-results')).toBeNull()
   })
 })

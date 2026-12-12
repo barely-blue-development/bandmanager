@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
+import { useDecisionBallot } from '@/hooks/useDecisionBallot'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   listActiveMembers,
@@ -36,6 +37,16 @@ import {
   type DecisionVoteValue,
 } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
+import {
+  decodeBallot,
+  isOptionSystem,
+  listDecisionOptions,
+  provisionalTally,
+  type DecisionOption,
+} from '@/lib/decision-systems'
+import { resultRows, votersLabel } from '../decision-results-ui'
+import { OptionResults } from './OptionResults'
+import { OptionVoteSection } from './OptionVoteSection'
 import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -47,6 +58,7 @@ import { DecisionVersionsSection } from './DecisionVersionsSection'
 import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
+import { RetryButton } from './RetryButton'
 
 type Confirmation =
   | { kind: 'close'; missing: number }
@@ -89,6 +101,12 @@ export default function DecisionDetailPage() {
   // Lot 2 (BAR-141) : résultat figé (décision close) et historique des votes, toutes versions.
   const [result, setResult] = useState<DecisionResult | null>(null)
   const [voteHistory, setVoteHistory] = useState<DecisionVote[]>([])
+  // Lot 3 (BAR-169) : dates ou options proposées, toutes versions.
+  const [options, setOptions] = useState<DecisionOption[]>([])
+  // Échec de lecture des options : on l'affiche plutôt qu'un bulletin vide (suivi BAR-169).
+  const [optionsError, setOptionsError] = useState(false)
+  // « Réessayer » sur un bloc en erreur (options, verdict) : relecture en cours (BAR-174).
+  const [isRetrying, setIsRetrying] = useState(false)
 
   const [activeVersionId, setActiveVersionId] = useState<string | null>(null)
   const [isAddVersionOpen, setIsAddVersionOpen] = useState(false)
@@ -119,11 +137,14 @@ export default function DecisionDetailPage() {
         ])
         // Le résultat figé et l'historique ne bloquent pas la fiche : en cas d'échec,
         // le verdict affiche « Impossible d'afficher le résultat » (jamais un verdict par défaut).
-        const [r, h] = await Promise.allSettled([
+        const [r, h, o] = await Promise.allSettled([
           d?.status === 'closed' ? getDecisionResult(id) : Promise.resolve(null),
           listDecisionVoteHistory(id),
+          listDecisionOptions(id),
         ])
         if (cancelled) return
+        setOptions(o.status === 'fulfilled' ? o.value : [])
+        setOptionsError(o.status === 'rejected')
         setResult(r.status === 'fulfilled' ? r.value : null)
         setVoteHistory(h.status === 'fulfilled' ? h.value : [])
         setDecision(d)
@@ -151,12 +172,17 @@ export default function DecisionDetailPage() {
   // décision et résultat figé. Un vote peut clore la décision (tout le monde a voté).
   const reloadVotes = useCallback(async () => {
     if (!id) return
-    const [vt, d, v, h] = await Promise.allSettled([
+    const [vt, d, v, h, o] = await Promise.allSettled([
       listDecisionVotes(id),
       getDecision(id),
       listDecisionVersions(id),
       listDecisionVoteHistory(id),
+      listDecisionOptions(id),
     ])
+    if (o.status === 'fulfilled') {
+      setOptions(o.value)
+      setOptionsError(false)
+    }
     // En cas d'échec, l'écran garde l'état connu : le vote lui-même est déjà confirmé ou refusé.
     if (vt.status === 'fulfilled') setVotes(vt.value)
     if (h.status === 'fulfilled') setVoteHistory(h.value)
@@ -179,6 +205,16 @@ export default function DecisionDetailPage() {
     }
   }, [id, versions])
 
+  const retryReload = async () => {
+    if (isRetrying) return
+    setIsRetrying(true)
+    try {
+      await reloadVotes()
+    } finally {
+      setIsRetrying(false)
+    }
+  }
+
   const reloadVersions = async () => {
     if (!id) return
     setVersions(await listDecisionVersions(id))
@@ -197,9 +233,18 @@ export default function DecisionDetailPage() {
     () => versions.find((v) => v.id === activeVersionId) ?? versions[versions.length - 1] ?? null,
     [versions, activeVersionId]
   )
+  // Systèmes à options (lot 3) : la valeur `vote` n'y a pas de sens, on ne l'affiche pas.
+  const optionSystem = decision && isOptionSystem(decision.vote_system) ? decision.vote_system : null
+  const allowMultiple = !!decision?.allow_multiple
+  const latestOptions = useMemo(() => options.filter((o) => o.version_id === latestVersion?.id), [options, latestVersion])
   const participation = useMemo(
-    () => computeParticipation(activeMembers.members, votes, activeMembers.identitiesComplete),
-    [activeMembers, votes]
+    () =>
+      computeParticipation(
+        activeMembers.members,
+        optionSystem ? votes.map((v) => ({ user_id: v.user_id, vote: null })) : votes,
+        activeMembers.identitiesComplete
+      ),
+    [activeMembers, votes, optionSystem]
   )
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
@@ -215,12 +260,37 @@ export default function DecisionDetailPage() {
     onChanged: () => void reloadVotes(),
   })
 
+  // Bulletin des systèmes à options (lot 3) : appelé à chaque rendu (règle des hooks).
+  const optionIds = useMemo(() => latestOptions.map((o) => o.id), [latestOptions])
+  const myChoice = useMemo(() => votes.find((v) => v.user_id === user?.id)?.choice ?? null, [votes, user])
+  const serverBallot = useMemo(
+    () => decodeBallot(optionSystem ?? 'availability', myChoice, optionIds),
+    [optionSystem, myChoice, optionIds]
+  )
+  const ballotState = useDecisionBallot({
+    decisionId: id,
+    userId: user?.id,
+    versionId: latestVersion?.id ?? null,
+    system: optionSystem ?? 'availability',
+    optionIds,
+    allowMultiple,
+    serverBallot,
+    onChanged: () => void reloadVotes(),
+  })
+  // Résultats provisoires : comptes seulement, sans gagnant (le verdict est figé par la base).
+  const provisionalRows = useMemo(() => {
+    if (!optionSystem) return []
+    const tallies = provisionalTally(optionSystem, latestOptions, votes.map((v) => v.choice))
+    return resultRows(optionSystem, allowMultiple, tallies, latestOptions, votes.length)
+  }, [optionSystem, allowMultiple, latestOptions, votes])
+
   // Échéance atteinte, clôture automatique pas encore passée : on relit jusqu'au verdict.
   const now = useDecisionClosingWatch(decision?.deadline, !decision || decision.status === 'closed', () => void reloadVotes())
 
   // Ton dernier vote sur une version antérieure, quand tu n'as pas encore revoté (BAR-141).
   const previousVote = useMemo(() => {
-    if (!user || !latestVersion || serverVote) return null
+    // Bandeau « revote » : Pour / Contre seulement (il cite la valeur du vote précédent).
+    if (!user || !latestVersion || serverVote || optionSystem) return null
     const numberById = new Map(versions.map((v) => [v.id, v.version_number]))
     let best: { vote: DecisionVoteValue; version: number; versionId: string } | null = null
     for (const v of voteHistory) {
@@ -229,7 +299,7 @@ export default function DecisionDetailPage() {
       if (n !== undefined && (!best || n > best.version)) best = { vote: v.vote, version: n, versionId: v.version_id }
     }
     return best
-  }, [user, latestVersion, serverVote, versions, voteHistory])
+  }, [user, latestVersion, serverVote, optionSystem, versions, voteHistory])
 
   // Clôture manuelle définitive (BAR-140) : la base fige le résultat et le renvoie.
   const closeNow = async () => {
@@ -299,6 +369,7 @@ export default function DecisionDetailPage() {
         music: draft.music || null,
         tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
         is_active: false,
+        ...(draft.options ? { options: draft.options } : {}),
       })
       // Les votes de la version précédente ne comptent plus (BAR-140).
       toast({
@@ -372,6 +443,10 @@ export default function DecisionDetailPage() {
       }
     : participation
 
+  // Décision close : le système affiché est celui du résultat figé (une décision « date »
+  // reprise et close garde son verdict Pour / Contre d'origine, BAR-163).
+  const shownSystem = isClosed ? (result && isOptionSystem(result.vote_system) ? result.vote_system : null) : optionSystem
+
   const showPreviousVersion = () => {
     if (!previousVote) return
     setActiveVersionId(previousVote.versionId)
@@ -441,26 +516,63 @@ export default function DecisionDetailPage() {
         deadline={deadline}
       />
 
-      <DecisionVoteSection
-        isClosed={isClosed}
-        result={result}
-        closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
-        serverVote={serverVote}
-        voteState={voteState}
-        votesClosed={votesClosed}
-        deadlineReached={deadlineReached}
-        versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
-        latestVersionNumber={latestVersion?.version_number ?? null}
-        previousVote={previousVote}
-        onShowPrevious={showPreviousVersion}
-        onRetryResult={() => void reloadVotes()}
-      />
+      {shownSystem && optionsError ? (
+        <div
+          role="alert"
+          className="space-y-3 rounded-lg border border-border bg-card p-4 text-center"
+          data-testid="decision-options-error"
+        >
+          <p className="text-sm text-muted-foreground">Impossible d&apos;afficher les options de vote.</p>
+          <RetryButton retrying={isRetrying} onRetry={() => void retryReload()} />
+        </div>
+      ) : shownSystem ? (
+        <OptionVoteSection
+          system={shownSystem}
+          allowMultiple={allowMultiple}
+          options={options}
+          latestOptions={latestOptions}
+          isClosed={isClosed}
+          result={result}
+          closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
+          ballotState={ballotState}
+          votesClosed={votesClosed}
+          versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+        />
+      ) : (
+        <DecisionVoteSection
+          isClosed={isClosed}
+          result={result}
+          closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
+          serverVote={serverVote}
+          voteState={voteState}
+          votesClosed={votesClosed}
+          deadlineReached={deadlineReached}
+          versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+          latestVersionNumber={latestVersion?.version_number ?? null}
+          previousVote={previousVote}
+          onShowPrevious={showPreviousVersion}
+          retryingResult={isRetrying}
+          onRetryResult={() => void retryReload()}
+        />
+      )}
 
       {/* Participation (figée une fois la décision close) puis résultats en cours */}
       <Card>
         <CardContent className="space-y-5 p-4">
           <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
-          {!isClosed && <VoteResults counts={voteCounts} />}
+          {!isClosed &&
+            !(optionSystem && optionsError) &&
+            (optionSystem ? (
+              <OptionResults
+                system={optionSystem}
+                allowMultiple={allowMultiple}
+                rows={provisionalRows}
+                title="Résultats provisoires"
+                note={votersLabel(votes.length, participation.total)}
+              />
+            ) : (
+              <VoteResults counts={voteCounts} />
+            ))}
         </CardContent>
       </Card>
 
@@ -502,6 +614,8 @@ export default function DecisionDetailPage() {
         onSubmit={submitVersion}
         isSubmitting={isSavingVersion}
         currentVotes={votes.length}
+        optionSystem={optionSystem}
+        currentOptions={latestOptions}
       />
 
       <ConfirmDialog

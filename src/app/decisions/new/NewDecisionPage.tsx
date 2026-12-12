@@ -22,11 +22,22 @@ import { toast } from '@/hooks/use-toast'
 import { useDecisionDraft, type DraftSaveStatus } from '@/hooks/useDecisionDraft'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { createDecision, TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
-import { draftBlocker, draftToCreateInput, isDraftDeadlinePast, isDraftEmpty } from '@/lib/decision-draft'
+import {
+  draftBlocker,
+  draftSystem,
+  draftToCreateInput,
+  isDraftDeadlinePast,
+  isDraftEmpty,
+  suggestedSystem,
+} from '@/lib/decision-draft'
+import { isOptionSystem, optionSystemsAvailable } from '@/lib/decision-systems'
 import { MESSAGE_RESEAU, messageErreurDecision } from '@/lib/decision-errors'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { formatDeadline, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import { formatDeadline, SYSTEM_ORDER, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import { HowComputed } from '../HowComputed'
+import { DatesEditor, OptionsEditor } from './OptionsEditor'
+import { SystemPicker } from './SystemPicker'
 
 const TEMPLATES = Object.entries(TEMPLATE_CONFIG) as [DecisionTemplateType, (typeof TEMPLATE_CONFIG)[DecisionTemplateType]][]
 const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
@@ -80,13 +91,27 @@ export function NewDecisionPage() {
   const [publishError, setPublishError] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
   const [optionsOpen, setOptionsOpen] = useState(false)
+  // Lot 3 : les systèmes à options n'apparaissent que si la base les connaît (BAR-166).
+  const [optionSystems, setOptionSystems] = useState(true)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const submittingRef = useRef(false)
 
   const template = draft.template
   const v = draft.version
-  const blocker = draftBlocker(draft)
+  const system = draftSystem(draft, optionSystems)
+  const systems = optionSystems ? SYSTEM_ORDER : SYSTEM_ORDER.filter((s) => !isOptionSystem(s))
+  const blocker = draftBlocker(draft, undefined, optionSystems)
   const deadlinePast = isDraftDeadlinePast(draft.deadline)
+
+  useEffect(() => {
+    let cancelled = false
+    void optionSystemsAvailable().then((ok) => {
+      if (!cancelled) setOptionSystems(ok)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   // Focus sur le titre de l'écran (pas sur un champ : le clavier masquerait tout), §6.
   useEffect(() => {
@@ -146,7 +171,7 @@ export function NewDecisionPage() {
     setIsSubmitting(true)
     flush()
     try {
-      const input = draftToCreateInput(draft)
+      const input = draftToCreateInput(draft, optionSystems)
       // Décision et première version en une seule transaction (BAR-107). Le
       // client_request_id du brouillon rend le renvoi idempotent (BAR-140).
       const created = await createDecision(input.decision, [input.version])
@@ -237,6 +262,27 @@ export function NewDecisionPage() {
           </div>
         </fieldset>
 
+        {systems.length > 1 && (
+          <SystemPicker
+            value={system}
+            suggested={suggestedSystem(template)}
+            systems={systems}
+            // Toucher une carte fige le choix : changer le sujet ne le modifie plus (maquettes §1).
+            onChange={(next) => update({ system: next })}
+          />
+        )}
+
+        {system === 'availability' && <DatesEditor dates={draft.dates} onChange={(dates) => update({ dates })} />}
+        {(system === 'choice' || system === 'rating') && (
+          <OptionsEditor
+            options={draft.options}
+            onChange={(options) => update({ options })}
+            allowMultiple={draft.allowMultiple}
+            onAllowMultipleChange={system === 'choice' ? (allowMultiple) => update({ allowMultiple }) : undefined}
+          />
+        )}
+        {isOptionSystem(system) && <HowComputed system={system} allowMultiple={system === 'choice' && draft.allowMultiple} />}
+
         <div className="space-y-2">
           <Label htmlFor="decision-description">Contexte</Label>
           <Textarea
@@ -283,7 +329,7 @@ export function NewDecisionPage() {
               </div>
             )}
 
-            {template === 'date' && (
+            {template === 'date' && system !== 'availability' && (
               <div className="space-y-2">
                 <Label htmlFor="version-date">Date proposée</Label>
                 <Input
@@ -462,11 +508,7 @@ export function NewDecisionPage() {
             </button>
           </h2>
           <div id="decision-vote-options" hidden={!optionsOpen} className="divide-y divide-border border-t border-border px-4">
-            {/* Un seul système au lot 2 ; le lot 3 en ajoutera d'autres à cet endroit. */}
-            <div className="flex min-h-11 items-center justify-between gap-2 text-sm" data-testid="decision-new-system">
-              <span>Système</span>
-              <span className="text-muted-foreground">Pour / Abstention / Contre</span>
-            </div>
+            {/* Le système se choisit dans les cartes « Comment décider ? » (lot 3). */}
             {/* Emplacement du choix Nominatif / Anonyme (lot 5) : simple texte au lot 2. */}
             <div className="flex min-h-11 items-center justify-between gap-2 text-sm" data-testid="decision-new-privacy">
               <span>Confidentialité</span>

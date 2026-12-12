@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from 'react'
-import { Lock } from 'lucide-react'
+import { Lock, type LucideIcon } from 'lucide-react'
 
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
@@ -7,6 +7,8 @@ import { formatDeadline, VERDICT_STYLES, type VerdictView } from '../decision-ui
 
 interface DecisionVerdictProps {
   verdict: VerdictView
+  /** Icône propre au système (lot 3 : 📅 → CalendarCheck…) ; par défaut, celle de l'issue. */
+  icon?: LucideIcon
   /** Instant de clôture (résultat figé), affiché à l'heure de Paris. */
   closedAt: string
   /** Numéro de la version sur laquelle porte le résultat. */
@@ -22,10 +24,10 @@ interface DecisionVerdictProps {
  * Zoé §2). Générique : le détail propre à chaque système passe par `children`.
  * Le verdict affiché vient toujours du résultat figé par la base.
  */
-export function DecisionVerdict({ verdict, closedAt, versionNumber, closeLabel, children }: DecisionVerdictProps) {
+export function DecisionVerdict({ verdict, icon, closedAt, versionNumber, closeLabel, children }: DecisionVerdictProps) {
   const titleId = useId()
   const style = VERDICT_STYLES[verdict.outcome]
-  const Icon = style.icon
+  const Icon = icon ?? style.icon
   const frozenAt = formatDeadline(closedAt)
   const meta = [
     frozenAt && `Résultat figé le ${frozenAt}`,

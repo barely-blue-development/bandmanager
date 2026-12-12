@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Decision, DecisionVersion } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
 import { formatShortDate } from '../decision-ui'
+import { isOptionSystem } from '@/lib/decision-systems'
 import { VersionContent } from './VersionContent'
 
 function versionLabel(decision: Decision, v: DecisionVersion): string {
@@ -99,7 +100,12 @@ export function DecisionVersionsSection({
             )}
           </CardHeader>
           <CardContent className="p-4 pt-0">
-            <VersionContent version={activeVersion} templateType={decision.template_type} isClosed={isClosed} />
+            <VersionContent
+              version={activeVersion}
+              templateType={decision.template_type}
+              isClosed={isClosed}
+              optionSystem={isOptionSystem(decision.vote_system)}
+            />
           </CardContent>
         </Card>
       )}

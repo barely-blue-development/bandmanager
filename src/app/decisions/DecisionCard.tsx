@@ -10,8 +10,10 @@ import {
   type DecisionResult,
   type DecisionVoteValue,
 } from '@/lib/decisions'
+import { isOptionSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
-import { approveRejectVerdict, formatDeadline, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS, VERDICT_STYLES } from './decision-ui'
+import { cardVerdict } from './decision-results-ui'
+import { formatDeadline, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS, VERDICT_STYLES } from './decision-ui'
 
 interface DecisionCardProps {
   decision: Decision
@@ -43,7 +45,8 @@ export function DecisionCard({
   const isClosed = decision.status === 'closed'
   const closing = !isClosed && isDecisionDeadlineReached(decision.deadline, now)
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
-  const verdict = result ? approveRejectVerdict(result) : null
+  const verdict = result ? cardVerdict(result) : null
+  const optionSystem = isOptionSystem(decision.vote_system)
   const VerdictIcon = verdict ? VERDICT_STYLES[verdict.outcome].icon : Lock
 
   return (
@@ -85,7 +88,7 @@ export function DecisionCard({
           !isClosed &&
           (myVote ? (
             <Badge variant="secondary" className="ml-auto">
-              Ton vote : {VOTE_CONFIG[myVote].label}
+              {optionSystem ? 'Tu as voté' : `Ton vote : ${VOTE_CONFIG[myVote].label}`}
             </Badge>
           ) : revote ? (
             <Badge
