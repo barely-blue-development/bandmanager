@@ -20,6 +20,8 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(MIGRATION))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(MIGRATION) + 1)
 const ROLLBACK = read('supabase/rollback/20261212120000_decisions_bulletin_par_membre_rollback.sql')
+// BAR-185 : la vue decision_current_votes lit voter_email ; son retour arrière passe avant.
+const ROLLBACK_185 = read('supabase/rollback/20261212160000_decisions_votant_par_email_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000181${String(n).padStart(3, '0')}`
 const U_A = uid(1)
@@ -339,6 +341,7 @@ describe('BAR-181 : reprise et retour arrière', () => {
     const d = await base({ avantSeed: SEED })
     const x = await creer(d, 'approve_reject', { auto: false })
     await voter(d, U_A, x, 'approve')
+    await d.exec(ROLLBACK_185)
     await d.exec(ROLLBACK)
     expect(
       await val<number>(

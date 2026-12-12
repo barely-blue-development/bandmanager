@@ -114,6 +114,13 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_requires_version', 'Une décision doit avoir au moins une version.'],
   ['decision_version_invalid', 'Le contenu de la version est invalide.'],
   [CODE_REFUS_SILENCIEUX, MESSAGE_DROITS_DECISION],
+  // BAR-185 : erreur 23505 sur l'unicité (version_id, user_id). Ce compte a déjà un
+  // bulletin sur la version, déposé au nom d'un autre membre (l'e-mail du compte a
+  // changé depuis) : la base refuse un second bulletin. Recharger n'y change rien.
+  [
+    'decision_votes_version_id_user_id_key',
+    'Ce compte a déjà voté sur cette version au nom d’un autre membre. Demande à un administrateur de vérifier ton compte.',
+  ],
 ]
 
 /**

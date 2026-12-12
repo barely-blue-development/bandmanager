@@ -153,3 +153,18 @@ describe('codes de refus du lot 3 (BAR-168 §5, BAR-169)', () => {
     }
   })
 })
+
+describe('BAR-185 : bulletin en double sur (version_id, user_id)', () => {
+  const err = pg('23505', 'duplicate key value violates unique constraint "decision_votes_version_id_user_id_key"')
+
+  it('message dédié, et refus définitif (réessayer ne sert à rien)', () => {
+    expect(messageErreurDecision(err)).toMatch(/déjà voté sur cette version au nom d’un autre membre/)
+    expect(refusDecision(err)).toBe(messageErreurDecision(err))
+  })
+
+  it('les autres doublons gardent le message générique', () => {
+    expect(messageErreurDecision(pg('23505', 'duplicate key value violates unique constraint "x_key"'))).toMatch(
+      /conflit avec une modification récente/
+    )
+  })
+})
