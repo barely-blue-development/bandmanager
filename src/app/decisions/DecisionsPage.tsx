@@ -12,6 +12,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { listActiveMembers, type ActiveMembersResult } from '@/lib/app-users'
 import {
   computeParticipation,
+  isOwnVote,
   groupDecisionsForUser,
   listAllDecisionVotes,
   listDecisionResults,
@@ -36,7 +37,8 @@ const TEMPLATE_OPTIONS: Array<{ value: 'all' | DecisionTemplateType; label: stri
 ]
 
 export default function DecisionsPage() {
-  const { user } = useAuth()
+  const { user, appUser } = useAuth()
+  const memberEmail = appUser?.email ?? null
   const [decisions, setDecisions] = useState<Decision[]>([])
   const [votes, setVotes] = useState<DecisionVoteSummary[]>([])
   const [members, setMembers] = useState<ActiveMembersResult>({ members: [], identitiesComplete: false })
@@ -68,7 +70,7 @@ export default function DecisionsPage() {
         // Compléments non bloquants : sans eux, la carte affiche « Clôturée » / « À voter ».
         const [r, h] = await Promise.allSettled([
           listDecisionResults(),
-          userId ? listMyDecisionVoteHistory(userId) : Promise.resolve([]),
+          userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
         ])
         if (cancelled) return
         setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
@@ -86,7 +88,7 @@ export default function DecisionsPage() {
     return () => {
       cancelled = true
     }
-  }, [reloadKey, userId])
+  }, [reloadKey, userId, memberEmail])
 
   const filtered = useMemo(() => {
     const needle = debouncedSearch.trim().toLowerCase()
@@ -95,7 +97,9 @@ export default function DecisionsPage() {
       .filter((d) => !needle || d.title.toLowerCase().includes(needle) || (d.description ?? '').toLowerCase().includes(needle))
   }, [decisions, debouncedSearch, templateFilter])
 
-  const groups = useMemo(() => groupDecisionsForUser(filtered, votes, user?.id), [filtered, votes, user])
+  const groups = useMemo(() => groupDecisionsForUser(filtered, votes, user?.id, { memberEmail }),
+    [filtered, votes, user, memberEmail]
+  )
 
   const votesByDecision = useMemo(() => {
     const map = new Map<string, DecisionVoteSummary[]>()
@@ -124,7 +128,7 @@ export default function DecisionsPage() {
 
   const renderCard = (d: Decision, highlight = false) => {
     const p = computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
-    const mine = (votesByDecision.get(d.id) ?? []).find((v) => v.user_id === user?.id)?.vote ?? null
+    const mine = (votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null
     const result = results.get(d.id) ?? null
     return (
       <DecisionCard

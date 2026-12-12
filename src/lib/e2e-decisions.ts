@@ -238,6 +238,7 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
       decision_id: decisionId,
       version_id: versionId,
       user_id: userId,
+      voter_email: getE2EUser().email ?? null,
       vote: null as unknown as DecisionVote['vote'],
       choice,
       created_at: now,

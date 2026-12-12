@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildActiveMembers, type ActiveMember } from '@/lib/app-users'
-import { computeParticipation, groupDecisionsForUser, type Decision } from '@/lib/decisions'
+import { computeParticipation, groupDecisionsForUser, isOwnVote, type Decision } from '@/lib/decisions'
 
 const paul: ActiveMember = { email: 'paul@x.fr', name: 'Paul', authUids: ['uid-paul'] }
 const lea: ActiveMember = { email: 'lea@x.fr', name: 'Léa', authUids: ['uid-lea'] }
@@ -106,7 +106,7 @@ describe('groupDecisionsForUser (« À toi de voter »)', () => {
     const now = new Date('2026-12-11T12:00:00Z')
     const due = { ...decision('e'), deadline: '2026-12-11T11:59:00Z' }
     const later = { ...decision('f'), deadline: '2026-12-11T12:01:00Z' }
-    const g = groupDecisionsForUser([due, later], [], 'uid-ines', now)
+    const g = groupDecisionsForUser([due, later], [], 'uid-ines', { now })
     expect(g.toVote.map((d) => d.id)).toEqual(['f'])
     expect(g.inProgress.map((d) => d.id)).toEqual(['e'])
   })
@@ -132,5 +132,79 @@ describe('buildActiveMembers', () => {
     const r = buildActiveMembers(users, [{ auth_uid: 'u1', email: 'paul@x.fr' }])
     expect(r.identitiesComplete).toBe(false)
     expect(r.members.find((m) => m.email === 'lea@x.fr')?.authUids).toEqual([])
+  })
+})
+
+describe('BAR-185 : bulletin rattaché au membre par voter_email', () => {
+  it('un bulletin déposé par un ancien compte compte pour le membre', () => {
+    const p = computeParticipation(
+      [paul, lea],
+      [{ user_id: 'uid-paul-ancien', voter_email: 'paul@x.fr', vote: 'reject' }],
+      true
+    )
+    expect(p.voted).toBe(1)
+    expect(p.members.map((m) => [m.member.name, m.status, m.vote])).toEqual([
+      ['Léa', 'pending', null],
+      ['Paul', 'voted', 'reject'],
+    ])
+  })
+
+  it('correspondance partielle : votants comptés par personne', () => {
+    const p = computeParticipation(
+      [paul, lea],
+      [
+        { user_id: 'uid-paul', voter_email: 'paul@x.fr', vote: 'approve' },
+        { user_id: 'uid-lea-ancien', voter_email: 'lea@x.fr', vote: 'reject' },
+      ],
+      false
+    )
+    expect(p.voted).toBe(2)
+  })
+
+  it('« À toi de voter » : mon bulletin déposé depuis un autre compte me place dans « En cours »', () => {
+    const g = groupDecisionsForUser(
+      [decision('a'), decision('b')],
+      [{ decision_id: 'b', user_id: 'uid-ines-ancien', voter_email: 'ines@x.fr' }],
+      'uid-ines',
+      { memberEmail: 'ines@x.fr' }
+    )
+    expect(g.toVote.map((d) => d.id)).toEqual(['a'])
+    expect(g.inProgress.map((d) => d.id)).toEqual(['b'])
+  })
+
+  it('isOwnVote : même compte ou même e-mail membre, jamais un autre membre', () => {
+    expect(isOwnVote({ user_id: 'u1', voter_email: 'a@x.fr' }, 'u1', null)).toBe(true)
+    expect(isOwnVote({ user_id: 'u0', voter_email: 'a@x.fr' }, 'u1', 'a@x.fr')).toBe(true)
+    expect(isOwnVote({ user_id: 'u0', voter_email: 'b@x.fr' }, 'u1', 'a@x.fr')).toBe(false)
+    expect(isOwnVote({ user_id: 'u0', voter_email: null }, undefined, null)).toBe(false)
+  })
+
+  // Revue PR #86 : le compte uid-a a voté au nom de A, puis il est rattaché à D.
+  describe('compte rattaché depuis à un autre membre (uaDevientD)', () => {
+    const ancien = { user_id: 'uid-a', voter_email: 'a@x.fr', vote: 'approve' as const }
+    const a: ActiveMember = { email: 'a@x.fr', name: 'A', authUids: ['uid-a2'] }
+    const dMembre: ActiveMember = { email: 'd@x.fr', name: 'D', authUids: ['uid-a'] }
+
+    it('computeParticipation : le bulletin compte pour A seulement, pas aussi pour D', () => {
+      const p = computeParticipation([a, dMembre], [ancien], true)
+      expect(p.voted).toBe(1)
+      expect(p.pendingNames).toEqual(['D'])
+      expect(p.members.find((r) => r.member.name === 'A')?.status).toBe('voted')
+    })
+
+    it('isOwnVote : côté D, le bulletin de A n’est pas le sien ; l’e-mail fait foi', () => {
+      expect(isOwnVote(ancien, 'uid-a', 'd@x.fr')).toBe(false)
+      expect(isOwnVote(ancien, 'uid-a2', 'a@x.fr')).toBe(true)
+      // Secours sur le compte tant que l'e-mail membre n'est pas chargé, ou pour un bulletin sans e-mail.
+      expect(isOwnVote(ancien, 'uid-a', null)).toBe(true)
+      expect(isOwnVote({ user_id: 'uid-a', voter_email: null }, 'uid-a', 'd@x.fr')).toBe(true)
+    })
+
+    it('groupDecisionsForUser : côté D, la décision reste « À toi de voter »', () => {
+      const g = groupDecisionsForUser([decision('x')], [{ decision_id: 'x', ...ancien }], 'uid-a', {
+        memberEmail: 'd@x.fr',
+      })
+      expect(g.toVote.map((d) => d.id)).toEqual(['x'])
+    })
   })
 })

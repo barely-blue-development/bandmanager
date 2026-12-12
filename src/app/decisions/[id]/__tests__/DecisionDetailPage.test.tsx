@@ -122,6 +122,7 @@ const vote = (patch: Partial<DecisionVote>): DecisionVote => ({
   decision_id: 'd1',
   version_id: 'v1',
   user_id: 'uid-ines',
+  voter_email: null,
   vote: 'approve',
   choice: null,
   created_at: '2026-12-01T10:00:00Z',

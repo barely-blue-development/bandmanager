@@ -113,7 +113,13 @@ export interface DecisionVote {
   decision_id: string
   /** Version votée. Seuls les votes de la dernière version comptent (BAR-140). */
   version_id: string
+  /** Compte qui a déposé le bulletin (le dernier compte de la personne qui l'a modifié). */
   user_id: string
+  /**
+   * Personne du bulletin (e-mail membre, fixé par la base, BAR-181) : un bulletin par
+   * membre et par version, quel que soit le compte. Null : ancien membre sans identité.
+   */
+  voter_email: string | null
   vote: DecisionVoteValue
   /** Choix des systèmes futurs (lot 3) ; null pour approve_reject. */
   choice: Json | null
@@ -377,23 +383,46 @@ export async function listDecisionVoteHistory(decisionId: string): Promise<Decis
  * decision_votes) : sert à repérer les décisions « À revoter » dans la liste (BAR-141).
  */
 export async function listMyDecisionVoteHistory(
-  userId: string
+  userId: string,
+  /** E-mail membre : compte aussi les bulletins déposés depuis un ancien compte (BAR-185). */
+  memberEmail?: string | null
 ): Promise<Pick<DecisionVote, 'decision_id' | 'version_id'>[]> {
-  if (isE2EMode()) return readE2EDecisions().votes.filter((v) => v.user_id === userId)
-  const { data, error } = await supabase
-    .from('decision_votes')
-    .select('decision_id, version_id')
-    .eq('user_id', userId)
+  if (isE2EMode()) {
+    return readE2EDecisions()
+      .votes.filter((v) => isOwnVote(v, userId, memberEmail))
+      .map(({ decision_id, version_id }) => ({ decision_id, version_id }))
+  }
+  const query = supabase.from('decision_votes').select('decision_id, version_id, user_id, voter_email')
+  const { data, error } = memberEmail
+    ? await query.or(`user_id.eq.${userId},voter_email.eq."${memberEmail.replace(/["\\]/g, '')}"`)
+    : await query.eq('user_id', userId)
   if (error) throw error
-  return (data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id'>[]
+  return ((data ?? []) as Pick<DecisionVote, 'decision_id' | 'version_id' | 'user_id' | 'voter_email'>[])
+    .filter((v) => isOwnVote(v, userId, memberEmail))
+    .map(({ decision_id, version_id }) => ({ decision_id, version_id }))
 }
 
-export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'vote'>
+export type DecisionVoteSummary = Pick<DecisionVote, 'decision_id' | 'user_id' | 'voter_email' | 'vote'>
+
+/**
+ * BAR-185 : bulletin de l'utilisateur connecté — déposé par ce compte, ou par un autre
+ * compte de la même personne (même e-mail membre).
+ */
+export function isOwnVote(
+  vote: Pick<DecisionVote, 'user_id' | 'voter_email'>,
+  userId: string | null | undefined,
+  memberEmail: string | null | undefined
+): boolean {
+  // L'e-mail fait foi quand les deux côtés le connaissent : un compte rattaché depuis à un
+  // autre membre ne « possède » pas le bulletin déposé au nom de l'ancien (revue PR #86).
+  if (vote.voter_email && memberEmail) return vote.voter_email === memberEmail
+  return !!userId && vote.user_id === userId
+}
 
 /** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
 export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
   if (isE2EMode()) return readE2EDecisions().votes
-  const { data, error } = await supabase.from('decision_current_votes').select('decision_id, user_id, vote')
+  const { data, error } = await supabase.from('decision_current_votes').select('decision_id, user_id, voter_email, vote')
   if (error) throw error
   return (data ?? []) as DecisionVoteSummary[]
 }
@@ -495,11 +524,17 @@ const STATUS_ORDER: Record<MemberVoteStatus, number> = { pending: 0, unknown: 1,
 export function computeParticipation(
   members: ActiveMember[],
   /** `vote` nul pour les systèmes à options (lot 3) : seule la participation compte. */
-  votes: { user_id: string; vote: DecisionVoteValue | null }[],
+  votes: { user_id: string; voter_email?: string | null; vote: DecisionVoteValue | null }[],
   identitiesComplete: boolean
 ): DecisionParticipation {
-  const voteByUid = new Map(votes.map((v) => [v.user_id, v.vote]))
+  // BAR-185 : le bulletin est rattaché au membre par son e-mail (voter_email), même s'il a
+  // été déposé par un ancien compte ; à défaut (ancien client, ligne sans e-mail), par le compte.
+  const voteByEmail = new Map(votes.filter((v) => !!v.voter_email).map((v) => [v.voter_email as string, v.vote]))
+  // Secours par compte réservé aux bulletins sans e-mail : sinon un compte rattaché depuis à
+  // un autre membre ferait compter le même bulletin pour deux personnes (revue PR #86).
+  const voteByUid = new Map(votes.filter((v) => !v.voter_email).map((v) => [v.user_id, v.vote]))
   const rows: MemberParticipation[] = members.map((member) => {
+    if (voteByEmail.has(member.email)) return { member, status: 'voted', vote: voteByEmail.get(member.email) ?? null }
     const uid = member.authUids.find((u) => voteByUid.has(u))
     if (uid) return { member, status: 'voted', vote: voteByUid.get(uid) ?? null }
     if (identitiesComplete || member.authUids.length > 0) return { member, status: 'pending', vote: null }
@@ -511,7 +546,7 @@ export function computeParticipation(
   const total = members.length
   const voted = identitiesComplete
     ? rows.filter((r) => r.status === 'voted').length
-    : Math.min(new Set(votes.map((v) => v.user_id)).size, total)
+    : Math.min(new Set(votes.map((v) => v.voter_email ?? v.user_id)).size, total)
   return {
     voted,
     total,
@@ -547,11 +582,20 @@ export interface GroupedDecisions<T extends Decision = Decision> {
  */
 export function groupDecisionsForUser<T extends Decision>(
   decisions: T[],
-  votes: Pick<DecisionVote, 'decision_id' | 'user_id'>[],
+  votes: (Pick<DecisionVote, 'decision_id' | 'user_id'> & { voter_email?: string | null })[],
   userId: string | null | undefined,
-  now: Date = new Date()
+  {
+    now = new Date(),
+    memberEmail,
+  }: {
+    now?: Date
+    /** E-mail membre de l'utilisateur : son bulletin déposé depuis un autre compte compte aussi (BAR-185). */
+    memberEmail?: string | null
+  } = {}
 ): GroupedDecisions<T> {
-  const mine = new Set(votes.filter((v) => !!userId && v.user_id === userId).map((v) => v.decision_id))
+  const mine = new Set(
+    votes.filter((v) => isOwnVote({ voter_email: null, ...v }, userId, memberEmail)).map((v) => v.decision_id)
+  )
   const result: GroupedDecisions<T> = { toVote: [], inProgress: [], closed: [] }
   for (const d of decisions) {
     if (d.status === 'closed') result.closed.push(d)

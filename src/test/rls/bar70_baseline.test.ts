@@ -71,16 +71,20 @@ const PROD_04_12 = {
 // Puis 20261212120000_decisions_bulletin_par_membre (BAR-181) : relevée sur la
 // base de test le 12/12/2026 après application à la même version ; total
 // 2c5ad78f2f440e2ffc0b8e2143e859ba, identique au rejeu PGlite.
+// Puis 20261212160000_decisions_votant_par_email (BAR-185) : relevée sur le
+// rejeu PGlite, puis confirmée sur la base de test le 12/12/2026 après
+// application à la même version : total c732a4704d8f089727b81e72ac146779,
+// identique composante par composante.
 const BASE_TEST_08_12 = {
-  colonnes: '86953b80125944d7408210e849b284f7',
+  colonnes: '1fb80952cef717df4740a903914ad142',
   contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
-  fonctions: 'ad92b8e658e281acac4cb08d32c85192',
+  fonctions: '229d0202fc371b5ebb45d58013c0a38e',
   index: '6f32881a6627e8b5ae1d622c3e9a5621',
-  politiques: 'c2bdfd1d8d0e2a14aeda730f1846675d',
+  politiques: '5a06bcaa749bc42d8942b12b7aaab336',
   'rls+droits tables': 'a41a2cf076bc921b0d849f17ecc5402f',
   triggers: '9e1f00b10ccb808b337f5a1a270d2d21',
   types: '196251ea0a23ad7aac02f35c2f62e5e0',
-  total: '2c5ad78f2f440e2ffc0b8e2143e859ba',
+  total: 'c732a4704d8f089727b81e72ac146779',
 }
 
 async function baseVierge() {

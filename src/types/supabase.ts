@@ -1925,6 +1925,7 @@ export type Database = {
           user_id: string | null
           version_id: string | null
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email: string | null
         }
         Insert: {
           choice?: Json | null
@@ -1935,6 +1936,7 @@ export type Database = {
           user_id?: string | null
           version_id?: string | null
           vote?: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email?: string | null
         }
         Update: {
           choice?: Json | null
@@ -1945,6 +1947,7 @@ export type Database = {
           user_id?: string | null
           version_id?: string | null
           vote?: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email?: string | null
         }
         Relationships: [
           {
@@ -2037,6 +2040,7 @@ export type Database = {
           user_id: string
           version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email: string | null
         }
         SetofOptions: {
           from: "*"
@@ -2061,6 +2065,7 @@ export type Database = {
           user_id: string
           version_id: string
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
+          voter_email: string | null
         }
         SetofOptions: {
           from: "*"
