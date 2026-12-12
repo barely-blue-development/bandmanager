@@ -1,5 +1,5 @@
-import type { KeyboardEvent } from 'react'
-import { Check, Star } from 'lucide-react'
+import type { KeyboardEvent, ReactNode } from 'react'
+import { Check, Loader2, Star } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -10,7 +10,7 @@ import {
   type DecisionOption,
 } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
-import { AVAILABILITY_STYLES, WARNING_TEXT } from '../../decision-ui'
+import { AVAILABILITY_STYLES } from '../../decision-ui'
 
 /** Flèches dans un groupe radio : déplace le focus **et** la sélection (WAI-ARIA radiogroup). */
 function onRadioKeys(e: KeyboardEvent<HTMLElement>) {
@@ -29,36 +29,42 @@ function onRadioKeys(e: KeyboardEvent<HTMLElement>) {
 /** Tabulation « itinérante » : un seul arrêt par groupe, sur l'élément choisi (ou le premier). */
 const rovingTab = (checked: boolean, index: number, anyChecked: boolean) => (checked || (!anyChecked && index === 0) ? 0 : -1)
 
-function Missing({ text }: { text: string }) {
-  return <span className={cn('shrink-0 text-sm font-medium', WARNING_TEXT)}>⚠ {text}</span>
-}
-
 interface BaseProps {
   options: readonly DecisionOption[]
   disabled?: boolean
-  /** Options sans réponse à signaler (après une tentative de validation seulement). */
-  missing?: ReadonlySet<string>
 }
 
-/** Disponibilités : une carte par date, Oui · Si besoin · Non (maquettes BAR-167 §2). */
+/** Enregistrement à chaque tap (BAR-203) : envoi en cours et message d'échec, ligne par ligne. */
+interface RowStatusProps {
+  /** Ligne dont la réponse est en cours d'envoi. */
+  savingOption?: string | null
+  /** Contenu affiché sous la ligne (erreur + « Réessayer »). */
+  renderRowStatus?: (optionId: string) => ReactNode
+}
+
+/** Disponibilités : une carte par date, Oui · Si besoin · Non (maquettes BAR-167 §2). Une date sans réponse reste vide. */
 export function AvailabilityBallot({
   options,
   answers,
   onChange,
   disabled,
-  missing,
-}: BaseProps & { answers: Record<string, Availability>; onChange: (optionId: string, value: Availability) => void }) {
+  savingOption,
+  renderRowStatus,
+}: BaseProps & RowStatusProps & { answers: Record<string, Availability>; onChange: (optionId: string, value: Availability) => void }) {
   return (
     <ul className="space-y-3" data-testid="ballot-availability">
       {options.map((option, i) => {
         const label = optionLabel(option)
         const current = answers[option.id]
+        const saving = savingOption === option.id
         return (
-          <li key={option.id} className="space-y-2 rounded-lg border border-border bg-card p-3" data-ballot-option={option.id}>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-base font-medium">{label}</p>
-              {missing?.has(option.id) && <Missing text="À remplir" />}
-            </div>
+          <li
+            key={option.id}
+            className="space-y-2 rounded-lg border border-border bg-card p-3"
+            data-ballot-option={option.id}
+            aria-busy={saving || undefined}
+          >
+            <p className="text-base font-medium">{label}</p>
             <div role="radiogroup" aria-label={label} className="grid grid-cols-3 gap-1.5 sm:gap-2">
               {AVAILABILITY_ORDER.map((value, index) => {
                 const checked = current === value
@@ -79,12 +85,14 @@ export function AvailabilityBallot({
                       checked && cn('border-2 disabled:opacity-100', AVAILABILITY_STYLES[value].selected)
                     )}
                   >
-                    {checked && <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />}
+                    {checked && saving && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin sm:h-4 sm:w-4" aria-hidden="true" />}
+                    {checked && !saving && <Icon className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" aria-hidden="true" />}
                     <span>{AVAILABILITY_LABEL[value]}</span>
                   </button>
                 )
               })}
             </div>
+            {renderRowStatus?.(option.id)}
           </li>
         )
       })}
@@ -155,25 +163,29 @@ function starsLabel(rating: number | undefined): string {
   return `${rating} étoile${rating > 1 ? 's' : ''}`
 }
 
-/** Noter : 5 étoiles de 44 px par option, texte d'état obligatoire (maquettes §4). */
+/** Noter : 5 étoiles de 44 px par option, texte d'état obligatoire (maquettes §4). Une option non notée reste « Pas noté ». */
 export function RatingBallot({
   options,
   ratings,
   onChange,
   disabled,
-  missing,
-}: BaseProps & { ratings: Record<string, number>; onChange: (optionId: string, value: number | null) => void }) {
+  savingOption,
+  renderRowStatus,
+}: BaseProps & RowStatusProps & { ratings: Record<string, number>; onChange: (optionId: string, value: number | null) => void }) {
   return (
     <ul className="space-y-3" data-testid="ballot-rating">
       {options.map((option, i) => {
         const label = optionLabel(option)
         const current = ratings[option.id]
+        const saving = savingOption === option.id
         return (
-          <li key={option.id} className="space-y-1 rounded-lg border border-border bg-card p-3" data-ballot-option={option.id}>
-            <div className="flex items-center justify-between gap-2">
-              <p className="min-w-0 break-words text-base font-medium">{label}</p>
-              {missing?.has(option.id) && <Missing text="À noter" />}
-            </div>
+          <li
+            key={option.id}
+            className="space-y-1 rounded-lg border border-border bg-card p-3"
+            data-ballot-option={option.id}
+            aria-busy={saving || undefined}
+          >
+            <p className="min-w-0 break-words text-base font-medium">{label}</p>
             <div className="flex flex-wrap items-center gap-x-3">
               <div role="radiogroup" aria-label={`Note pour ${label}`} className="flex gap-1">
                 {[1, 2, 3, 4, 5].map((value, index) => {
@@ -204,8 +216,12 @@ export function RatingBallot({
                   )
                 })}
               </div>
-              <span className={cn('text-sm tabular-nums', current ? 'font-semibold' : 'text-muted-foreground')} data-testid={`ballot-rating-label-${i}`}>
+              <span
+                className={cn('flex items-center gap-1 text-sm tabular-nums', current ? 'font-semibold' : 'text-muted-foreground')}
+                data-testid={`ballot-rating-label-${i}`}
+              >
                 {starsLabel(current)}
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden="true" />}
               </span>
               {current !== undefined && !disabled && (
                 <Button type="button" variant="link" className="ml-auto min-h-11 px-1 text-muted-foreground" onClick={() => onChange(option.id, null)}>
@@ -213,6 +229,7 @@ export function RatingBallot({
                 </Button>
               )}
             </div>
+            {renderRowStatus?.(option.id)}
           </li>
         )
       })}

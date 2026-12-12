@@ -70,7 +70,7 @@ beforeEach(() => {
   toast.mockReset()
 })
 
-describe('Disponibilités', () => {
+describe('Disponibilités — enregistrement à chaque tap (BAR-203)', () => {
   it('une ligne par date, Oui · Si besoin · Non, état porté par le texte et aria-checked', async () => {
     const user = userEvent.setup()
     render(<Harness system="availability" options={DATES} />)
@@ -91,94 +91,98 @@ describe('Disponibilités', () => {
     expect(within(sam).getByRole('radio', { name: 'Si besoin' })).toHaveFocus()
   })
 
-  it('bulletin incomplet : rien n’est envoyé, la date manquante est signalée et focalisée', async () => {
-    const user = userEvent.setup()
-    render(<Harness system="availability" options={DATES} />)
-    await user.click(screen.getByTestId('ballot-date-0-yes'))
-    expect(screen.queryByText('⚠ À remplir')).not.toBeInTheDocument()
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(castDecisionBallot).not.toHaveBeenCalled()
-    expect(screen.getByText('⚠ À remplir')).toBeInTheDocument()
-    expect(screen.getByTestId('ballot-date-1-yes')).toHaveFocus()
-  })
-
-  it('bulletin complet : envoi en cours, puis « ✓ Ton vote … · Modifier »', async () => {
+  it('une réponse sur une seule date est enregistrée aussitôt, sans bouton Valider', async () => {
     const user = userEvent.setup()
     let resolve!: () => void
     castDecisionBallot.mockReturnValue(new Promise<void>((r) => (resolve = r)))
     const onChanged = vi.fn()
     render(<Harness system="availability" options={DATES} onChanged={onChanged} />)
-    await user.click(screen.getByTestId('ballot-date-0-yes'))
-    await user.click(screen.getByTestId('ballot-date-1-no'))
-    await user.click(screen.getByTestId('ballot-submit'))
+    expect(screen.queryByTestId('ballot-submit')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
 
-    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
-    expect(screen.getByTestId('ballot-submit')).toHaveTextContent('Envoi en cours…')
-    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Envoi de ton vote…')
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    // Bulletin partiel : la date sans réponse n'est pas envoyée (ni pour ni contre).
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'availability', answers: { sam: 'yes' } })
+    expect(screen.getByTestId('ballot-date-0-yes').closest('li')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByTestId('ballot-date-1-yes')).toHaveAttribute('aria-checked', 'false')
 
     await act(async () => resolve())
-    expect(toast).toHaveBeenCalledWith({ title: 'Vote enregistré' })
-    expect(onChanged).toHaveBeenCalled()
-    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui, 1 Non')
-    expect(screen.getByTestId('ballot-edit')).toHaveTextContent('Modifier')
-    expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(toast).not.toHaveBeenCalled()
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Enregistré : Oui pour sam. 12 déc. · 20:00.')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui')
+    expect(screen.queryByText(/À remplir/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('ballot-date-0-yes').closest('li')).not.toHaveAttribute('aria-busy')
   })
 
-  it('« Modifier » rouvre la saisie ; « Annuler la modification » revient au vote enregistré', async () => {
+  it('taps rapprochés : un seul envoi en vol, puis le bulletin le plus récent', async () => {
+    const user = userEvent.setup()
+    const resolvers: (() => void)[] = []
+    castDecisionBallot.mockImplementation(() => new Promise<void>((r) => resolvers.push(r)))
+    const onChanged = vi.fn()
+    render(<Harness system="availability" options={DATES} onChanged={onChanged} />)
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await user.click(screen.getByTestId('ballot-date-1-maybe'))
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    expect(castDecisionBallot).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('ballot-date-1-no')).toHaveAttribute('aria-checked', 'true')
+
+    await act(async () => resolvers[0]())
+    expect(castDecisionBallot).toHaveBeenCalledTimes(2)
+    expect(castDecisionBallot.mock.calls[1][2]).toEqual({ system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    await act(async () => resolvers[1]())
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui, 1 Non')
+  })
+
+  it('vote existant : modifiable directement, sans « Modifier » ni « Annuler la modification »', async () => {
     const user = userEvent.setup()
     render(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'yes' } }} />)
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 2 Oui')
-    expect(screen.getByTestId('ballot-date-0-no')).toBeDisabled()
-    await user.click(screen.getByTestId('ballot-edit'))
+    expect(screen.queryByTestId('ballot-edit')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Annuler la modification' })).not.toBeInTheDocument()
     await user.click(screen.getByTestId('ballot-date-0-no'))
-    expect(screen.getByTestId('ballot-submit')).toHaveTextContent('Valider ma modification')
-    await user.click(screen.getByRole('button', { name: 'Annuler la modification' }))
-    expect(screen.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'availability', answers: { sam: 'no', dim: 'yes' } })
+    expect(await screen.findByText(/Ton vote : 1 Oui, 1 Non/)).toBeInTheDocument()
   })
 
-  it('refus serveur lisible, sans « Réessayer »', async () => {
+  it('retoucher la réponse déjà choisie ne renvoie rien', async () => {
+    const user = userEvent.setup()
+    render(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes' } }} />)
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    expect(castDecisionBallot).not.toHaveBeenCalled()
+  })
+
+  it('refus serveur lisible, sans « Réessayer », la ligne revient à sa valeur', async () => {
     const user = userEvent.setup()
     castDecisionBallot.mockRejectedValue({ code: 'P0001', message: 'decision_deadline_passed' })
     const onChanged = vi.fn()
     render(<Harness system="availability" options={DATES} onChanged={onChanged} />)
     await user.click(screen.getByTestId('ballot-date-0-yes'))
-    await user.click(screen.getByTestId('ballot-date-1-yes'))
-    await user.click(screen.getByTestId('ballot-submit'))
     expect(await screen.findByRole('alert')).toHaveTextContent("L'échéance de cette décision est passée")
     expect(screen.queryByRole('button', { name: 'Réessayer' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'false')
     // Vote fermé : l'écran se relit pour afficher « Vote clos ».
     expect(onChanged).toHaveBeenCalled()
   })
 
-  it('refus « bulletin incomplet » de la base traduit (contrat BAR-168 §5)', async () => {
-    const user = userEvent.setup()
-    castDecisionBallot.mockRejectedValue({ code: '22023', message: 'decision_choice_incomplete' })
-    render(<Harness system="availability" options={DATES} />)
-    await user.click(screen.getByTestId('ballot-date-0-yes'))
-    await user.click(screen.getByTestId('ballot-date-1-yes'))
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Ton vote est incomplet')
-  })
-
-  it('échec réseau : « Réessayer » renvoie le même bulletin', async () => {
+  it('échec réseau : message sur la ligne, valeur précédente, « Réessayer » renvoie le même bulletin', async () => {
     const user = userEvent.setup()
     castDecisionBallot.mockRejectedValueOnce(new TypeError('Failed to fetch'))
-    render(<Harness system="availability" options={DATES} />)
-    await user.click(screen.getByTestId('ballot-date-0-yes'))
-    await user.click(screen.getByTestId('ballot-date-1-yes'))
-    await user.click(screen.getByTestId('ballot-submit'))
-    await user.click(await screen.findByRole('button', { name: 'Réessayer' }))
-    expect(castDecisionBallot).toHaveBeenCalledTimes(2)
-    expect(castDecisionBallot.mock.calls[1][2]).toEqual(castDecisionBallot.mock.calls[0][2])
-  })
-
-  it('décision reprise : la réponse déjà donnée est montrée, le bulletin se complète', async () => {
-    const user = userEvent.setup()
     render(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'maybe' } }} />)
-    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Si besoin')
-    await user.click(screen.getByTestId('ballot-edit'))
+    await user.click(screen.getByTestId('ballot-date-1-yes'))
+
+    const error = await screen.findByTestId('ballot-row-error')
+    expect(error).toHaveTextContent("Pas de connexion — ton choix n'est pas enregistré.")
+    expect(screen.getByTestId('ballot-date-1-yes').closest('li')).toContainElement(error)
+    expect(screen.getByTestId('ballot-date-1-yes')).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByTestId('ballot-date-0-maybe')).toHaveAttribute('aria-checked', 'true')
-    expect(screen.getByTestId('ballot-progress')).toHaveTextContent('1 date sur 2 remplie')
+
+    await user.click(within(error).getByRole('button', { name: 'Réessayer' }))
+    expect(castDecisionBallot).toHaveBeenCalledTimes(2)
+    expect(castDecisionBallot.mock.calls[1][2]).toEqual({ system: 'availability', answers: { sam: 'maybe', dim: 'yes' } })
+    expect(await screen.findByText(/Ton vote : 1 Oui, 1 Si besoin/)).toBeInTheDocument()
+    expect(screen.queryByTestId('ballot-row-error')).not.toBeInTheDocument()
   })
 
   it('vote chargé après le premier rendu : il est affiché, pas un bulletin vide', () => {
@@ -187,15 +191,22 @@ describe('Disponibilités', () => {
     rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'no' } }} />)
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui, 1 Non')
     expect(screen.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
-    expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
   })
 
-  it('saisie en cours : un vote relu du serveur ne l’écrase pas', async () => {
+  it('relecture d’un envoi plus ancien : l’écran ne recule pas', async () => {
     const user = userEvent.setup()
     const { rerender } = render(<Harness system="availability" options={DATES} />)
-    await user.click(screen.getByTestId('ballot-date-0-maybe'))
-    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'yes' } }} />)
-    expect(screen.getByTestId('ballot-date-0-maybe')).toHaveAttribute('aria-checked', 'true')
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    // La relecture lancée après le premier envoi arrive après le second.
+    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes' } }} />)
+    expect(screen.getByTestId('ballot-date-1-no')).toHaveAttribute('aria-checked', 'true')
+    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'yes', dim: 'no' } }} />)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 Oui, 1 Non')
+    // Vote changé depuis un autre appareil : adopté.
+    rerender(<Harness system="availability" options={DATES} server={{ system: 'availability', answers: { sam: 'no' } }} />)
+    expect(screen.getByTestId('ballot-date-0-no')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('ballot-date-1-no')).toHaveAttribute('aria-checked', 'false')
   })
 
   it('« Retirer mon vote » passe par retract_decision_vote', async () => {
@@ -204,12 +215,14 @@ describe('Disponibilités', () => {
     await user.click(screen.getByRole('button', { name: 'Retirer mon vote' }))
     expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'uid-ines', 'v1')
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+    expect(screen.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'false')
   })
 
-  it('décision close : vote clos, aucune barre d’action', () => {
+  it('décision close : vote clos, saisie fermée', () => {
     render(<Harness system="availability" options={DATES} isClosed />)
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté")
     expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('ballot-progress')).not.toBeInTheDocument()
   })
 })
 
@@ -248,7 +261,7 @@ describe('Choisir une option', () => {
   })
 })
 
-describe('Noter', () => {
+describe('Noter — enregistrement à chaque tap (BAR-203)', () => {
   const SONGS = [opt('a', 1, { label: 'Morceau A' }), opt('b', 2, { label: 'Morceau B' })]
 
   it('5 étoiles de 44 px par option, texte obligatoire, « Effacer »', async () => {
@@ -269,16 +282,52 @@ describe('Noter', () => {
     expect(screen.getByTestId('ballot-rating-label-0')).toHaveTextContent('Pas noté')
   })
 
-  it('option non notée signalée « À noter » ; bulletin complet envoyé', async () => {
+  it('une note sur une seule option est enregistrée aussitôt ; l’autre reste « Pas noté » (pas un 0)', async () => {
     const user = userEvent.setup()
     render(<Harness system="rating" options={SONGS} />)
+    expect(screen.queryByTestId('ballot-submit')).not.toBeInTheDocument()
     await user.click(screen.getByTestId('ballot-star-0-5'))
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(screen.getByText('⚠ À noter')).toBeInTheDocument()
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'rating', ratings: { a: 5 } })
+    expect(screen.getByTestId('ballot-rating-label-1')).toHaveTextContent('Pas noté')
+    expect(screen.getByTestId('ballot-progress')).toHaveTextContent('1 option sur 2 notée')
+    expect(await screen.findByText(/Enregistré : 5\/5 pour Morceau A\./)).toBeInTheDocument()
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : 1 note donnée')
+    expect(screen.queryByText(/À noter/)).not.toBeInTheDocument()
+  })
+
+  it('effacer une note parmi d’autres renvoie le bulletin restant', async () => {
+    const user = userEvent.setup()
+    render(<Harness system="rating" options={SONGS} server={{ system: 'rating', ratings: { a: 4, b: 2 } }} />)
+    await user.click(screen.getByRole('button', { name: 'Effacer la note de Morceau B' }))
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'rating', ratings: { a: 4 } })
+    expect(deleteDecisionVote).not.toHaveBeenCalled()
+  })
+
+  it('effacer la dernière note retire le vote (membre non-votant)', async () => {
+    const user = userEvent.setup()
+    const onChanged = vi.fn()
+    render(<Harness system="rating" options={SONGS} server={{ system: 'rating', ratings: { a: 3 } }} onChanged={onChanged} />)
+    await user.click(screen.getByRole('button', { name: 'Effacer la note de Morceau A' }))
     expect(castDecisionBallot).not.toHaveBeenCalled()
-    await user.click(screen.getByTestId('ballot-star-1-1'))
-    expect(screen.getByTestId('ballot-progress')).toHaveTextContent('2 options sur 2 notées')
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'rating', ratings: { a: 5, b: 1 } })
+    expect(deleteDecisionVote).toHaveBeenCalledWith('d1', 'uid-ines', 'v1')
+    expect(await screen.findByText("Tu n'as pas encore voté.")).toBeInTheDocument()
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Note effacée pour Morceau A.')
+    expect(screen.queryByRole('button', { name: 'Retirer mon vote' })).not.toBeInTheDocument()
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('échec réseau sur une note : la note précédente revient, « Réessayer » sur la ligne', async () => {
+    const user = userEvent.setup()
+    castDecisionBallot.mockRejectedValueOnce(new Error('boom'))
+    render(<Harness system="rating" options={SONGS} server={{ system: 'rating', ratings: { b: 2 } }} />)
+    await user.click(screen.getByTestId('ballot-star-1-4'))
+    const error = await screen.findByTestId('ballot-row-error')
+    expect(error).toHaveTextContent("Ton choix n'a pas été enregistré.")
+    expect(screen.getByTestId('ballot-star-1-4').closest('li')).toContainElement(error)
+    expect(screen.getByTestId('ballot-rating-label-1')).toHaveTextContent('2 étoiles')
+    await user.click(within(error).getByRole('button', { name: 'Réessayer' }))
+    expect(castDecisionBallot.mock.calls[1][2]).toEqual({ system: 'rating', ratings: { b: 4 } })
+    expect(await screen.findByText(/Ton vote : 1 note donnée/)).toBeInTheDocument()
+    expect(screen.getByTestId('ballot-rating-label-1')).toHaveTextContent('4 étoiles')
   })
 })

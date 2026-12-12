@@ -391,10 +391,14 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
     expect(screen.queryByText('✓ Retenu')).toBeNull()
 
+    // Chaque tap enregistre le bulletin, partiel compris (BAR-203).
+    expect(screen.queryByTestId('ballot-submit')).toBeNull()
     await user.click(screen.getByTestId('ballot-date-0-yes'))
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes' } })
     await user.click(screen.getByTestId('ballot-date-1-no'))
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    await waitFor(() =>
+      expect(castDecisionBallot).toHaveBeenLastCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    )
   })
 
   it('close : verdict figé par la base, gagnante en tête du détail', async () => {
