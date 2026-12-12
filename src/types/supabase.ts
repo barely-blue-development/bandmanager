@@ -10,7 +10,7 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.1"
+    PostgrestVersion: "17.1"
   }
   graphql_public: {
     Tables: {
@@ -52,6 +52,7 @@ export type Database = {
           module: string
           occurred_at: string
         }
+        ComputedFields: never
         Insert: {
           actor_uid?: string | null
           changed_fields?: string[] | null
@@ -84,6 +85,7 @@ export type Database = {
           updated_at: string
           value: string
         }
+        ComputedFields: never
         Insert: {
           key: string
           updated_at?: string
@@ -104,6 +106,7 @@ export type Database = {
           last_login_at: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           auth_uid: string
           created_at?: string | null
@@ -138,6 +141,7 @@ export type Database = {
           role: Database["public"]["Enums"]["user_role"] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           color?: string | null
           created_at?: string | null
@@ -175,6 +179,7 @@ export type Database = {
           type: Database["public"]["Enums"]["captation_type"]
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number | null
           concert_id: string
@@ -246,6 +251,7 @@ export type Database = {
           id: string
           is_primary: boolean
         }
+        ComputedFields: never
         Insert: {
           concert_id: string
           contact_id: string
@@ -290,6 +296,7 @@ export type Database = {
           status: Database["public"]["Enums"]["equipment_check_status"] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           checked_at?: string | null
           checked_by?: string | null
@@ -350,6 +357,7 @@ export type Database = {
           id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           category: Database["public"]["Enums"]["concert_income_category"]
@@ -408,6 +416,7 @@ export type Database = {
           slot_start: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           artist_name: string
           concert_id: string
@@ -478,6 +487,7 @@ export type Database = {
           transaction_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           access_code?: string | null
           address?: string | null
@@ -545,6 +555,7 @@ export type Database = {
           status: Database["public"]["Enums"]["preparation_status"] | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           concert_id: string
@@ -587,6 +598,7 @@ export type Database = {
           reminder_sent_7_days_at: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           concert_id: string
@@ -643,6 +655,7 @@ export type Database = {
           source_table: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           amount?: number
           beneficiary: string
@@ -705,6 +718,7 @@ export type Database = {
           updated_at: string | null
           venue_id: string | null
         }
+        ComputedFields: never
         Insert: {
           cachet?: number | null
           concert_start_time?: string | null
@@ -781,6 +795,7 @@ export type Database = {
           label: string
           sort_order: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -809,6 +824,7 @@ export type Database = {
           role: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           created_by?: string | null
@@ -852,6 +868,7 @@ export type Database = {
           user_id: string
           word: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           updated_at?: string | null
@@ -879,15 +896,18 @@ export type Database = {
           content: string
           created_at: string
           decision_id: string
+          element_id: string | null
           id: string
           updated_at: string
           user_id: string
           version_id: string | null
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
           decision_id: string
+          element_id?: string | null
           id?: string
           updated_at?: string
           user_id: string
@@ -897,6 +917,7 @@ export type Database = {
           content?: string
           created_at?: string
           decision_id?: string
+          element_id?: string | null
           id?: string
           updated_at?: string
           user_id?: string
@@ -907,8 +928,43 @@ export type Database = {
             foreignKeyName: "decision_comments_decision_id_fkey"
             columns: ["decision_id"]
             isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_comments_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
             referencedRelation: "decisions"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_comments_element_fkey"
+            columns: ["element_id", "version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_elements"
+            referencedColumns: ["id", "version_id", "decision_id"]
+          },
+          {
+            foreignKeyName: "decision_comments_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id"]
+          },
+          {
+            foreignKeyName: "decision_comments_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["draft_version_id"]
+          },
+          {
+            foreignKeyName: "decision_comments_version_id_fkey"
+            columns: ["version_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["version_id"]
           },
           {
             foreignKeyName: "decision_comments_version_id_fkey"
@@ -916,6 +972,147 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "decision_versions"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_element_votes: {
+        Row: {
+          carried_from: string | null
+          comment: string | null
+          created_at: string
+          decision_id: string
+          element_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          value: Database["public"]["Enums"]["decision_element_vote_value"]
+          version_id: string
+          voter_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          carried_from?: string | null
+          comment?: string | null
+          created_at?: string
+          decision_id: string
+          element_id: string
+          id?: string
+          updated_at?: string
+          user_id: string
+          value: Database["public"]["Enums"]["decision_element_vote_value"]
+          version_id: string
+          voter_email: string
+        }
+        Update: {
+          carried_from?: string | null
+          comment?: string | null
+          created_at?: string
+          decision_id?: string
+          element_id?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+          value?: Database["public"]["Enums"]["decision_element_vote_value"]
+          version_id?: string
+          voter_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_element_votes_carried_from_fkey"
+            columns: ["carried_from"]
+            isOneToOne: false
+            referencedRelation: "decision_element_votes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_element_votes_element_fkey"
+            columns: ["element_id", "version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_elements"
+            referencedColumns: ["id", "version_id", "decision_id"]
+          },
+        ]
+      }
+      decision_elements: {
+        Row: {
+          caption: string | null
+          created_at: string
+          decision_id: string
+          drive_file_id: string | null
+          file_name: string | null
+          fingerprint: string
+          format: Database["public"]["Enums"]["publication_format"] | null
+          id: string
+          kind: Database["public"]["Enums"]["decision_element_kind"]
+          legacy_url: string | null
+          media_type: Database["public"]["Enums"]["media_type"] | null
+          mime_type: string | null
+          music_artist: string | null
+          music_title: string | null
+          music_url: string | null
+          position: number
+          publication_date: string | null
+          tags: string[] | null
+          version_id: string
+          decision_element_fingerprint: string | null
+        }
+        ComputedFields: "decision_element_fingerprint"
+        Insert: {
+          caption?: string | null
+          created_at?: string
+          decision_id: string
+          drive_file_id?: string | null
+          file_name?: string | null
+          fingerprint: string
+          format?: Database["public"]["Enums"]["publication_format"] | null
+          id?: string
+          kind: Database["public"]["Enums"]["decision_element_kind"]
+          legacy_url?: string | null
+          media_type?: Database["public"]["Enums"]["media_type"] | null
+          mime_type?: string | null
+          music_artist?: string | null
+          music_title?: string | null
+          music_url?: string | null
+          position: number
+          publication_date?: string | null
+          tags?: string[] | null
+          version_id: string
+        }
+        Update: {
+          caption?: string | null
+          created_at?: string
+          decision_id?: string
+          drive_file_id?: string | null
+          file_name?: string | null
+          fingerprint?: string
+          format?: Database["public"]["Enums"]["publication_format"] | null
+          id?: string
+          kind?: Database["public"]["Enums"]["decision_element_kind"]
+          legacy_url?: string | null
+          media_type?: Database["public"]["Enums"]["media_type"] | null
+          mime_type?: string | null
+          music_artist?: string | null
+          music_title?: string | null
+          music_url?: string | null
+          position?: number
+          publication_date?: string | null
+          tags?: string[] | null
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_elements_version_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id", "decision_id"]
+          },
+          {
+            foreignKeyName: "decision_elements_version_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_versions"
+            referencedColumns: ["id", "decision_id"]
           },
         ]
       }
@@ -929,6 +1126,7 @@ export type Database = {
           position: number
           version_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           date_at?: string | null
@@ -952,6 +1150,13 @@ export type Database = {
             foreignKeyName: "decision_options_version_fkey"
             columns: ["version_id", "decision_id"]
             isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id", "decision_id"]
+          },
+          {
+            foreignKeyName: "decision_options_version_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
             referencedRelation: "decision_versions"
             referencedColumns: ["id", "decision_id"]
           },
@@ -967,6 +1172,7 @@ export type Database = {
           migrated_at: string
           options_created: number
         }
+        ComputedFields: never
         Insert: {
           action: string
           ballots_inserted?: string[]
@@ -988,6 +1194,59 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "decision_reprise_dates_lot3_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: true
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_reprise_dates_lot3_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: true
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_reprise_publications_lot4: {
+        Row: {
+          action: string
+          decision_id: string
+          elements_created: string[]
+          latest_version_id: string | null
+          migrated_at: string
+          previous_auto_close: boolean | null
+          votes_created: string[]
+        }
+        ComputedFields: never
+        Insert: {
+          action: string
+          decision_id: string
+          elements_created?: string[]
+          latest_version_id?: string | null
+          migrated_at?: string
+          previous_auto_close?: boolean | null
+          votes_created?: string[]
+        }
+        Update: {
+          action?: string
+          decision_id?: string
+          elements_created?: string[]
+          latest_version_id?: string | null
+          migrated_at?: string
+          previous_auto_close?: boolean | null
+          votes_created?: string[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_reprise_publications_lot4_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: true
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_reprise_publications_lot4_decision_id_fkey"
             columns: ["decision_id"]
             isOneToOne: true
             referencedRelation: "decisions"
@@ -1012,6 +1271,7 @@ export type Database = {
           vote_system: Database["public"]["Enums"]["decision_vote_system"]
           voters_count: number
         }
+        ComputedFields: never
         Insert: {
           active_members_count: number
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
@@ -1049,8 +1309,22 @@ export type Database = {
             foreignKeyName: "decision_results_decision_id_fkey"
             columns: ["decision_id"]
             isOneToOne: true
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_results_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: true
             referencedRelation: "decisions"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_results_version_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id", "decision_id"]
           },
           {
             foreignKeyName: "decision_results_version_fkey"
@@ -1076,6 +1350,7 @@ export type Database = {
           google_drive_url: string | null
           id: string
           is_active: boolean
+          is_draft: boolean
           media_url: string | null
           music: string | null
           publication_date: string | null
@@ -1083,6 +1358,7 @@ export type Database = {
           title: string | null
           version_number: number
         }
+        ComputedFields: never
         Insert: {
           content_text?: string | null
           content_urls?: Json | null
@@ -1097,6 +1373,7 @@ export type Database = {
           google_drive_url?: string | null
           id?: string
           is_active?: boolean
+          is_draft?: boolean
           media_url?: string | null
           music?: string | null
           publication_date?: string | null
@@ -1118,6 +1395,7 @@ export type Database = {
           google_drive_url?: string | null
           id?: string
           is_active?: boolean
+          is_draft?: boolean
           media_url?: string | null
           music?: string | null
           publication_date?: string | null
@@ -1126,6 +1404,13 @@ export type Database = {
           version_number?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "decision_versions_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
           {
             foreignKeyName: "decision_versions_decision_id_fkey"
             columns: ["decision_id"]
@@ -1147,6 +1432,7 @@ export type Database = {
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
           voter_email: string | null
         }
+        ComputedFields: never
         Insert: {
           choice?: Json | null
           created_at?: string
@@ -1174,8 +1460,22 @@ export type Database = {
             foreignKeyName: "decision_votes_decision_id_fkey"
             columns: ["decision_id"]
             isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
             referencedRelation: "decisions"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id", "decision_id"]
           },
           {
             foreignKeyName: "decision_votes_version_id_decision_id_fkey"
@@ -1206,6 +1506,7 @@ export type Database = {
           updated_at: string
           vote_system: Database["public"]["Enums"]["decision_vote_system"]
         }
+        ComputedFields: never
         Insert: {
           allow_multiple?: boolean
           auto_close_when_all_voted?: boolean
@@ -1264,6 +1565,7 @@ export type Database = {
           stored_at_user_id: string | null
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           category?: Database["public"]["Enums"]["equipment_category"] | null
           created_at?: string | null
@@ -1339,6 +1641,7 @@ export type Database = {
           thread_id: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           contact_email?: string | null
           created_at?: string | null
@@ -1373,6 +1676,7 @@ export type Database = {
           service: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           access_token?: string | null
           expires_at?: number | null
@@ -1403,6 +1707,7 @@ export type Database = {
           user_id: string
           version_id: string
         }
+        ComputedFields: never
         Insert: {
           comment: string
           created_at?: string | null
@@ -1468,6 +1773,7 @@ export type Database = {
           type: Database["public"]["Enums"]["media_type"]
           version_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           duration?: number | null
@@ -1519,6 +1825,7 @@ export type Database = {
           version_group_id: string
           version_number: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           created_by?: string | null
@@ -1576,6 +1883,7 @@ export type Database = {
           user_id: string
           vote: number | null
         }
+        ComputedFields: never
         Insert: {
           card_id: string
           comment?: string | null
@@ -1615,6 +1923,7 @@ export type Database = {
           type: Database["public"]["Enums"]["publication_type"]
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           author_id?: string | null
           created_at?: string | null
@@ -1664,6 +1973,7 @@ export type Database = {
           updated_at: string
           user_agent: string | null
         }
+        ComputedFields: never
         Insert: {
           app_user_email: string
           auth: string
@@ -1709,6 +2019,7 @@ export type Database = {
           setlist_id: string
           song_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           order_index: number
@@ -1747,6 +2058,7 @@ export type Database = {
           name: string
           updated_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           created_by?: string | null
@@ -1781,6 +2093,7 @@ export type Database = {
           id: string
           title: string
         }
+        ComputedFields: never
         Insert: {
           artist?: string | null
           created_at?: string | null
@@ -1805,6 +2118,7 @@ export type Database = {
           is_primary: boolean | null
           venue_id: string
         }
+        ComputedFields: never
         Insert: {
           contact_id: string
           created_at?: string | null
@@ -1859,6 +2173,7 @@ export type Database = {
           updated_at: string | null
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           address?: string | null
           capacity?: number | null
@@ -1927,6 +2242,7 @@ export type Database = {
           vote: Database["public"]["Enums"]["decision_vote_value"] | null
           voter_email: string | null
         }
+        ComputedFields: never
         Insert: {
           choice?: Json | null
           created_at?: string | null
@@ -1954,8 +2270,22 @@ export type Database = {
             foreignKeyName: "decision_votes_decision_id_fkey"
             columns: ["decision_id"]
             isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
             referencedRelation: "decisions"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
+            columns: ["version_id", "decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_states"
+            referencedColumns: ["version_id", "decision_id"]
           },
           {
             foreignKeyName: "decision_votes_version_id_decision_id_fkey"
@@ -1965,6 +2295,68 @@ export type Database = {
             referencedColumns: ["id", "decision_id"]
           },
         ]
+      }
+      decision_element_states: {
+        Row: {
+          change: number | null
+          decision_id: string | null
+          element_id: string | null
+          kind: Database["public"]["Enums"]["decision_element_kind"] | null
+          my_vote:
+            | Database["public"]["Enums"]["decision_element_vote_value"]
+            | null
+          ok: number | null
+          pending: number | null
+          position: number | null
+          status: string | null
+          version_id: string | null
+          version_number: number | null
+          veto: number | null
+          voters_expected: number | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "decision_versions_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_versions_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      decision_publication_states: {
+        Row: {
+          blocked_count: number | null
+          changes_count: number | null
+          closed_at: string | null
+          created_by: string | null
+          deadline: string | null
+          deadline_passed: boolean | null
+          decision_id: string | null
+          decision_status: Database["public"]["Enums"]["decision_status"] | null
+          draft_version_id: string | null
+          elements_count: number | null
+          my_remaining_count: number | null
+          pending_count: number | null
+          published_at: string | null
+          published_url: string | null
+          state: string | null
+          validated_count: number | null
+          verdict: Database["public"]["Enums"]["decision_verdict"] | null
+          version_id: string | null
+          version_number: number | null
+          voters_expected: number | null
+        }
+        ComputedFields: never
+        Relationships: []
       }
     }
     Functions: {
@@ -2015,6 +2407,7 @@ export type Database = {
           google_drive_url: string | null
           id: string
           is_active: boolean
+          is_draft: boolean
           media_url: string | null
           music: string | null
           publication_date: string | null
@@ -2028,6 +2421,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      approve_remaining_elements: {
+        Args: { p_decision_id: string; p_version_id: string }
+        Returns: number
       }
       cast_decision_ballot: {
         Args: { p_choice: Json; p_decision_id: string; p_version_id: string }
@@ -2070,6 +2467,34 @@ export type Database = {
         SetofOptions: {
           from: "*"
           to: "decision_votes"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      cast_element_vote: {
+        Args: {
+          p_comment?: string
+          p_decision_id: string
+          p_element_id: string
+          p_value: Database["public"]["Enums"]["decision_element_vote_value"]
+          p_version_id: string
+        }
+        Returns: {
+          carried_from: string | null
+          comment: string | null
+          created_at: string
+          decision_id: string
+          element_id: string
+          id: string
+          updated_at: string
+          user_id: string
+          value: Database["public"]["Enums"]["decision_element_vote_value"]
+          version_id: string
+          voter_email: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_element_votes"
           isOneToOne: true
           isSetofReturn: false
         }
@@ -2185,6 +2610,81 @@ export type Database = {
         }
         Returns: Record<string, unknown>
       }
+      decision_element_fingerprint: {
+        Args: {
+          e: Omit<
+            Database["public"]["Tables"]["decision_elements"]["Row"],
+            Database["public"]["Tables"]["decision_elements"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
+      decision_element_review_counts: {
+        Args: { p_version_id: string }
+        Returns: {
+          change: number
+          element_id: string
+          kind: Database["public"]["Enums"]["decision_element_kind"]
+          ok: number
+          pending: number
+          position: number
+          status: string
+          veto: number
+          voters_expected: number
+        }[]
+      }
+      decision_element_review_tally: {
+        Args: { p_version_id: string }
+        Returns: {
+          change: number
+          element_id: string
+          kind: Database["public"]["Enums"]["decision_element_kind"]
+          my_vote: Database["public"]["Enums"]["decision_element_vote_value"]
+          ok: number
+          pending: number
+          position: number
+          status: string
+          veto: number
+          voters_expected: number
+        }[]
+      }
+      decision_expected_voters: {
+        Args: { p_decision_id: string }
+        Returns: string[]
+      }
+      decision_freeze_publication: {
+        Args: {
+          p_closed_at?: string
+          p_closed_by?: string
+          p_decision_id: string
+          p_extra?: Json
+          p_migrated?: boolean
+          p_reason: Database["public"]["Enums"]["decision_close_reason"]
+          p_verdict: Database["public"]["Enums"]["decision_verdict"]
+        }
+        Returns: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by: string | null
+          created_at: string
+          decision_id: string
+          migrated: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id: string | null
+          version_number: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_results"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       decision_freeze_result: {
         Args: {
           p_closed_at?: string
@@ -2217,6 +2717,7 @@ export type Database = {
         }
       }
       decision_has_votes: { Args: { p_decision_id: string }; Returns: boolean }
+      decision_is_author: { Args: { p_decision_id: string }; Returns: boolean }
       decision_latest_version_id: {
         Args: { p_decision_id: string }
         Returns: string
@@ -2232,7 +2733,7 @@ export type Database = {
         Args: { p_version_id: string }
         Returns: boolean
       }
-      decisions_close_due: { Args: never; Returns: number }
+      decisions_close_due: { Args: Record<PropertyKey, never>; Returns: number }
       get_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -2263,21 +2764,74 @@ export type Database = {
           occurred_at: string
         }[]
       }
-      get_user_email: { Args: never; Returns: string }
+      get_user_email: { Args: Record<PropertyKey, never>; Returns: string }
       identite_visible_par_membre: {
         Args: { p_email: string }
         Returns: boolean
       }
-      is_active_user: { Args: never; Returns: boolean }
-      is_admin_user: { Args: never; Returns: boolean }
-      log_sign_out: { Args: never; Returns: undefined }
-      purge_activity_log: {
-        Args: { p_older_than?: unknown }
-        Returns: number
+      is_active_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      is_admin_user: { Args: Record<PropertyKey, never>; Returns: boolean }
+      log_sign_out: { Args: Record<PropertyKey, never>; Returns: undefined }
+      mark_publication_published: {
+        Args: {
+          p_decision_id: string
+          p_published_at?: string
+          p_published_url?: string
+        }
+        Returns: {
+          active_members_count: number
+          close_reason: Database["public"]["Enums"]["decision_close_reason"]
+          closed_at: string
+          closed_by: string | null
+          created_at: string
+          decision_id: string
+          migrated: boolean
+          non_voters_count: number
+          tally: NonNullable<Json>
+          verdict: Database["public"]["Enums"]["decision_verdict"]
+          version_id: string | null
+          version_number: number | null
+          vote_system: Database["public"]["Enums"]["decision_vote_system"]
+          voters_count: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "decision_results"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
+      publication_content_error: { Args: { p_content: Json }; Returns: string }
+      publication_default_deadline: {
+        Args: { p_publication_date: string }
+        Returns: string
+      }
+      publication_diff: { Args: { p_decision_id: string }; Returns: Json }
+      publication_version_error: {
+        Args: { p_version_id: string }
+        Returns: string
+      }
+      purge_activity_log: { Args: { p_older_than?: string }; Returns: number }
       retract_decision_vote: {
         Args: { p_decision_id: string; p_version_id?: string }
         Returns: boolean
+      }
+      save_publication: {
+        Args: {
+          p_client_request_id?: string
+          p_content?: Json
+          p_decision_id?: string
+          p_title?: string
+        }
+        Returns: Json
+      }
+      submit_publication: {
+        Args: {
+          p_deadline?: string
+          p_decision_id: string
+          p_version_id: string
+        }
+        Returns: Json
       }
     }
     Enums: {
@@ -2303,8 +2857,15 @@ export type Database = {
         | "completed"
         | "cancelled"
       decision_close_reason: "manual" | "auto_deadline" | "auto_all_voted"
+      decision_element_kind:
+        | "media"
+        | "caption"
+        | "tags"
+        | "music"
+        | "publication_date"
+      decision_element_vote_value: "ok" | "change" | "veto"
       decision_privacy: "nominative" | "anonymous"
-      decision_status: "open" | "closed"
+      decision_status: "open" | "closed" | "draft"
       decision_subject:
         | "question"
         | "date"
@@ -2324,11 +2885,14 @@ export type Database = {
         | "selected"
         | "tie"
         | "no_result"
+        | "published"
+        | "withdrawn"
       decision_vote_system:
         | "approve_reject"
         | "availability"
         | "choice"
         | "rating"
+        | "element_review"
       decision_vote_value: "approve" | "reject" | "abstain"
       equipment_category:
         | "instrument"
@@ -2350,6 +2914,7 @@ export type Database = {
         | "in_progress"
         | "completed"
         | "overdue"
+      publication_format: "post" | "story" | "reel"
       publication_status:
         | "draft"
         | "in_review"
@@ -2376,12 +2941,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2405,11 +2970,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2430,11 +2995,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2455,11 +3020,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2472,11 +3037,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -2516,8 +3081,16 @@ export const Constants = {
         "cancelled",
       ],
       decision_close_reason: ["manual", "auto_deadline", "auto_all_voted"],
+      decision_element_kind: [
+        "media",
+        "caption",
+        "tags",
+        "music",
+        "publication_date",
+      ],
+      decision_element_vote_value: ["ok", "change", "veto"],
       decision_privacy: ["nominative", "anonymous"],
-      decision_status: ["open", "closed"],
+      decision_status: ["open", "closed", "draft"],
       decision_subject: [
         "question",
         "date",
@@ -2533,8 +3106,22 @@ export const Constants = {
         "binary",
         "google_drive",
       ],
-      decision_verdict: ["adopted", "rejected", "selected", "tie", "no_result"],
-      decision_vote_system: ["approve_reject", "availability", "choice", "rating"],
+      decision_verdict: [
+        "adopted",
+        "rejected",
+        "selected",
+        "tie",
+        "no_result",
+        "published",
+        "withdrawn",
+      ],
+      decision_vote_system: [
+        "approve_reject",
+        "availability",
+        "choice",
+        "rating",
+        "element_review",
+      ],
       decision_vote_value: ["approve", "reject", "abstain"],
       equipment_category: [
         "instrument",
@@ -2558,6 +3145,7 @@ export const Constants = {
         "completed",
         "overdue",
       ],
+      publication_format: ["post", "story", "reel"],
       publication_status: [
         "draft",
         "in_review",
@@ -2573,4 +3161,3 @@ export const Constants = {
     },
   },
 } as const
-

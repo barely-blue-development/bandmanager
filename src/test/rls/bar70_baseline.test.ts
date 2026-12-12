@@ -75,16 +75,26 @@ const PROD_04_12 = {
 // rejeu PGlite, puis confirmée sur la base de test le 12/12/2026 après
 // application à la même version : total c732a4704d8f089727b81e72ac146779,
 // identique composante par composante.
+// Puis 20261212200000, 20261212200100 et 20261212200200 (BAR-213, lot 4) :
+// relevée sur la base de test le 12/12/2026 après application aux mêmes
+// versions ; total 054bd3c089c16d82e443522dadf3d730, identique au rejeu PGlite.
+// Revue sécurité BAR-212 §8 (D9) : id Drive borné à 128, liens musique et publié https,
+// ancien lien http(s) ; réappliquées sur la base de test le 12/12/2026 aux mêmes
+// versions (retour arrière puis rejeu) ; total 4bf2edf928a774aa3e74e94a40c4f591,
+// identique au rejeu PGlite composante par composante.
+// Puis 20261212200150_decisions_lot4_brouillons_durcissement (BAR-222) : appliquée
+// sur la base de test le 12/12/2026 à la même version (après 200200, déjà en place) ;
+// total 5f4b05944d39c82bd73a0034cfaf9b0d, identique au rejeu PGlite composante par composante.
 const BASE_TEST_08_12 = {
-  colonnes: '1fb80952cef717df4740a903914ad142',
-  contraintes: 'ee9f55b80c2c39562483d44f21d24c39',
-  fonctions: '229d0202fc371b5ebb45d58013c0a38e',
-  index: '6f32881a6627e8b5ae1d622c3e9a5621',
-  politiques: '5a06bcaa749bc42d8942b12b7aaab336',
-  'rls+droits tables': 'a41a2cf076bc921b0d849f17ecc5402f',
-  triggers: '9e1f00b10ccb808b337f5a1a270d2d21',
-  types: '196251ea0a23ad7aac02f35c2f62e5e0',
-  total: 'c732a4704d8f089727b81e72ac146779',
+  colonnes: '693d0ab51c1df3723e6b7bc93418c01e',
+  contraintes: '08e03f4abad07072dc9acd1c2ccda824',
+  fonctions: '76171ed32662d040c730f849b74b919b',
+  index: 'ea6b3d04c589bd6dcd227c098cc94ae1',
+  politiques: 'a65fd2946f84de99804512558049b385',
+  'rls+droits tables': '25a3bb893f2dda69cfbdb0cad1b4ce09',
+  triggers: 'd4b1baaa733891fea2be0afc0ec002f7',
+  types: '0f2c48f0176ee8d4145b48b43ddf60e2',
+  total: '5f4b05944d39c82bd73a0034cfaf9b0d',
 }
 
 async function baseVierge() {
