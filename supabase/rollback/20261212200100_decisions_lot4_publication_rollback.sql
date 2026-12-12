@@ -4,6 +4,8 @@
 -- Préalables :
 --   1. si 20261212200200 (reprise des publications) a été appliquée, appliquer
 --      d'abord supabase/rollback/20261212200200_decisions_lot4_reprise_publications_rollback.sql ;
+--   1 bis. puis, si 20261212200150 a été appliquée,
+--      supabase/rollback/20261212200150_decisions_lot4_brouillons_durcissement_rollback.sql ;
 --   2. aucune décision ne doit utiliser le système element_review ni être en
 --      brouillon : sinon ce script s'arrête sans rien changer (ces publications,
 --      leurs éléments, votes et résultats figés seraient perdus ; les supprimer
