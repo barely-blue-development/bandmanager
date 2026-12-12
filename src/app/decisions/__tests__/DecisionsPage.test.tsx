@@ -171,3 +171,18 @@ describe('DecisionsPage — lot 2 (BAR-141)', () => {
     expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines')
   })
 })
+
+describe('DecisionsPage — lot 3, template_type absent (BAR-170)', () => {
+  it('affiche la liste quand une décision n’a pas de template_type (sujet seul)', async () => {
+    const sansModele = {
+      ...decision('d', 'Couleur du merch'),
+      template_type: null,
+      subject: 'options',
+      vote_system: 'choice',
+    } as unknown as Decision
+    listDecisions.mockResolvedValue([decision('a', 'Affiche du concert'), sansModele])
+    renderPage()
+    expect(await screen.findByText('Couleur du merch')).toBeInTheDocument()
+    expect(screen.getByText('Affiche du concert')).toBeInTheDocument()
+  })
+})
