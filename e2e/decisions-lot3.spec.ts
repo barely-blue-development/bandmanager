@@ -29,7 +29,7 @@ test.describe('Décisions lot 3 (E2E mode)', () => {
     await reset(page)
   })
 
-  test('Disponibilités : dates à l’heure de Paris, bulletin complet puis modifiable', async ({ page }) => {
+  test('Disponibilités : dates à l’heure de Paris, chaque tap enregistré, bulletin partiel accepté', async ({ page }) => {
     await openDecision(page, 'e2e-dispo', 'Date de la répétition générale')
     const ballot = page.getByTestId('ballot-availability')
     await expect(ballot).toBeVisible()
@@ -40,22 +40,23 @@ test.describe('Décisions lot 3 (E2E mode)', () => {
     await expect(ballot).toContainText('dim. 28 mars · 00:30')
     await expect(ballot).toContainText('ven. 2 avr. · 20:30')
 
+    // Pas de bouton Valider (BAR-203) : chaque réponse part aussitôt.
+    await expect(page.getByTestId('ballot-submit')).toHaveCount(0)
     await expectTouchTarget(page, 'ballot-date-0-yes')
     await page.getByTestId('ballot-date-0-yes').click()
-    await page.getByTestId('ballot-date-1-maybe').click()
     await expect(page.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('my-vote-status')).toContainText('Ton vote : 1 Oui')
+    await page.getByTestId('ballot-date-1-maybe').click()
+    await expect(page.getByTestId('my-vote-status')).toContainText('Ton vote : 1 Oui, 1 Si besoin')
     await expect(page.getByTestId('ballot-progress')).toBeVisible()
 
-    await page.getByTestId('ballot-date-2-no').click()
-    await page.getByTestId('ballot-submit').click()
-    await expect(page.getByTestId('ballot-edit')).toBeVisible()
-
-    // Le bulletin est conservé au rechargement.
+    // Le bulletin partiel est conservé au rechargement ; la date sans réponse reste vide.
     await page.reload()
-    await expect(page.getByTestId('ballot-edit')).toBeVisible()
-    await page.getByTestId('ballot-edit').click()
+    await expect(page.getByTestId('ballot-date-0-yes')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('ballot-date-1-maybe')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('ballot-date-2-no')).toHaveAttribute('aria-checked', 'true')
+    for (const value of ['yes', 'maybe', 'no']) {
+      await expect(page.getByTestId(`ballot-date-2-${value}`)).toHaveAttribute('aria-checked', 'false')
+    }
   })
 
   test('Choisir une option (choix unique) : une seule option cochée à la fois', async ({ page }) => {
@@ -83,22 +84,24 @@ test.describe('Décisions lot 3 (E2E mode)', () => {
     await expect(page.getByTestId('ballot-edit')).toBeVisible()
   })
 
-  test('Noter : étoiles par option, effacer une note', async ({ page }) => {
+  test('Noter : une note suffit, effacer la dernière retire le vote', async ({ page }) => {
     await openDecision(page, 'e2e-note', 'Visuels de l’affiche')
     await expect(page.getByTestId('ballot-rating')).toBeVisible()
+    await expect(page.getByTestId('ballot-submit')).toHaveCount(0)
     await expectTouchTarget(page, 'ballot-star-0-4')
 
     await page.getByTestId('ballot-star-0-4').click()
     await expect(page.getByTestId('ballot-star-0-4')).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('ballot-rating-label-0')).toContainText('4')
+    await expect(page.getByTestId('ballot-rating-label-1')).toContainText('Pas noté')
+    await expect(page.getByTestId('my-vote-status')).toContainText('Ton vote : 1 note donnée')
+
+    await page.reload()
+    await expect(page.getByTestId('ballot-star-0-4')).toHaveAttribute('aria-checked', 'true')
 
     await page.getByRole('button', { name: 'Effacer la note de Visuel A' }).click()
     await expect(page.getByTestId('ballot-star-0-4')).toHaveAttribute('aria-checked', 'false')
-
-    await page.getByTestId('ballot-star-0-5').click()
-    await page.getByTestId('ballot-star-1-2').click()
-    await page.getByTestId('ballot-submit').click()
-    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+    await expect(page.getByTestId('my-vote-status')).toContainText("Tu n'as pas encore voté.")
   })
 
   test('Verdicts figés : date retenue, égalité, option retenue', async ({ page }) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -392,10 +392,44 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(screen.getByText('Résultats provisoires')).toBeInTheDocument()
     expect(screen.queryByText('✓ Retenu')).toBeNull()
 
+    // Chaque tap enregistre le bulletin, partiel compris (BAR-203).
+    expect(screen.queryByTestId('ballot-submit')).toBeNull()
     await user.click(screen.getByTestId('ballot-date-0-yes'))
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes' } })
     await user.click(screen.getByTestId('ballot-date-1-no'))
-    await user.click(screen.getByTestId('ballot-submit'))
-    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    await waitFor(() =>
+      expect(castDecisionBallot).toHaveBeenLastCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    )
+  })
+
+  it('relectures dans le désordre : la plus ancienne est ignorée, aucune réponse perdue en base', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue(availability)
+    listDecisionOptions.mockResolvedValue(dateOptions)
+    await renderPage()
+
+    const r1 = deferred<unknown[]>()
+    const r2 = deferred<unknown[]>()
+    listDecisionVotes.mockReturnValueOnce(r1.promise).mockReturnValueOnce(r2.promise)
+    const mine = (answers: Record<string, string>) => [
+      vote({ user_id: 'uid-ines', version_id: 'v2', choice: { availability: answers } }),
+    ]
+
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await waitFor(() => expect(listDecisionVotes).toHaveBeenCalledTimes(2)) // relecture R1
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    await waitFor(() => expect(listDecisionVotes).toHaveBeenCalledTimes(3)) // relecture R2
+
+    // R2 (la plus récente) répond d'abord, puis R1 avec le bulletin plus ancien.
+    await act(async () => r2.resolve(mine({ sam: 'yes', dim: 'no' })))
+    await act(async () => r1.resolve(mine({ sam: 'yes' })))
+    expect(screen.getByTestId('ballot-date-1-no')).toHaveAttribute('aria-checked', 'true')
+
+    // Le tap suivant part du bulletin à jour : la réponse de la date 2 est conservée.
+    await user.click(screen.getByTestId('ballot-date-0-maybe'))
+    await waitFor(() =>
+      expect(castDecisionBallot).toHaveBeenLastCalledWith('d1', 'v2', { system: 'availability', answers: { sam: 'maybe', dim: 'no' } })
+    )
   })
 
   it('close : verdict figé par la base, gagnante en tête du détail', async () => {
