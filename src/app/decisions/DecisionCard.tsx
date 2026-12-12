@@ -4,7 +4,6 @@ import { EyeOff, Hourglass, Lock, RotateCcw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
   isDecisionDeadlineReached,
-  TEMPLATE_CONFIG,
   VOTE_CONFIG,
   type Decision,
   type DecisionResult,
@@ -13,7 +12,7 @@ import {
 import { isOptionSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { cardVerdict } from './decision-results-ui'
-import { formatDeadline, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS, VERDICT_STYLES } from './decision-ui'
+import { decisionKindBadge, formatDeadline, VERDICT_STYLES } from './decision-ui'
 
 interface DecisionCardProps {
   decision: Decision
@@ -41,7 +40,7 @@ export function DecisionCard({
   revote = false,
   now,
 }: DecisionCardProps) {
-  const Icon = TEMPLATE_ICONS[decision.template_type]
+  const kind = decisionKindBadge(decision)
   const isClosed = decision.status === 'closed'
   const closing = !isClosed && isDecisionDeadlineReached(decision.deadline, now)
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
@@ -58,10 +57,12 @@ export function DecisionCard({
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="gap-1.5 font-medium">
-          <Icon className={cn('h-3.5 w-3.5', TEMPLATE_ICON_COLOR[decision.template_type])} aria-hidden="true" />
-          {TEMPLATE_CONFIG[decision.template_type].label}
-        </Badge>
+        {kind && (
+          <Badge variant="outline" className="gap-1.5 font-medium" data-testid="decision-kind">
+            <kind.Icon className={cn('h-3.5 w-3.5', kind.iconColor)} aria-hidden="true" />
+            {kind.label}
+          </Badge>
+        )}
         {isClosed && (
           // Verdict figé par la base ; « Clôturée » seulement si le résultat n'a pas pu être lu.
           <Badge

@@ -4,12 +4,12 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Decision, DecisionVersion } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
-import { formatShortDate } from '../decision-ui'
+import { formatShortDate, isDateDecision } from '../decision-ui'
 import { isOptionSystem } from '@/lib/decision-systems'
 import { VersionContent } from './VersionContent'
 
 function versionLabel(decision: Decision, v: DecisionVersion): string {
-  if (decision.template_type === 'date' && v.date_option) return formatShortDate(v.date_option)
+  if (isDateDecision(decision) && v.date_option) return formatShortDate(v.date_option)
   return `V${v.version_number}${v.title ? ` — ${v.title}` : ''}`
 }
 

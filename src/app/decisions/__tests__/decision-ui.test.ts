@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
-import { approveRejectVerdict, closeReasonLabel, isDeadlinePassed, isDeadlineSoon } from '@/app/decisions/decision-ui'
+import {
+  approveRejectVerdict,
+  closeReasonLabel,
+  decisionKindBadge,
+  isDateDecision,
+  isDeadlinePassed,
+  isDeadlineSoon,
+} from '@/app/decisions/decision-ui'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -123,5 +130,24 @@ describe('closeReasonLabel (BAR-141)', () => {
     expect(closeReasonLabel('auto_all_voted', null)).toMatch(/tout le monde a voté/)
     expect(closeReasonLabel('manual', 'Paul')).toBe('clôturée par Paul')
     expect(closeReasonLabel('manual', null)).toBeNull()
+  })
+})
+
+describe('decisionKindBadge / isDateDecision (BAR-198)', () => {
+  it('gabarit présent : libellé du gabarit', () => {
+    expect(decisionKindBadge({ template_type: 'binary', subject: 'question' })?.label).toBe('Oui / Non')
+  })
+  it('gabarit NULL : repli sur le sujet', () => {
+    expect(decisionKindBadge({ template_type: null, subject: 'date' })?.label).toBe('Date')
+    expect(decisionKindBadge({ template_type: null, subject: 'options' })?.label).toBe('Options')
+  })
+  it('ni gabarit ni sujet connu : pas de badge', () => {
+    expect(decisionKindBadge({ template_type: null, subject: 'inconnu' as never })).toBeNull()
+  })
+  it('décision « date » : par le gabarit, ou par le sujet sans gabarit', () => {
+    expect(isDateDecision({ template_type: 'date', subject: 'date' })).toBe(true)
+    expect(isDateDecision({ template_type: null, subject: 'date' })).toBe(true)
+    expect(isDateDecision({ template_type: 'binary', subject: 'date' })).toBe(false)
+    expect(isDateDecision({ template_type: null, subject: 'options' })).toBe(false)
   })
 })

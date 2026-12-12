@@ -27,11 +27,11 @@ export interface Decision {
   title: string
   description: string | null
   /**
-   * Ancien gabarit, gardé en lecture pendant la transition. Nullable en base depuis
-   * BAR-140 (décision créée par sujet seul, ex. `options`) : l'écran doit s'appuyer
-   * sur `subject` (BAR-141) avant de créer des décisions sans gabarit.
+   * Ancien gabarit, gardé en lecture pendant la transition. NULL pour une décision créée
+   * par sujet seul (BAR-140 / BAR-168, ex. `options`) : l'écran se replie alors sur
+   * `subject` (`decisionKindBadge`, BAR-198).
    */
-  template_type: DecisionTemplateType
+  template_type: DecisionTemplateType | null
   subject: DecisionSubject
   vote_system: DecisionVoteSystem
   privacy: DecisionPrivacy

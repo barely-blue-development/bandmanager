@@ -186,3 +186,14 @@ describe('DecisionsPage — lot 3, template_type absent (BAR-170)', () => {
     expect(screen.getByText('Affiche du concert')).toBeInTheDocument()
   })
 })
+
+describe('DecisionsPage — badge des décisions sans gabarit (BAR-198)', () => {
+  it('le badge reprend le sujet quand template_type est NULL', async () => {
+    const sansModele = { ...decision('d', 'Date du concert de Lyon'), template_type: null, subject: 'date' } as unknown as Decision
+    listDecisions.mockResolvedValue([sansModele])
+    renderPage()
+    const titre = await screen.findByText('Date du concert de Lyon')
+    expect(titre.closest('a')).toHaveTextContent('Date')
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent(/^Date$/)
+  })
+})

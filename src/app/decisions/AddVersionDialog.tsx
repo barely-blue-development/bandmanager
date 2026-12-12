@@ -33,7 +33,8 @@ export interface VersionDraft {
 interface Props {
   open: boolean
   onOpenChange: (v: boolean) => void
-  templateType: DecisionTemplateType
+  /** NULL pour une décision créée par sujet seul (BAR-198) : champs génériques. */
+  templateType: DecisionTemplateType | null
   versionNumber: number
   onSubmit: (draft: VersionDraft) => Promise<void>
   isSubmitting: boolean
@@ -61,7 +62,7 @@ function votesLabel(n: number): string {
   return `${n} vote${n > 1 ? 's' : ''}`
 }
 
-const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
+const isSocial = (t: DecisionTemplateType | null) => t === 'story' || t === 'post' || t === 'reel'
 
 export function AddVersionDialog({
   open,
@@ -183,7 +184,8 @@ export function AddVersionDialog({
       <DialogContent className="max-w-lg border-border bg-background">
         <DialogHeader>
           <DialogTitle>
-            Ajouter une version — V{versionNumber} ({TEMPLATE_CONFIG[templateType].label})
+            Ajouter une version — V{versionNumber}
+            {templateType && ` (${TEMPLATE_CONFIG[templateType].label})`}
           </DialogTitle>
         </DialogHeader>
 
