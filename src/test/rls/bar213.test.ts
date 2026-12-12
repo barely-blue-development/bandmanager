@@ -23,6 +23,7 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 const AVANT_REPRISE = MIGRATIONS.slice(0, MIGRATIONS.indexOf(REPRISE))
 const APRES_REPRISE = MIGRATIONS.slice(MIGRATIONS.indexOf(REPRISE) + 1)
 const RB_REPRISE = read('supabase/rollback/20261212200200_decisions_lot4_reprise_publications_rollback.sql')
+const RB_DURCISSEMENT = read('supabase/rollback/20261212200150_decisions_lot4_brouillons_durcissement_rollback.sql')
 const RB_PUBLICATION = read('supabase/rollback/20261212200100_decisions_lot4_publication_rollback.sql')
 const RB_TYPES = read('supabase/rollback/20261212200000_decisions_lot4_types_rollback.sql')
 
@@ -954,6 +955,8 @@ describe('BAR-213 : reprise des Story / Post / Reel', () => {
     expect(await val<number>(db, `select count(*)::int as v from public.decision_elements`)).toBe(0)
     expect(await val<string>(db, EMPREINTE_VOTES)).toBe(votesAvant)
 
+    // Durcissement BAR-222, défait avant le système.
+    await db.exec(RB_DURCISSEMENT)
     // Une publication créée par l'écran bloque le retour arrière du système.
     const p = await envoyee(db)
     await refus(db.exec(RB_PUBLICATION), /BAR-213 retour arrière : 1 publication/)
@@ -966,6 +969,7 @@ describe('BAR-213 : reprise des Story / Post / Reel', () => {
 
     // Rejeu complet (le lot 3 et Pour / Contre sont intacts).
     await db.exec(read('supabase/migrations/20261212200100_decisions_lot4_publication.sql'))
+    await db.exec(read('supabase/migrations/20261212200150_decisions_lot4_brouillons_durcissement.sql'))
     await db.exec(read(`supabase/migrations/${REPRISE}`))
     expect(await val<string>(db, `select vote_system::text as v from public.decisions where id = $1`, [D(1)])).toBe('element_review')
   })
