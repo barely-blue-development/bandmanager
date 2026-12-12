@@ -461,6 +461,8 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(rows[0]).toHaveTextContent('dim. 13 déc. · 18:00')
     expect(rows[0]).toHaveTextContent('✓ Retenu')
     expect(rows[1]).toHaveTextContent('3 Oui · 1 Si besoin · 1 Non')
+    // Légende de la barre empilée (BAR-207, remarque 1 de Susan).
+    expect(screen.getByTestId('availability-legend')).toHaveTextContent('OuiSi besoinNon')
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Vote clos — tu n'as pas voté")
   })
 

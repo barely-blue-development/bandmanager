@@ -254,17 +254,59 @@ export function isDraftDeadlinePast(deadline: string, now: Date = new Date()): b
   }
 }
 
-/** Système proposé d'après le sujet (maquettes BAR-167 §1) : Date → Disponibilités. */
-export function suggestedSystem(template: DecisionTemplateType | null): VoteSystem {
-  return template === 'date' ? 'availability' : 'approve_reject'
+/** Titre sans accents ni majuscules, découpé en mots (« Répét' » → « repet »). */
+function titleWords(title: string): string[] {
+  return title
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase('fr')
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+const MONTHS = /^(janv|fevr?|mars|avr|mai|juin|juil|aout|sept|oct|nov|dec)/
+
+/** Le titre contient une date écrite : « 12/03 », « 12.03.27 », « 15 mai », « 1er déc. ». */
+function titleHasDate(title: string, words: string[]): boolean {
+  if (/\b\d{1,2}\s*[/.-]\s*\d{1,2}\b/.test(title)) return true
+  return words.some((w, i) => /^\d{1,2}(er)?$/.test(w) && MONTHS.test(words[i + 1] ?? ''))
+}
+
+const AVAILABILITY_WORDS = new Set(['date', 'dates', 'quand'])
+const RATING_WORDS = new Set(['noter', 'note', 'notes', 'notez'])
+const CHOICE_WORDS = new Set([
+  'quel', 'quelle', 'quels', 'quelles', 'lequel', 'laquelle', 'lesquels', 'lesquelles', 'choisir', 'choix', 'entre',
+])
+
+/** Sujets « contenu à valider » : une date dans leur titre est une date de publication. */
+const CONTENT_TEMPLATES: readonly DecisionTemplateType[] = ['story', 'post', 'reel', 'google_drive']
+
+/**
+ * Système proposé d'après le titre et le sujet (parcours lot 3 §1, règles simples, sans IA).
+ * Dans l'ordre : mots de dates (« quand », « dispo », « répét' »…) → Disponibilités ;
+ * « noter », « préférés »… → Noter ; « quel », « lequel », « entre »… → Choisir ; puis une
+ * date écrite dans le titre (sauf sujet de contenu) ou le sujet Date → Disponibilités ;
+ * sinon Pour / Contre. Ce n'est qu'une proposition : la carte touchée gagne toujours.
+ */
+export function suggestedSystem(template: DecisionTemplateType | null, title = ''): VoteSystem {
+  const words = titleWords(title)
+  if (words.some((w) => AVAILABILITY_WORDS.has(w) || /^dispo(s|nibles?|nibilites?)?$/.test(w) || w.startsWith('repet'))) return 'availability'
+  if (words.some((w) => RATING_WORDS.has(w) || w.startsWith('prefere'))) return 'rating'
+  if (words.some((w) => CHOICE_WORDS.has(w))) return 'choice'
+  if (template === 'date') return 'availability'
+  if (!(template && CONTENT_TEMPLATES.includes(template)) && titleHasDate(title, words)) return 'availability'
+  return 'approve_reject'
 }
 
 /**
  * Système retenu pour le brouillon : celui de la carte touchée, sinon celui proposé.
  * `optionSystems = false` (base sans la migration du lot 3) ramène à Pour / Contre.
  */
-export function draftSystem(draft: Pick<DecisionDraft, 'system' | 'template'>, optionSystems = true): VoteSystem {
-  const system = draft.system ?? suggestedSystem(draft.template)
+export function draftSystem(
+  draft: Pick<DecisionDraft, 'system' | 'template'> & { title?: string },
+  optionSystems = true
+): VoteSystem {
+  const system = draft.system ?? suggestedSystem(draft.template, draft.title)
   return !optionSystems && isOptionSystem(system) ? 'approve_reject' : system
 }
 

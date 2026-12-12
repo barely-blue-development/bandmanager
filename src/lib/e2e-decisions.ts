@@ -88,17 +88,30 @@ function options(decisionId: string, drafts: DecisionOptionDraft[], versionId = 
   }))
 }
 
-function result(decisionId: string, system: Decision['vote_system'], verdict: DecisionResult['verdict'], tally: unknown): DecisionResult {
+/** Membres du groupe E2E : l'utilisateur connecté et `OTHER_MEMBER`. */
+const E2E_MEMBERS = 2
+
+/**
+ * Résultat figé. Le nombre de votants vient du décompte (`tally.voters`) : la fiche et le
+ * détail disent la même chose (BAR-207, « 1 votant » mais « 2 notes » sur une option).
+ */
+function result(
+  decisionId: string,
+  system: Decision['vote_system'],
+  verdict: DecisionResult['verdict'],
+  tally: { voters: number } & Record<string, unknown>
+): DecisionResult {
+  const voters = tally.voters
   return {
     decision_id: decisionId,
     version_id: `${decisionId}-v1`,
     version_number: 1,
     vote_system: system,
     verdict,
-    tally: tally as DecisionResult['tally'],
-    voters_count: 1,
-    active_members_count: 1,
-    non_voters_count: 0,
+    tally: tally as unknown as DecisionResult['tally'],
+    voters_count: voters,
+    active_members_count: Math.max(E2E_MEMBERS, voters),
+    non_voters_count: Math.max(0, E2E_MEMBERS - voters),
     closed_at: CLOSED,
     close_reason: 'manual',
     closed_by: OTHER_MEMBER,
