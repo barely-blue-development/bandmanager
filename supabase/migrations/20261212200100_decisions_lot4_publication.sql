@@ -146,7 +146,13 @@ create table public.decision_elements (
     end
   ),
   constraint decision_elements_drive_file_id_check
-    check (drive_file_id is null or drive_file_id ~ '^[A-Za-z0-9_-]{10,200}$')
+    check (drive_file_id is null or drive_file_id ~ '^[A-Za-z0-9_-]{10,128}$'),
+  -- Seule URL libre du lot (BAR-212 §8 D9) : https uniquement, longueur bornée.
+  constraint decision_elements_music_url_check
+    check (music_url is null or (music_url ~ '^https://[^[:space:]]+$' and char_length(music_url) <= 2000)),
+  -- Ancien lien repris (jamais saisi) : http(s) uniquement, jamais javascript: ni data:.
+  constraint decision_elements_legacy_url_check
+    check (legacy_url is null or (legacy_url ~* '^https?://[^[:space:]]+$' and char_length(legacy_url) <= 2000))
 );
 
 -- Un même fichier une seule fois par version.
@@ -1246,7 +1252,7 @@ begin
       end if;
       if m ? 'drive_file_id' then
         if jsonb_typeof(m -> 'drive_file_id') <> 'string'
-           or (m ->> 'drive_file_id') !~ '^[A-Za-z0-9_-]{10,200}$'
+           or (m ->> 'drive_file_id') !~ '^[A-Za-z0-9_-]{10,128}$'
            or coalesce(m ->> 'media_type', '') not in ('photo', 'video')
            or coalesce(m ->> 'format', '') not in ('post', 'story', 'reel') then
           return 'publication_media_invalid';
@@ -1310,7 +1316,7 @@ begin
     end if;
     if char_length(coalesce(m ->> 'title', '')) > 200 or char_length(coalesce(m ->> 'artist', '')) > 200
        or (nullif(btrim(m ->> 'url'), '') is not null
-           and (btrim(m ->> 'url') !~ '^https?://[^\s]+$' or char_length(m ->> 'url') > 2000)) then
+           and (btrim(m ->> 'url') !~ '^https://[^[:space:]]+$' or char_length(btrim(m ->> 'url')) > 2000)) then
       return 'publication_music_invalid';
     end if;
   end if;
@@ -1472,7 +1478,7 @@ begin
                      when 'publication_caption_too_long' then 'La légende fait 2 200 caractères au plus.'
                      when 'publication_tags_invalid' then 'Chaque tag est un mot sans espace (100 caractères au plus).'
                      when 'publication_tags_too_many' then '30 hashtags et 60 tags au plus.'
-                     when 'publication_music_invalid' then 'Musique : un titre est obligatoire ; le lien commence par http:// ou https://.'
+                     when 'publication_music_invalid' then 'Musique : un titre est obligatoire ; le lien commence par https://.'
                      when 'publication_date_invalid' then 'La date de publication n''est pas une date valide (ISO 8601).'
                      else 'Le contenu de la publication n''a pas la forme attendue.'
                    end;
@@ -1845,9 +1851,10 @@ begin
       using errcode = 'P0001', hint = 'Un brouillon n''a pas été validé par le groupe.';
   end if;
 
-  if v_url is not null and (v_url !~ '^https?://[^\s]+$' or char_length(v_url) > 2000) then
+  -- BAR-212 §8 D9 : https uniquement, comme le lien de la musique.
+  if v_url is not null and (v_url !~ '^https://[^[:space:]]+$' or char_length(v_url) > 2000) then
     raise exception 'publication_url_invalid'
-      using errcode = '22023', hint = 'Le lien de la publication commence par http:// ou https://.';
+      using errcode = '22023', hint = 'Le lien de la publication commence par https://.';
   end if;
 
   v_version := public.decision_latest_version_id(d.id);

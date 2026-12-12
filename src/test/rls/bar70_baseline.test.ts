@@ -78,16 +78,20 @@ const PROD_04_12 = {
 // Puis 20261212200000, 20261212200100 et 20261212200200 (BAR-213, lot 4) :
 // relevée sur la base de test le 12/12/2026 après application aux mêmes
 // versions ; total 054bd3c089c16d82e443522dadf3d730, identique au rejeu PGlite.
+// Revue sécurité BAR-212 §8 (D9) : id Drive borné à 128, liens musique et publié https,
+// ancien lien http(s) ; réappliquées sur la base de test le 12/12/2026 aux mêmes
+// versions (retour arrière puis rejeu) ; total 4bf2edf928a774aa3e74e94a40c4f591,
+// identique au rejeu PGlite composante par composante.
 const BASE_TEST_08_12 = {
   colonnes: '693d0ab51c1df3723e6b7bc93418c01e',
-  contraintes: '6aefd1fe8a0cb6cfdd791b95c597a742',
-  fonctions: 'a7a2751cc9dec3d160b3182175ffee91',
+  contraintes: '08e03f4abad07072dc9acd1c2ccda824',
+  fonctions: '2727e0844b1bb3a9a0c5818e1c158a26',
   index: 'ea6b3d04c589bd6dcd227c098cc94ae1',
   politiques: 'f72aa9c5b45155cae24343a125493ac3',
   'rls+droits tables': '25a3bb893f2dda69cfbdb0cad1b4ce09',
   triggers: 'd4b1baaa733891fea2be0afc0ec002f7',
   types: '0f2c48f0176ee8d4145b48b43ddf60e2',
-  total: '054bd3c089c16d82e443522dadf3d730',
+  total: '4bf2edf928a774aa3e74e94a40c4f591',
 }
 
 async function baseVierge() {

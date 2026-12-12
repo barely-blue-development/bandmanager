@@ -83,7 +83,7 @@ declare
   n_closed integer := 0;
   n_elems integer := 0;
   n_votes integer := 0;
-  drive_re constant text := '(?:/d/|[?&]id=)([A-Za-z0-9_-]{10,200})';
+  drive_re constant text := '(?:/d/|[?&]id=)([A-Za-z0-9_-]{10,128})(?![A-Za-z0-9_-])';
 begin
   -- b. Ouvertes et échues : clôture selon Pour / Contre.
   for rec in
@@ -145,16 +145,20 @@ begin
       ),
       norm as (
         select c.o, c.fname, c.mime,
-               case when c.fid ~ '^[A-Za-z0-9_-]{10,200}$' then c.fid end as fid,
-               case when c.fid ~ '^[A-Za-z0-9_-]{10,200}$' then null
+               case when c.fid ~ '^[A-Za-z0-9_-]{10,128}$' then c.fid end as fid,
+               case when c.fid ~ '^[A-Za-z0-9_-]{10,128}$' then null
                     when c.fid is not null then 'https://drive.google.com/file/d/' || c.fid || '/view'
                     else c.url end as legacy
           from cand c
          where c.fid is not null or c.url is not null
       ),
       dedup as (
+        -- Un ancien lien hors http(s) (ou trop long) n'est pas repris en élément :
+        -- il reste dans les colonnes d'origine de la version (rien n'est perdu).
         select distinct on (coalesce(n.fid, n.legacy)) n.*
           from norm n
+         where n.fid is not null
+            or (n.legacy ~* '^https?://[^[:space:]]+$' and char_length(n.legacy) <= 2000)
          order by coalesce(n.fid, n.legacy), n.o
       ),
       numbered as (

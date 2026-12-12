@@ -10,7 +10,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
 
-select plan(22);
+select plan(27);
 
 -- ---------------------------------------------------------------------------
 -- Données (en tant que postgres) : auteur + 4 votants actifs, 1 ancien membre
@@ -211,6 +211,37 @@ select throws_ok($$update public.decision_results set verdict = 'withdrawn' wher
   '42501', 'decision_result_frozen', 'le verdict figé ne se modifie pas');
 select throws_ok($$select pg_temp.voter('m1', 1, 'tags', 'change', 'Trop tard')$$,
   'P0001', 'decision_closed', 'vote après clôture refusé');
+
+reset role;
+
+-- ---------------------------------------------------------------------------
+-- 6. BAR-212 §8 : empreinte calculée en base (D6), URL bornées (D9).
+--    Écriture privilégiée, hors RPC : la table impose quand même ses règles.
+-- ---------------------------------------------------------------------------
+insert into public.decision_elements (decision_id, version_id, kind, position, media_type, format, drive_file_id, fingerprint)
+values (pg_temp.d(1), pg_temp.v(1), 'media', 9, 'photo', 'post', repeat('b', 40), 'falsifiee');
+select is(
+  (select fingerprint from public.decision_elements where version_id = pg_temp.v(1) and drive_file_id = repeat('b', 40)),
+  (select public.decision_element_fingerprint(e) from public.decision_elements e
+    where e.version_id = pg_temp.v(1) and e.drive_file_id = repeat('b', 40)),
+  'D6 : empreinte fournie ignorée, recalculée par la base');
+select throws_ok(
+  $$insert into public.decision_elements (decision_id, version_id, kind, position, media_type, format, drive_file_id, fingerprint)
+    values (pg_temp.d(1), pg_temp.v(1), 'media', 8, 'photo', 'post', repeat('c', 129), '')$$,
+  '23514', null, 'D9 : id Drive de plus de 128 caractères refusé');
+select throws_ok(
+  $$insert into public.decision_elements (decision_id, version_id, kind, position, media_type, format, legacy_url, fingerprint)
+    values (pg_temp.d(1), pg_temp.v(1), 'media', 8, 'photo', 'post', 'javascript:alert(1)', '')$$,
+  '23514', null, 'D9 : ancien lien hors http(s) refusé');
+delete from public.decision_elements where version_id = pg_temp.v(1) and kind = 'music';
+select throws_ok(
+  $$insert into public.decision_elements (decision_id, version_id, kind, position, music_title, music_url, fingerprint)
+    values (pg_temp.d(1), pg_temp.v(1), 'music', 1, 'T', 'http://exemple.org/son', '')$$,
+  '23514', null, 'D9 : lien musique en http refusé');
+select throws_ok(
+  $$insert into public.decision_elements (decision_id, version_id, kind, position, music_title, music_url, fingerprint)
+    values (pg_temp.d(1), pg_temp.v(1), 'music', 1, 'T', 'https://x.org/' || repeat('a', 2000), '')$$,
+  '23514', null, 'D9 : lien musique trop long refusé');
 
 select finish();
 rollback;

@@ -339,11 +339,36 @@ describe('BAR-213 : contenu et envoi', () => {
       'publication_media_url_forbidden',
     )
     await refus(enregistrer(db, U_AUTEUR, { media: [{ ...photo('court'), drive_file_id: 'court' }] }), 'publication_media_invalid')
+    // BAR-212 §8 D9 : id Drive de 10 à 128 caractères [A-Za-z0-9_-].
+    await refus(enregistrer(db, U_AUTEUR, { media: [photo('a'.repeat(129))] }), 'publication_media_invalid')
+    await refus(enregistrer(db, U_AUTEUR, { media: [photo('abc/def../ghijk')] }), 'publication_media_invalid')
+    await enregistrer(db, U_AUTEUR, { media: [photo('a'.repeat(128))] })
+    // D6 : l'empreinte ne se fournit pas, ni dans le contenu ni dans la table.
+    await refus(enregistrer(db, U_AUTEUR, { media: [{ ...photo(PHOTO1), fingerprint: 'x' }] }), 'publication_media_invalid')
     await refus(enregistrer(db, U_AUTEUR, { media: [photo(PHOTO1), photo(PHOTO1)] }), 'publication_media_duplicate')
     await refus(
       enregistrer(db, U_AUTEUR, { media: Array.from({ length: 11 }, (_, i) => photo(`driveFichier_${String(i).padStart(4, '0')}`)) }),
       'publication_media_too_many',
     )
+  })
+
+  it('contraintes de table (D6, D9) : empreinte recalculée, id Drive, lien musique https, ancien lien http(s)', async () => {
+    const s = await enregistrer(db, U_AUTEUR, contenu())
+    // Même en écriture privilégiée (hors RPC), la base impose ses règles.
+    const ins = (cols: string, vals: string) =>
+      db.query<{ fingerprint: string }>(`insert into public.decision_elements (decision_id, version_id, kind, position, ${cols}, fingerprint)
+                values ($1, $2, ${vals}, 'falsifiee') returning fingerprint`, [s.decision_id, s.version_id])
+    const fp = (await ins('media_type, format, drive_file_id', `'media', 9, 'photo', 'post', '${'b'.repeat(40)}'`)).rows[0]
+    expect(fp.fingerprint).not.toBe('falsifiee')
+    expect(fp.fingerprint).toMatch(/^[0-9a-f]{32}$/)
+    await refus(ins('media_type, format, drive_file_id', `'media', 8, 'photo', 'post', '${'c'.repeat(129)}'`), /decision_elements_drive_file_id_check/)
+    await refus(ins('media_type, format, legacy_url', `'media', 7, 'photo', 'post', 'javascript:alert(1)'`), /decision_elements_legacy_url_check/)
+    await refus(ins('media_type, format, legacy_url', `'media', 7, 'photo', 'post', 'data:image/png;base64,AAAA'`), /decision_elements_legacy_url_check/)
+    await db.query(`delete from public.decision_elements where version_id = $1 and kind = 'music'`, [s.version_id])
+    await refus(ins('music_title, music_url', `'music', 1, 'T', 'http://exemple.org/son'`), /decision_elements_music_url_check/)
+    await refus(ins('music_title, music_url', `'music', 1, 'T', 'https://x.org/${'a'.repeat(2000)}'`), /decision_elements_music_url_check/)
+    // Une empreinte ne se réécrit pas non plus.
+    await refus(db.query(`update public.decision_elements set fingerprint = 'x' where version_id = $1`, [s.version_id]), 'decision_element_immutable')
   })
 
   it('limites : légende 2 200, 30 hashtags, musique avec titre et lien http(s), date valide', async () => {
@@ -355,6 +380,14 @@ describe('BAR-213 : contenu et envoi', () => {
     await refus(enregistrer(db, U_AUTEUR, { tags: ['deux mots'] }), 'publication_tags_invalid')
     await refus(enregistrer(db, U_AUTEUR, { music: { artist: 'Sans titre' } }), 'publication_music_invalid')
     await refus(enregistrer(db, U_AUTEUR, { music: { title: 'T', url: 'javascript:alert(1)' } }), 'publication_music_invalid')
+    // BAR-212 §8 D9 : https seulement, 2 000 caractères au plus.
+    await refus(enregistrer(db, U_AUTEUR, { music: { title: 'T', url: 'http://exemple.org/son' } }), 'publication_music_invalid')
+    await refus(enregistrer(db, U_AUTEUR, { music: { title: 'T', url: 'https://x.org/a b' } }), 'publication_music_invalid')
+    await refus(
+      enregistrer(db, U_AUTEUR, { music: { title: 'T', url: 'https://x.org/' + 'a'.repeat(2000) } }),
+      'publication_music_invalid',
+    )
+    await enregistrer(db, U_AUTEUR, { music: { title: 'T', url: 'https://open.spotify.com/track/abc' } })
     await refus(enregistrer(db, U_AUTEUR, { publication_date: 'demain' }), 'publication_date_invalid')
     await refus(enregistrer(db, U_AUTEUR, { inconnu: 1 }), 'publication_content_invalid')
     // Doublons de tags retirés (casse ignorée), ordre gardé.
@@ -568,6 +601,8 @@ describe('BAR-213 : état calculé, veto bloquant, publié réservé, verdict fi
     await refus(publier(db, U_M1, d), 'decision_publish_forbidden')
     await refus(publier(db, U_ANCIEN, d), 'decision_publish_forbidden')
     await refus(publier(db, U_AUTEUR, d, 'ftp://x'), 'publication_url_invalid')
+    await refus(publier(db, U_AUTEUR, d, 'http://instagram.com/p/abc'), 'publication_url_invalid')
+    await refus(publier(db, U_AUTEUR, d, 'javascript:alert(1)'), 'publication_url_invalid')
     const r = await publier(db, U_ADMIN, d)
     expect(r.verdict).toBe('published')
     expect(await statut(db, d)).toBe('closed')
@@ -798,6 +833,8 @@ const SEED = `
     ('${D(4)}','P4','post','open','${U_AUTEUR}', null);
   insert into public.decision_versions (id, decision_id, title, media_url) values
     ('${V(11)}','${D(1)}','P1v1','https://cdn.exemple.org/affiche.png');
+  -- Ancien lien hors http(s) : pas repris en élément, gardé dans la colonne d'origine.
+  update public.decision_versions set google_drive_url = 'javascript:alert(1)' where id = '${V(11)}';
   insert into public.decision_votes (decision_id, version_id, user_id, vote) values
     ('${D(1)}','${V(11)}','${U_M3}','approve');
   insert into public.decision_versions (id, decision_id, title, content_urls, content_text, tags, music, publication_date) values
@@ -835,6 +872,7 @@ describe('BAR-213 : reprise des Story / Post / Reel', () => {
     expect(await val<string>(db, `select vote_system::text as v from public.decisions where id = $1`, [D(1)])).toBe('element_review')
     const v1 = (await db.query<Record<string, unknown>>(`select kind::text, drive_file_id, legacy_url, format::text from public.decision_elements where version_id = $1`, [V(11)])).rows
     expect(v1).toEqual([{ kind: 'media', drive_file_id: null, legacy_url: 'https://cdn.exemple.org/affiche.png', format: 'story' }])
+    expect(await val<string>(db, `select google_drive_url as v from public.decision_versions where id = $1`, [V(11)])).toBe('javascript:alert(1)')
     const v2 = (
       await db.query<Record<string, unknown>>(
         `select e.kind::text as kind, e.position, e.drive_file_id, e.file_name, e.media_type::text as media_type,
@@ -962,7 +1000,7 @@ describe('BAR-213 : suite pgTAP sur PGlite', () => {
         .filter((v): v is string => typeof v === 'string' && /^(1\.\.|ok|not ok|FIN)/.test(v))
       const plan = Number(lignes.find((l) => l.startsWith('1..'))?.slice(3))
       expect(lignes.filter((l) => l.startsWith('not ok'))).toEqual([])
-      expect(plan).toBe(22)
+      expect(plan).toBe(27)
       expect(lignes.filter((l) => l.startsWith('ok')).length).toBe(plan)
     } finally {
       await db.close()
