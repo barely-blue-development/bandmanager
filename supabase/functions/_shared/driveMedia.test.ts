@@ -399,10 +399,57 @@ describe('GET : miniature', () => {
     }
   })
 
-  it('401 Google : jeton en cache invalidé', async () => {
+  it('401 Google puis succès : jeton invalidé, un seul nouvel essai, miniature avec le nouveau jeton', async () => {
+    let n = 0
+    const tokens = { getToken: vi.fn(async () => (n === 0 ? SA_TOKEN : 'jeton-neuf')), invalidate: vi.fn(() => void n++) }
+    let metaCalls = 0
+    const s = setup({
+      tokens,
+      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+    })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(200)
+    expect(tokens.invalidate).toHaveBeenCalledTimes(1)
+    expect(metaCalls).toBe(2)
+    expect(s.calls.map((c) => c.auth)).toEqual([`Bearer ${SA_TOKEN}`, 'Bearer jeton-neuf', 'Bearer jeton-neuf'])
+  })
+
+  it('401 Google deux fois → 503 unavailable, pas de troisième appel', async () => {
     const s = setup({ meta: () => new Response('', { status: 401 }) })
-    await s.handler(get(`?file=${ID}`))
-    expect(s.tokens.invalidate).toHaveBeenCalled()
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe('unavailable')
+    expect(s.calls).toHaveLength(2)
+    expect(s.tokens.invalidate).toHaveBeenCalledTimes(2)
+  })
+
+  it('401 Google puis échec du renouvellement du jeton → 503, message jamais renvoyé', async () => {
+    let first = true
+    const tokens = {
+      getToken: vi.fn(async () => {
+        if (first) {
+          first = false
+          return SA_TOKEN
+        }
+        throw new Error('PRIVATE KEY fragment')
+      }),
+      invalidate: vi.fn(),
+    }
+    const s = setup({ tokens, meta: () => new Response('', { status: 401 }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(503)
+    expect(await res.text()).not.toContain('PRIVATE')
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('check : 401 puis succès → ok', async () => {
+    let metaCalls = 0
+    const s = setup({
+      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+    })
+    const body = await (await s.handler(post(JSON.stringify([ID])))).json()
+    expect(body.results).toEqual([expect.objectContaining({ id: ID, status: 'ok' })])
+    expect(s.tokens.invalidate).toHaveBeenCalledTimes(1)
   })
 
   it('corbeille → 404 not_found ; vidéo en traitement → 404 no_thumbnail', async () => {

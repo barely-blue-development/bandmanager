@@ -182,7 +182,7 @@ function timeoutSignal(ms: number, parent?: AbortSignal): { signal: AbortSignal;
 export async function readLimited(
   stream: ReadableStream<Uint8Array> | null,
   maxBytes: number
-): Promise<Uint8Array | null> {
+): Promise<Uint8Array<ArrayBuffer> | null> {
   if (!stream) return new Uint8Array(0)
   const reader = stream.getReader()
   const chunks: Uint8Array[] = []
@@ -220,15 +220,16 @@ export async function mapWithConcurrency<T, R>(items: readonly T[], limit: numbe
   return results
 }
 
-type MetaResult = { ok: true; file: DriveFileMeta } | { ok: false; state: 'non_partage' | 'indisponible' }
+type MetaResult =
+  | { ok: true; file: DriveFileMeta; token: string }
+  | { ok: false; state: 'non_partage' | 'indisponible' }
 
-async function getFileMeta(
+async function fetchFileMeta(
   fetchImpl: typeof fetch,
-  tokens: TokenProvider,
   token: string,
   id: string,
   parent?: AbortSignal
-): Promise<MetaResult> {
+): Promise<MetaResult | 'unauthorized'> {
   // id déjà validé par isSafeDriveFileId ; encodage par principe.
   const url =
     `${DRIVE_FILES_ENDPOINT}${encodeURIComponent(id)}` +
@@ -242,9 +243,12 @@ async function getFileMeta(
     })
     if (res.status === 200) {
       const file = (await res.json()) as DriveFileMeta
-      return { ok: true, file: file && typeof file === 'object' ? file : {} }
+      return { ok: true, file: file && typeof file === 'object' ? file : {}, token }
     }
-    if (res.status === 401) tokens.invalidate()
+    if (res.status === 401) {
+      await res.body?.cancel().catch(() => {})
+      return 'unauthorized'
+    }
     return { ok: false, state: classifyDriveError(res.status, await googleErrorReason(res)) }
   } catch {
     // Délai dépassé, réseau, JSON illisible : indisponible, sans journaliser le message.
@@ -252,6 +256,35 @@ async function getFileMeta(
   } finally {
     t.done()
   }
+}
+
+/**
+ * files.get avec un seul nouvel essai après un 401 Google (jeton révoqué ou
+ * expiré avant l'heure) : le jeton en cache est invalidé, un nouveau est
+ * demandé, puis l'appel est rejoué une fois. Un second 401 → indisponible.
+ * Le jeton renvoyé est celui qui a réussi (à réutiliser pour la miniature).
+ */
+async function getFileMeta(
+  fetchImpl: typeof fetch,
+  tokens: TokenProvider,
+  token: string,
+  id: string,
+  parent?: AbortSignal
+): Promise<MetaResult> {
+  const first = await fetchFileMeta(fetchImpl, token, id, parent)
+  if (first !== 'unauthorized') return first
+  tokens.invalidate()
+  if (parent?.aborted) return { ok: false, state: 'indisponible' }
+  let fresh: string
+  try {
+    fresh = await tokens.getToken()
+  } catch {
+    return { ok: false, state: 'indisponible' }
+  }
+  const second = await fetchFileMeta(fetchImpl, fresh, id, parent)
+  if (second !== 'unauthorized') return second
+  tokens.invalidate()
+  return { ok: false, state: 'indisponible' }
 }
 
 // ─── Gestionnaire HTTP ────────────────────────────────────────────────────────
@@ -366,7 +399,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
         try {
           // Jeton envoyé uniquement à un hôte *.googleusercontent.com vérifié.
           upstream = await deps.fetchImpl(thumbUrl, {
-            headers: { Authorization: `Bearer ${token}` },
+            headers: { Authorization: `Bearer ${meta.token}` },
             redirect: 'manual',
             signal: t.signal,
           })
@@ -392,7 +425,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
           await upstream.body?.cancel().catch(() => {})
           return json({ error: 'bad_upstream' }, 502)
         }
-        let bytes: Uint8Array | null
+        let bytes: Uint8Array<ArrayBuffer> | null
         try {
           bytes = await readLimited(upstream.body, MAX_THUMB_BYTES)
         } catch {
