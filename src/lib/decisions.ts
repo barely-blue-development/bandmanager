@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
 import type { Json } from '@/types/supabase'
@@ -27,11 +28,11 @@ export interface Decision {
   title: string
   description: string | null
   /**
-   * Ancien gabarit, gardé en lecture pendant la transition. Nullable en base depuis
-   * BAR-140 (décision créée par sujet seul, ex. `options`) : l'écran doit s'appuyer
-   * sur `subject` (BAR-141) avant de créer des décisions sans gabarit.
+   * Ancien gabarit, gardé en lecture pendant la transition. NULL pour une décision créée
+   * par sujet seul (BAR-140 / BAR-168, ex. `options`) : l'écran se replie alors sur
+   * `subject` (`decisionKindBadge`, BAR-198).
    */
-  template_type: DecisionTemplateType
+  template_type: DecisionTemplateType | null
   subject: DecisionSubject
   vote_system: DecisionVoteSystem
   privacy: DecisionPrivacy
@@ -160,7 +161,7 @@ export const VOTE_CONFIG: Record<DecisionVoteValue, { label: string; color: stri
 // --- Decisions ---
 
 export async function listDecisions(): Promise<Decision[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().decisions
   const { data, error } = await supabase
     .from('decisions')
     .select('*')
@@ -170,7 +171,7 @@ export async function listDecisions(): Promise<Decision[]> {
 }
 
 export async function getDecision(id: string): Promise<Decision | null> {
-  if (isE2EMode()) return null
+  if (isE2EMode()) return readE2EDecisions().decisions.find((d) => d.id === id) ?? null
   const { data, error } = await supabase.from('decisions').select('*').eq('id', id).single()
   if (error) throw error
   return data as Decision | null
@@ -228,6 +229,7 @@ export async function createDecision(
   draft: DecisionDraftInput,
   versions: DecisionVersionDraft[]
 ): Promise<Decision> {
+  if (isE2EMode()) return e2eCreateDecision(draft, versions)
   // `p_allow_multiple` n'est envoyé que pour un système à options : sur une base sans la
   // migration du lot 3, Pour / Contre reste créable (compatibilité, BAR-166).
   const lot3 =
@@ -281,7 +283,7 @@ export async function closeDecision(id: string): Promise<DecisionResult> {
 
 /** Résultat figé d'une décision (null tant qu'elle est ouverte). */
 export async function getDecisionResult(decisionId: string): Promise<DecisionResult | null> {
-  if (isE2EMode()) return null
+  if (isE2EMode()) return readE2EDecisions().results.find((r) => r.decision_id === decisionId) ?? null
   const { data, error } = await supabase
     .from('decision_results')
     .select('*')
@@ -293,7 +295,7 @@ export async function getDecisionResult(decisionId: string): Promise<DecisionRes
 
 /** Tous les résultats figés visibles — sert à la liste (verdict des décisions closes). */
 export async function listDecisionResults(): Promise<DecisionResult[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().results
   const { data, error } = await supabase.from('decision_results').select('*')
   if (error) throw error
   return (data ?? []) as unknown as DecisionResult[]
@@ -308,7 +310,7 @@ export async function deleteDecision(id: string): Promise<void> {
 // --- Versions ---
 
 export async function listDecisionVersions(decisionId: string): Promise<DecisionVersion[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().versions.filter((v) => v.decision_id === decisionId)
   const { data, error } = await supabase
     .from('decision_versions')
     .select('*')
@@ -353,7 +355,7 @@ export async function deleteDecisionVersion(id: string): Promise<void> {
 
 /** Votes qui comptent : ceux de la dernière version (vue decision_current_votes, BAR-140). */
 export async function listDecisionVotes(decisionId: string): Promise<DecisionVote[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().votes.filter((v) => v.decision_id === decisionId)
   const { data, error } = await supabase
     .from('decision_current_votes')
     .select('*')
@@ -367,7 +369,7 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
  * ex. « Vous aviez voté Pour sur la v2 ».
  */
 export async function listDecisionVoteHistory(decisionId: string): Promise<DecisionVote[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().votes.filter((v) => v.decision_id === decisionId)
   const { data, error } = await supabase
     .from('decision_votes')
     .select('*')
@@ -385,7 +387,11 @@ export async function listMyDecisionVoteHistory(
   /** E-mail membre : compte aussi les bulletins déposés depuis un ancien compte (BAR-185). */
   memberEmail?: string | null
 ): Promise<Pick<DecisionVote, 'decision_id' | 'version_id'>[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) {
+    return readE2EDecisions()
+      .votes.filter((v) => isOwnVote(v, userId, memberEmail))
+      .map(({ decision_id, version_id }) => ({ decision_id, version_id }))
+  }
   const query = supabase.from('decision_votes').select('decision_id, version_id, user_id, voter_email')
   const { data, error } = memberEmail
     ? await query.or(`user_id.eq.${userId},voter_email.eq."${memberEmail.replace(/["\\]/g, '')}"`)
@@ -415,7 +421,7 @@ export function isOwnVote(
 
 /** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
 export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().votes
   const { data, error } = await supabase.from('decision_current_votes').select('decision_id, user_id, voter_email, vote')
   if (error) throw error
   return (data ?? []) as DecisionVoteSummary[]
@@ -451,6 +457,7 @@ export async function deleteDecisionVote(
   _userId: string,
   versionId: string | null
 ): Promise<void> {
+  if (isE2EMode()) return e2eRetractVote(decisionId)
   const { error } = await supabase.rpc('retract_decision_vote', {
     p_decision_id: decisionId,
     p_version_id: versionId as string,
