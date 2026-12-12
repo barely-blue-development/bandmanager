@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { draftKey, emptyDraft, loadDraft, saveDraft } from '@/lib/decision-draft'
@@ -298,5 +299,62 @@ describe('NewDecisionPage — systèmes de vote (BAR-169)', () => {
     const [decision, versions] = createDecision.mock.calls[0]
     expect(decision).not.toHaveProperty('vote_system')
     expect(versions[0]).not.toHaveProperty('options')
+  })
+
+  it('propose le système d’après le titre, sans réécraser une carte touchée (BAR-207)', async () => {
+    renderPage()
+    await act(async () => {})
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    expect(screen.getByTestId('decision-system-approve_reject')).toHaveAttribute('aria-checked', 'true')
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'Notez les morceaux' } })
+    expect(screen.getByTestId('decision-system-rating')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('decision-system-rating')).toHaveTextContent('Proposé')
+    // Un tap sur une autre carte gagne, et le titre ne la change plus.
+    fireEvent.click(screen.getByTestId('decision-system-choice'))
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'Quand fait-on la répét ?' } })
+    expect(screen.getByTestId('decision-system-choice')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('decision-system-availability')).toHaveTextContent('Proposé')
+  })
+
+  it('« Je ne sais pas lequel choisir » : deux questions, puis la carte conseillée est présélectionnée', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderPage()
+    await act(async () => {})
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    await user.click(screen.getByTestId('decision-system-wizard-open'))
+    const dialog = screen.getByTestId('decision-system-wizard')
+    expect(within(dialog).getByRole('heading', { name: 'Vous décidez sur…' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Plusieurs options' }))
+    expect(within(dialog).getByRole('heading', { name: 'Vous cherchez…' })).toHaveFocus()
+    await user.click(within(dialog).getByRole('button', { name: 'Ce qui convient au plus grand nombre (consensus)' }))
+    expect(screen.getByTestId('decision-system-wizard-title')).toHaveTextContent(
+      'On vous conseille : Choisir une option, plusieurs réponses possibles'
+    )
+    // « Retour » revient à la question précédente.
+    await user.click(within(dialog).getByRole('button', { name: 'Retour' }))
+    expect(within(dialog).getByRole('heading', { name: 'Vous cherchez…' })).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Ce qui convient au plus grand nombre (consensus)' }))
+    await user.click(screen.getByTestId('decision-system-wizard-use'))
+
+    expect(screen.queryByTestId('decision-system-wizard')).toBeNull()
+    expect(screen.getByTestId('decision-system-wizard-open')).toHaveFocus()
+    expect(screen.getByTestId('decision-system-choice')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('switch', { name: /Plusieurs réponses possibles/ })).toBeChecked()
+    // Rien n'est imposé : une autre carte reste sélectionnable.
+    fireEvent.click(screen.getByTestId('decision-system-rating'))
+    expect(screen.getByTestId('decision-system-rating')).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it("l'assistant se ferme avec Échap sans rien changer", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    renderPage()
+    await act(async () => {})
+    await user.click(screen.getByTestId('decision-system-wizard-open'))
+    await user.click(screen.getByRole('button', { name: 'Des dates' }))
+    expect(screen.getByTestId('decision-system-wizard-title')).toHaveTextContent('On vous conseille : Disponibilités')
+    await user.keyboard('{Escape}')
+    expect(screen.queryByTestId('decision-system-wizard')).toBeNull()
+    expect(screen.getByTestId('decision-system-wizard-open')).toHaveFocus()
+    expect(screen.getByTestId('decision-system-approve_reject')).toHaveAttribute('aria-checked', 'true')
   })
 })

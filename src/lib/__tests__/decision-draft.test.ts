@@ -12,6 +12,7 @@ import {
   loadDraft,
   parseDraft,
   saveDraft,
+  suggestedSystem,
 } from '@/lib/decision-draft'
 
 const NOW = new Date('2026-12-11T10:00:00Z') // 11h00 à Paris
@@ -151,6 +152,13 @@ describe('lot 3 : système de vote dans le brouillon (BAR-169)', () => {
     expect(draftSystem({ system: 'choice', template: 'binary' }, false)).toBe('approve_reject')
   })
 
+  it('propose le système d’après le titre, sans écraser une carte touchée (BAR-207)', () => {
+    expect(draftSystem({ system: null, template: 'binary', title: 'Quel bar après le concert ?' })).toBe('choice')
+    expect(draftSystem({ system: 'approve_reject', template: 'binary', title: 'Quel bar après le concert ?' })).toBe(
+      'approve_reject'
+    )
+  })
+
   it('garde système, options et dates à l’aller-retour', () => {
     const d = { ...filled(), system: 'choice' as const, allowMultiple: true, options: ['Noir', 'Blanc', 'Gris'] }
     const back = parseDraft(JSON.stringify(d))!
@@ -204,5 +212,46 @@ describe('lot 3 : système de vote dans le brouillon (BAR-169)', () => {
     expect(input.decision).not.toHaveProperty('vote_system')
     expect(input.decision).not.toHaveProperty('allow_multiple')
     expect(input.version).not.toHaveProperty('options')
+  })
+})
+
+describe('suggestedSystem (parcours lot 3 §1, BAR-207)', () => {
+  it.each([
+    ['Quand fait-on la répét ?', 'availability'],
+    ["Quelle date pour la répét' ?", 'availability'],
+    ['Tes dispos pour janvier', 'availability'],
+    ['Disponibilités semaine 3', 'availability'],
+    ['Répétition générale', 'availability'],
+    ['Concert le 12/03 ?', 'availability'],
+    ['Résidence du 1er déc.', 'availability'],
+    ['Notez les 4 morceaux candidats', 'rating'],
+    ['Vos morceaux préférés', 'rating'],
+    ['NOTER les visuels', 'rating'],
+    ['Quel t-shirt pour le merch ?', 'choice'],
+    ['Lequel des deux devis ?', 'choice'],
+    ['Choisir la salle', 'choice'],
+    ['Entre Lyon et Grenoble', 'choice'],
+    ['On accepte le concert à Lyon ?', 'approve_reject'],
+    ['', 'approve_reject'],
+  ] as const)('« %s » → %s', (title, expected) => {
+    expect(suggestedSystem('binary', title)).toBe(expected)
+  })
+
+  it('ne se laisse pas piéger par des mots proches', () => {
+    expect(suggestedSystem('binary', 'Disposition de la scène')).toBe('approve_reject')
+    expect(suggestedSystem('binary', "L'entrée est payante ?")).toBe('approve_reject')
+    expect(suggestedSystem('binary', 'Notre nouveau logo ?')).toBe('approve_reject')
+  })
+
+  it('tient compte du sujet', () => {
+    expect(suggestedSystem('date')).toBe('availability')
+    expect(suggestedSystem('date', 'Concert à Lyon')).toBe('availability')
+    expect(suggestedSystem(null)).toBe('approve_reject')
+    // Le titre l'emporte sur le sujet.
+    expect(suggestedSystem('date', 'Notez les salles')).toBe('rating')
+    // Sujet de contenu : une date dans le titre est une date de publication.
+    expect(suggestedSystem('post', 'Post du 15 mai')).toBe('approve_reject')
+    expect(suggestedSystem('binary', 'Post du 15 mai')).toBe('availability')
+    expect(suggestedSystem('reel', 'Quel reel pour le 15 mai ?')).toBe('choice')
   })
 })

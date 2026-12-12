@@ -38,6 +38,7 @@ import { formatDeadline, SYSTEM_ORDER, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } fro
 import { HowComputed } from '../HowComputed'
 import { DatesEditor, OptionsEditor } from './OptionsEditor'
 import { SystemPicker } from './SystemPicker'
+import { SystemWizard } from './SystemWizard'
 
 const TEMPLATES = Object.entries(TEMPLATE_CONFIG) as [DecisionTemplateType, (typeof TEMPLATE_CONFIG)[DecisionTemplateType]][]
 const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
@@ -263,13 +264,20 @@ export function NewDecisionPage() {
         </fieldset>
 
         {systems.length > 1 && (
-          <SystemPicker
-            value={system}
-            suggested={suggestedSystem(template)}
-            systems={systems}
-            // Toucher une carte fige le choix : changer le sujet ne le modifie plus (maquettes §1).
-            onChange={(next) => update({ system: next })}
-          />
+          <div>
+            <SystemPicker
+              value={system}
+              suggested={suggestedSystem(template, draft.title)}
+              systems={systems}
+              // Toucher une carte fige le choix : changer le sujet ou le titre ne le modifie plus (maquettes §1).
+              onChange={(next) => update({ system: next })}
+            />
+            <SystemWizard
+              onUse={({ system: next, allowMultiple }) =>
+                update(allowMultiple === undefined ? { system: next } : { system: next, allowMultiple })
+              }
+            />
+          </div>
         )}
 
         {system === 'availability' && <DatesEditor dates={draft.dates} onChange={(dates) => update({ dates })} />}
