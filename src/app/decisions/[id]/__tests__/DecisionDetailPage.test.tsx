@@ -478,3 +478,23 @@ describe('DecisionDetailPage — systèmes à options (BAR-169)', () => {
     expect(screen.queryByTestId('option-results')).toBeNull()
   })
 })
+
+describe('DecisionDetailPage — template_type absent (BAR-198)', () => {
+  it('sujet « date » sans gabarit : le détail s’affiche avec le badge « Date »', async () => {
+    getDecision.mockResolvedValue({ ...decision, template_type: null, subject: 'date', vote_system: 'availability' })
+    await renderPage()
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent('Date')
+  })
+
+  it('sujet « options » sans gabarit : badge « Options »', async () => {
+    getDecision.mockResolvedValue({ ...decision, template_type: null, subject: 'options', vote_system: 'choice' })
+    await renderPage()
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent('Options')
+  })
+
+  it('ni gabarit ni sujet connu : pas de badge, mais pas de page blanche', async () => {
+    getDecision.mockResolvedValue({ ...decision, template_type: null, subject: null } as unknown as Decision)
+    await renderPage()
+    expect(screen.queryByTestId('decision-kind')).toBeNull()
+  })
+})

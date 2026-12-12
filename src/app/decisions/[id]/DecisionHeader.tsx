@@ -1,9 +1,9 @@
 import { AlertTriangle, Calendar, Hourglass, Lock, Users } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
-import { TEMPLATE_CONFIG, type Decision } from '@/lib/decisions'
+import type { Decision } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
-import { TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
+import { decisionKindBadge } from '../decision-ui'
 
 interface DecisionHeaderProps {
   decision: Decision
@@ -17,17 +17,18 @@ interface DecisionHeaderProps {
 
 /** Badges (type, nominatif/anonyme, clôturée), titre et état de l'échéance. */
 export function DecisionHeader({ decision, isClosed, deadlineReached, deadlineSoon, deadline }: DecisionHeaderProps) {
-  const TemplateIcon = TEMPLATE_ICONS[decision.template_type]
-  const config = TEMPLATE_CONFIG[decision.template_type]
+  const kind = decisionKindBadge(decision)
   const isPrivate = decision.privacy === 'anonymous'
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="gap-1.5 font-medium">
-          <TemplateIcon className={cn('h-3.5 w-3.5', TEMPLATE_ICON_COLOR[decision.template_type])} aria-hidden="true" />
-          {config.label}
-        </Badge>
+        {kind && (
+          <Badge variant="outline" className="gap-1.5 font-medium" data-testid="decision-kind">
+            <kind.Icon className={cn('h-3.5 w-3.5', kind.iconColor)} aria-hidden="true" />
+            {kind.label}
+          </Badge>
+        )}
         {/* Emplacement Nominatif / Anonyme (spec Susan §4) : « Anonyme » arrive au lot 5. */}
         <Badge variant="outline" className="gap-1 font-medium" data-testid="decision-privacy">
           <Users className="h-3.5 w-3.5" aria-hidden="true" />

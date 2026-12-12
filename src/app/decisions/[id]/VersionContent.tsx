@@ -63,7 +63,8 @@ export function VersionContent({
   isClosed = false,
 }: {
   version: DecisionVersion
-  templateType: DecisionTemplateType
+  /** NULL pour une décision créée par sujet seul (BAR-198) : contenu générique. */
+  templateType: DecisionTemplateType | null
   /** Système à options (lot 3) : la date unique et l'aide Oui / Non du lot 2 ne s'appliquent pas. */
   optionSystem?: boolean
   /** Décision close : la consigne de vote n'a plus lieu d'être (BAR-154). */
