@@ -16,6 +16,7 @@
  */
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { e2eCastBallot, readE2EDecisions } from '@/lib/e2e-decisions'
 import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
 import type { Json } from '@/types/supabase'
 
@@ -112,7 +113,7 @@ function isMissingSchema(error: { code?: string; message?: string } | null): boo
  * qui n'a pas encore la migration du lot 3 : l'écran retombe alors sur Pour / Contre.
  */
 export async function listDecisionOptions(decisionId: string): Promise<DecisionOption[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().options.filter((o) => o.decision_id === decisionId)
   const { data, error } = await supabase
     .from('decision_options' as never)
     .select('*')
@@ -263,6 +264,7 @@ export function ballotSummary(ballot: Ballot, options: readonly DecisionOption[]
  * incohérent (codes dans decision-errors.ts). Le retrait passe par retract_decision_vote.
  */
 export async function castDecisionBallot(decisionId: string, versionId: string, ballot: Ballot): Promise<void> {
+  if (isE2EMode()) return e2eCastBallot(decisionId, versionId, encodeBallot(ballot))
   // RPC du lot 3, absente des types générés tant que la PR de Karim n'est pas fusionnée.
   const { error } = await supabase.rpc('cast_decision_ballot' as never, {
     p_decision_id: decisionId,
