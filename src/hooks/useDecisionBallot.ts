@@ -28,7 +28,7 @@ export type BallotFailure = {
   refusal?: string
   /** Enregistrement à chaque tap : ligne (date, option) dont la réponse n'a pas été enregistrée. */
   optionId?: string
-  /** Bulletin que « Réessayer » renverra (enregistrement à chaque tap). */
+  /** Bulletin que « Réessayer » renverra : le dernier voulu, taps mis en file compris. */
   attempted?: Ballot
   /** Pas de connexion (et non une erreur inconnue du serveur). */
   offline?: boolean
@@ -126,6 +126,8 @@ export function useDecisionBallot({
   const busy = useRef(false)
   // Enregistrement à chaque tap : bulletin voulu et ligne touchée en dernier.
   const wanted = useRef<{ ballot: Ballot; optionId: string } | null>(null)
+  // Lu par `flush` entre deux envois sans attendre un rendu. `flush` et `remove` le mettent à
+  // jour eux-mêmes ; cet effet couvre la resynchronisation depuis le serveur (setConfirmed au rendu).
   const confirmedRef = useRef(confirmed)
   useEffect(() => {
     confirmedRef.current = confirmed
@@ -178,6 +180,9 @@ export function useDecisionBallot({
           else await castDecisionBallot(decisionId, versionId, next.ballot)
         } catch (err) {
           const refusal = refusDecision(err) ?? undefined
+          // Un tap arrivé pendant cet envoi est construit sur celui-ci : il le contient. On le
+          // garde pour « Réessayer », qui renverra donc les deux réponses d'un coup.
+          const latest = wanted.current ?? next
           wanted.current = null
           // La ligne revient à sa valeur enregistrée (parcours de Zoé, §0).
           setDraft(confirmedRef.current)
@@ -185,7 +190,7 @@ export function useDecisionBallot({
             action: 'vote',
             refusal,
             optionId: next.optionId,
-            attempted: next.ballot,
+            attempted: latest.ballot,
             offline: messageErreurDecision(err) === MESSAGE_RESEAU,
           })
           if (votesFermes(refusal)) reload = true

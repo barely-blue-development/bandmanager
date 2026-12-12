@@ -185,6 +185,22 @@ describe('Disponibilités — enregistrement à chaque tap (BAR-203)', () => {
     expect(screen.queryByTestId('ballot-row-error')).not.toBeInTheDocument()
   })
 
+  it('échec d’un envoi avec un tap en file : « Réessayer » renvoie aussi le tap en file', async () => {
+    const user = userEvent.setup()
+    let reject!: (e: unknown) => void
+    castDecisionBallot.mockReturnValueOnce(new Promise<void>((_, r) => (reject = r)))
+    render(<Harness system="availability" options={DATES} />)
+    await user.click(screen.getByTestId('ballot-date-0-yes'))
+    await user.click(screen.getByTestId('ballot-date-1-no'))
+    await act(async () => reject(new TypeError('Failed to fetch')))
+
+    const error = await screen.findByTestId('ballot-row-error')
+    expect(castDecisionBallot).toHaveBeenCalledTimes(1)
+    await user.click(within(error).getByRole('button', { name: 'Réessayer' }))
+    expect(castDecisionBallot.mock.calls[1][2]).toEqual({ system: 'availability', answers: { sam: 'yes', dim: 'no' } })
+    expect(await screen.findByText(/Ton vote : 1 Oui, 1 Non/)).toBeInTheDocument()
+  })
+
   it('vote chargé après le premier rendu : il est affiché, pas un bulletin vide', () => {
     const { rerender } = render(<Harness system="availability" options={DATES} />)
     expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
@@ -258,6 +274,71 @@ describe('Choisir une option', () => {
     expect(screen.getByTestId('ballot-submit')).toHaveAttribute('aria-disabled', 'true')
     await user.click(screen.getByTestId('ballot-submit'))
     expect(castDecisionBallot).not.toHaveBeenCalled()
+  })
+
+  // Non-régression BAR-203 : Choisir garde « Valider », « Modifier » et « Annuler la modification ».
+  it('envoi en cours, puis « ✓ Ton vote … · Modifier »', async () => {
+    const user = userEvent.setup()
+    let resolve!: () => void
+    castDecisionBallot.mockReturnValue(new Promise<void>((r) => (resolve = r)))
+    const onChanged = vi.fn()
+    render(<Harness system="choice" options={COLORS} onChanged={onChanged} />)
+    await user.click(screen.getByRole('radio', { name: /Noir/ }))
+    // Pas d'envoi au tap : Choisir attend « Valider mon vote ».
+    expect(castDecisionBallot).not.toHaveBeenCalled()
+    await user.click(screen.getByTestId('ballot-submit'))
+
+    expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'choice', selected: ['noir'] })
+    expect(screen.getByTestId('ballot-submit')).toHaveTextContent('Envoi en cours…')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Envoi de ton vote…')
+
+    await act(async () => resolve())
+    expect(toast).toHaveBeenCalledWith({ title: 'Vote enregistré' })
+    expect(onChanged).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : Noir')
+    expect(screen.getByTestId('ballot-edit')).toHaveTextContent('Modifier')
+    expect(screen.queryByTestId('ballot-action-bar')).not.toBeInTheDocument()
+  })
+
+  it('« Modifier » rouvre la saisie ; « Annuler la modification » revient au vote enregistré', async () => {
+    const user = userEvent.setup()
+    render(<Harness system="choice" options={COLORS} server={{ system: 'choice', selected: ['noir'] }} />)
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote : Noir')
+    expect(screen.getByRole('radio', { name: /Blanc/ })).toBeDisabled()
+    await user.click(screen.getByTestId('ballot-edit'))
+    await user.click(screen.getByRole('radio', { name: /Blanc/ }))
+    expect(screen.getByTestId('ballot-submit')).toHaveTextContent('Valider ma modification')
+    expect(castDecisionBallot).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Annuler la modification' }))
+    expect(screen.getByRole('radio', { name: /Noir/ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: /Blanc/ })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByTestId('ballot-edit')).toBeInTheDocument()
+  })
+
+  it('saisie en cours : un vote relu du serveur ne l’écrase pas', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<Harness system="choice" options={COLORS} />)
+    await user.click(screen.getByRole('radio', { name: /Gris/ }))
+    rerender(<Harness system="choice" options={COLORS} server={{ system: 'choice', selected: ['noir'] }} />)
+    expect(screen.getByRole('radio', { name: /Gris/ })).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByRole('radio', { name: /Noir/ })).toHaveAttribute('aria-checked', 'false')
+    expect(screen.getByTestId('ballot-submit')).toBeInTheDocument()
+  })
+
+  it('échec réseau : « Réessayer » renvoie le même bulletin', async () => {
+    const user = userEvent.setup()
+    castDecisionBallot.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    render(<Harness system="choice" options={COLORS} />)
+    await user.click(screen.getByRole('radio', { name: /Blanc/ }))
+    await user.click(screen.getByTestId('ballot-submit'))
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent("Ton vote n'a pas été envoyé.")
+    // La saisie reste affichée (pas de retour arrière, contrairement à l'enregistrement à chaque tap).
+    expect(screen.getByRole('radio', { name: /Blanc/ })).toHaveAttribute('aria-checked', 'true')
+    await user.click(within(alert).getByRole('button', { name: 'Réessayer' }))
+    expect(castDecisionBallot).toHaveBeenCalledTimes(2)
+    expect(castDecisionBallot.mock.calls[1][2]).toEqual(castDecisionBallot.mock.calls[0][2])
+    expect(await screen.findByText(/Ton vote : Blanc/)).toBeInTheDocument()
   })
 })
 

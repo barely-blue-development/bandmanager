@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 
@@ -170,8 +170,13 @@ export default function DecisionDetailPage() {
   // Après un vote, après un refus « décision close / échéance passée / nouvelle version »
   // (BAR-136, BAR-141), ou pendant la clôture automatique : on recharge votes, versions,
   // décision et résultat figé. Un vote peut clore la décision (tout le monde a voté).
+  // Les relectures se chevauchent (une par tap en Disponibilités / Noter, BAR-203) et peuvent
+  // répondre dans le désordre : seule la dernière lancée met l'écran à jour. Sinon une relecture
+  // ancienne ferait reculer le bulletin, et le tap suivant effacerait en base la réponse perdue.
+  const reloadSeq = useRef(0)
   const reloadVotes = useCallback(async () => {
     if (!id) return
+    const seq = ++reloadSeq.current
     const [vt, d, v, h, o] = await Promise.allSettled([
       listDecisionVotes(id),
       getDecision(id),
@@ -179,6 +184,7 @@ export default function DecisionDetailPage() {
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
     ])
+    if (seq !== reloadSeq.current) return
     if (o.status === 'fulfilled') {
       setOptions(o.value)
       setOptionsError(false)
@@ -197,7 +203,8 @@ export default function DecisionDetailPage() {
       setDecision(d.value)
       if (d.value.status === 'closed') {
         try {
-          setResult(await getDecisionResult(id))
+          const r = await getDecisionResult(id)
+          if (seq === reloadSeq.current) setResult(r)
         } catch {
           // Sans résultat, la fiche affiche « Impossible d'afficher le résultat » + Réessayer.
         }
