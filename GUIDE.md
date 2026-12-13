@@ -114,6 +114,17 @@ VITE_LANGUAGETOOL_API_URL=https://api.languagetool.org/v2
 
 > ⚠️ Toute variable `VITE_*` est publique : elle part dans le bundle envoyé au navigateur. Aucun secret (secret client OAuth, clé service-role…) ne doit porter ce préfixe. Les secrets vont dans les secrets des fonctions edge Supabase (`supabase secrets set NOM=...`). `npm run lint` échoue si un tel nom apparaît dans `src/` ou `.env.example` (`scripts/check-public-env.mjs`).
 
+#### Compte de service Google Drive (fonction `drive-media`, BAR-211)
+
+Les miniatures Drive des décisions sont lues **côté serveur** par un compte de service Google en lecture seule ; les membres n'ont aucune connexion Google à faire. Règles de l'avis sécurité (BAR-212, B1), à respecter à la création comme à chaque rotation :
+
+1. **Un compte de service par environnement** (test et production), dans un projet GCP où seule l'API Google Drive est activée. **Aucun rôle IAM** sur le projet, **aucune délégation à l'échelle du domaine**.
+2. Le groupe partage **un dossier dédié** (ou un Drive partagé dédié) avec l'adresse du compte (`…@….iam.gserviceaccount.com`), rôle **Lecteur**. Jamais « Mon Drive » entier d'un membre. Le compte de test n'est partagé qu'avec un dossier de test.
+3. Créer une clé JSON et la poser **uniquement** en secret de fonction edge : `supabase secrets set GOOGLE_DRIVE_SA_KEY="$(cat cle.json)" --project-ref <ref>`, puis supprimer le fichier local. Jamais dans le dépôt, une variable `VITE_*`, une PR, un commentaire ou un journal. Sans secret (ou secret illisible), `drive-media` répond 503 et n'appelle pas Google.
+4. **Rotation** : créer une nouvelle clé dans la console GCP, mettre à jour `GOOGLE_DRIVE_SA_KEY`, vérifier qu'une miniature s'affiche, puis **supprimer l'ancienne clé** dans GCP. En cas de fuite : supprimer la clé tout de suite et retirer le partage du dossier.
+
+Le code ne demande que le scope `drive.readonly` et n'appelle que `files.get` sur un id précis : jamais de liste ni de recherche dans le Drive.
+
 ---
 
 ## Lancer Ralph Loop

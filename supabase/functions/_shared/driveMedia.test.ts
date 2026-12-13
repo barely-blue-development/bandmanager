@@ -1,0 +1,651 @@
+// @vitest-environment node
+// BAR-211 : drive-media avec Google simulé. Les cas reprennent les tentatives
+// du §7 de l'avis sécurité (BAR-212) : B2 à B7.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import driveMediaSrc from './driveMedia.ts?raw'
+import serviceAccountSrc from './googleServiceAccount.ts?raw'
+import indexSrc from '../drive-media/index.ts?raw'
+import {
+  CHECK_CONCURRENCY,
+  DRIVE_FILES_ENDPOINT,
+  MAX_THUMB_BYTES,
+  buildThumbnailUrl,
+  classifyDriveError,
+  createDriveMediaHandler,
+  mapWithConcurrency,
+  parseAllowedThumbnailUrl,
+  readLimited,
+  toCheckResult,
+  type DriveMediaLogEntry,
+} from './driveMedia'
+import type { TokenProvider } from './googleServiceAccount'
+import { isSafeDriveFileId, parseDriveThumbSize } from './security'
+
+const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
+const ID2 = '1ZyXwVuTsRqPoNmLkJiHgFeDcBa987654'
+const SA_TOKEN = 'sa-access-token-test'
+const ORIGIN = 'https://band-manager.org'
+const THUMB = 'https://lh3.googleusercontent.com/drive-storage/AbC123=s220'
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])
+
+type Call = { url: string; auth: string | null; redirect?: RequestRedirect }
+
+function jsonRes(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function googleError(status: number, reason: string) {
+  return jsonRes({ error: { code: status, errors: [{ reason, message: 'File not found: secret-name.jpg' }] } }, status)
+}
+
+function imageRes(bytes: Uint8Array = JPEG, type = 'image/jpeg', extra: Record<string, string> = {}) {
+  return new Response(bytes, { status: 200, headers: { 'Content-Type': type, ...extra } })
+}
+
+type Setup = {
+  meta?: (id: string) => Response | Promise<Response>
+  thumb?: (url: string) => Response | Promise<Response>
+  tokens?: TokenProvider | null
+}
+
+function setup(opts: Setup = {}) {
+  const calls: Call[] = []
+  const logs: DriveMediaLogEntry[] = []
+  const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input)
+    const auth = new Headers(init?.headers).get('Authorization')
+    calls.push({ url, auth, redirect: init?.redirect })
+    if (url.startsWith(DRIVE_FILES_ENDPOINT)) {
+      const id = decodeURIComponent(url.slice(DRIVE_FILES_ENDPOINT.length).split('?')[0])
+      return opts.meta ? opts.meta(id) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })
+    }
+    return opts.thumb ? opts.thumb(url) : imageRes()
+  }) as unknown as typeof fetch
+  const tokens: TokenProvider =
+    opts.tokens === undefined ? { getToken: vi.fn(async () => SA_TOKEN), invalidate: vi.fn() } : (opts.tokens as TokenProvider)
+  const authenticate = vi.fn(async (req: Request) => {
+    const h = req.headers.get('Authorization')
+    if (h === 'Bearer membre') return null
+    if (h === 'Bearer inactif' || h === 'Bearer non-confirme') return jsonRes({ error: 'Forbidden' }, 403)
+    return jsonRes({ error: 'Unauthorized' }, 401)
+  })
+  const handler = createDriveMediaHandler({
+    allowedOrigins: [ORIGIN],
+    authenticate,
+    tokens: opts.tokens === null ? null : tokens,
+    fetchImpl,
+    log: (e) => logs.push(e),
+  })
+  return { handler, calls, logs, tokens, fetchImpl, authenticate }
+}
+
+function get(query: string, token: string | null = 'membre', origin = ORIGIN) {
+  const headers: Record<string, string> = { Origin: origin }
+  if (token) headers.Authorization = `Bearer ${token}`
+  return new Request(`http://edge.test/drive-media${query}`, { method: 'GET', headers })
+}
+
+function post(body: string, token: string | null = 'membre', path = '/drive-media/check') {
+  const headers: Record<string, string> = { Origin: ORIGIN, 'Content-Type': 'application/json' }
+  if (token) headers.Authorization = `Bearer ${token}`
+  return new Request(`http://edge.test${path}`, { method: 'POST', headers, body })
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+// ─── Fonctions pures ──────────────────────────────────────────────────────────
+
+describe('isSafeDriveFileId / parseDriveThumbSize (B3)', () => {
+  it.each([ID, '0B-abc_DEF12', 'a'.repeat(128)])('accepte %s', (id) => {
+    expect(isSafeDriveFileId(id)).toBe(true)
+  })
+
+  it.each([
+    '../files',
+    '..%2F..%2Ffiles%3Fq%3D',
+    'https://evil.example/x',
+    'abcde',
+    'a'.repeat(300),
+    'a'.repeat(129),
+    `${ID}?alt=media`,
+    `${ID}/permissions`,
+    `${ID} `,
+    '',
+    null,
+    42,
+  ])('refuse %s', (id) => {
+    expect(isSafeDriveFileId(id)).toBe(false)
+  })
+
+  it('taille : liste fermée, défaut s400', () => {
+    expect(parseDriveThumbSize(null)).toBe('s400')
+    expect(parseDriveThumbSize('s1600')).toBe('s1600')
+    expect(parseDriveThumbSize('w99999')).toBeNull()
+    expect(parseDriveThumbSize('s401')).toBeNull()
+    expect(parseDriveThumbSize('s400-c')).toBeNull()
+  })
+})
+
+describe('parseAllowedThumbnailUrl / buildThumbnailUrl (B4)', () => {
+  it.each([
+    'https://evil.example/x=s220',
+    'http://lh3.googleusercontent.com/a=s220',
+    'https://evilgoogleusercontent.com/a=s220',
+    'https://googleusercontent.com/a=s220',
+    'https://lh3.googleusercontent.com.evil.example/a=s220',
+    'https://lh3.googleusercontent.com:8443/a=s220',
+    'https://user:pass@lh3.googleusercontent.com/a=s220',
+    'https://lh3.googleusercontent.com./a=s220',
+    'javascript:alert(1)//.googleusercontent.com',
+    'pas une url',
+    null,
+  ])('refuse %s', (link) => {
+    expect(parseAllowedThumbnailUrl(link)).toBeNull()
+    expect(buildThumbnailUrl(link, 's400')).toBeNull()
+  })
+
+  it('remplace le suffixe de taille ancré en fin d’URL', () => {
+    expect(buildThumbnailUrl(THUMB, 's800')).toBe('https://lh3.googleusercontent.com/drive-storage/AbC123=s800')
+    // Un « =s220 » au milieu n'est pas touché.
+    expect(buildThumbnailUrl('https://lh3.googleusercontent.com/a=s220/b', 's800')).toBe(
+      'https://lh3.googleusercontent.com/a=s220/b'
+    )
+  })
+})
+
+describe('classifyDriveError (B5)', () => {
+  it('404 et 403 d’accès → non_partage', () => {
+    expect(classifyDriveError(404, 'notFound')).toBe('non_partage')
+    expect(classifyDriveError(404, null)).toBe('non_partage')
+    expect(classifyDriveError(403, 'insufficientFilePermissions')).toBe('non_partage')
+  })
+
+  it.each([
+    [403, 'rateLimitExceeded'],
+    [403, 'userRateLimitExceeded'],
+    [403, 'dailyLimitExceeded'],
+    [403, null],
+    [403, 'accessNotConfigured'],
+    [429, null],
+    [500, null],
+    [503, 'backendError'],
+    [401, 'authError'],
+  ])('%s %s → indisponible, jamais non_partage', (status, reason) => {
+    expect(classifyDriveError(status, reason)).toBe('indisponible')
+  })
+})
+
+describe('toCheckResult', () => {
+  it('image : ratio corrigé par la rotation', () => {
+    expect(
+      toCheckResult(ID, { mimeType: 'image/jpeg', thumbnailLink: THUMB, imageMediaMetadata: { width: 4000, height: 3000, rotation: 1 } })
+    ).toEqual({ id: ID, status: 'ok', kind: 'image', mimeType: 'image/jpeg', width: 3000, height: 4000 })
+  })
+
+  it('vidéo traitée : durée et dimensions', () => {
+    expect(
+      toCheckResult(ID, {
+        mimeType: 'video/mp4',
+        thumbnailLink: THUMB,
+        videoMediaMetadata: { width: 1920, height: 1080, durationMillis: '12345' },
+      })
+    ).toEqual({ id: ID, status: 'ok', kind: 'video', mimeType: 'video/mp4', width: 1920, height: 1080, durationMs: 12345 })
+  })
+
+  it('vidéo sans miniature → traitement_en_cours ; corbeille → introuvable', () => {
+    expect(toCheckResult(ID, { mimeType: 'video/mp4' }).status).toBe('traitement_en_cours')
+    expect(toCheckResult(ID, { mimeType: 'image/png', trashed: true })).toEqual({ id: ID, status: 'introuvable' })
+  })
+})
+
+describe('readLimited / mapWithConcurrency', () => {
+  it('coupe un flux qui dépasse la limite', async () => {
+    expect(await readLimited(new Response(new Uint8Array(11)).body, 10)).toBeNull()
+    expect((await readLimited(new Response(new Uint8Array(10)).body, 10))?.byteLength).toBe(10)
+  })
+
+  it('ne dépasse jamais la concurrence demandée et garde l’ordre', async () => {
+    let inFlight = 0
+    let max = 0
+    const out = await mapWithConcurrency([1, 2, 3, 4, 5, 6, 7, 8, 9], 4, async (n) => {
+      inFlight++
+      max = Math.max(max, inFlight)
+      await new Promise((r) => setTimeout(r, 1))
+      inFlight--
+      return n * 2
+    })
+    expect(max).toBe(4)
+    expect(out).toEqual([2, 4, 6, 8, 10, 12, 14, 16, 18])
+  })
+})
+
+// ─── B2 : contrôle d'accès avant tout appel Google ────────────────────────────
+
+describe('B2 : membre actif obligatoire', () => {
+  it.each([
+    [null, 401],
+    ['anon-key', 401],
+    ['non-confirme', 403],
+    ['inactif', 403],
+  ])('GET avec %s → %s, aucun appel Google ni jeton', async (token, status) => {
+    const s = setup()
+    const res = await s.handler(get(`?file=${ID}`, token))
+    expect(res.status).toBe(status)
+    expect(s.fetchImpl).not.toHaveBeenCalled()
+    expect(s.tokens.getToken).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [null, 401],
+    ['inactif', 403],
+  ])('check avec %s → %s, aucun appel Google', async (token, status) => {
+    const s = setup()
+    const res = await s.handler(post(JSON.stringify([ID]), token))
+    expect(res.status).toBe(status)
+    expect(s.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('méthodes et chemins hors contrat → 405', async () => {
+    const s = setup()
+    expect((await s.handler(new Request('http://edge.test/drive-media', { method: 'PUT' }))).status).toBe(405)
+    expect((await s.handler(post('[]', 'membre', '/drive-media'))).status).toBe(405)
+    expect((await s.handler(get('/check'))).status).toBe(405)
+    expect(s.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('préflight : CORS limité aux origines autorisées', async () => {
+    const s = setup()
+    const ok = await s.handler(new Request('http://edge.test/drive-media', { method: 'OPTIONS', headers: { Origin: ORIGIN } }))
+    expect(ok.status).toBe(204)
+    expect(ok.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
+    expect(ok.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS')
+    const ko = await s.handler(
+      new Request('http://edge.test/drive-media', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })
+    )
+    expect(ko.headers.get('Access-Control-Allow-Origin')).toBeNull()
+  })
+})
+
+// ─── B3 : entrées ─────────────────────────────────────────────────────────────
+
+describe('B3 : id et taille validés avant tout appel Google', () => {
+  it.each([
+    '?file=../files',
+    '?file=..%2F..%2Ffiles%3Fq%3D',
+    '?file=https://evil.example/x',
+    '?file=abcde',
+    `?file=${'a'.repeat(300)}`,
+    `?file=${ID}&size=w99999`,
+    `?file=${ID}&file=${ID2}`,
+    `?file=${ID}&size=s400&size=s800`,
+    '',
+  ])('%s → 400', async (query) => {
+    const s = setup()
+    const res = await s.handler(get(query))
+    expect(res.status).toBe(400)
+    expect(s.fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+// ─── GET : miniature relayée ──────────────────────────────────────────────────
+
+describe('GET : miniature', () => {
+  it('relaie l’image avec des en-têtes imposés (B6) et un files.get minimal (B4)', async () => {
+    const s = setup({
+      thumb: () =>
+        imageRes(JPEG, 'image/jpeg; charset=binary', {
+          'Set-Cookie': 'sid=1',
+          'X-Goog-Hash': 'x',
+          'Access-Control-Allow-Origin': '*',
+          'Cache-Control': 'public, max-age=86400',
+        }),
+    })
+    const res = await s.handler(get(`?file=${ID}&size=s800`))
+    expect(res.status).toBe(200)
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(JPEG)
+    expect(res.headers.get('Content-Type')).toBe('image/jpeg')
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=600')
+    expect(res.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox")
+    expect(res.headers.get('Content-Disposition')).toBe('inline')
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
+    expect(res.headers.get('Set-Cookie')).toBeNull()
+    expect(res.headers.get('X-Goog-Hash')).toBeNull()
+
+    expect(s.calls).toHaveLength(2)
+    const meta = new URL(s.calls[0].url)
+    expect(meta.pathname).toBe(`/drive/v3/files/${ID}`)
+    expect(meta.searchParams.get('supportsAllDrives')).toBe('true')
+    const fields = meta.searchParams.get('fields') ?? ''
+    for (const forbidden of ['owners', 'permissions', 'name', 'webContentLink', 'sharingUser', 'lastModifyingUser']) {
+      expect(fields).not.toMatch(new RegExp(`(^|[,(])${forbidden}([,()]|$)`))
+    }
+    expect(s.calls[1].url).toBe('https://lh3.googleusercontent.com/drive-storage/AbC123=s800')
+    expect(s.calls.every((c) => c.auth === `Bearer ${SA_TOKEN}` && c.redirect === 'manual')).toBe(true)
+  })
+
+  it('origine non autorisée : pas d’Access-Control-Allow-Origin, jamais « * »', async () => {
+    const s = setup()
+    const res = await s.handler(get(`?file=${ID}`, 'membre', 'https://evil.example'))
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBeNull()
+  })
+
+  it.each([
+    ['https://evil.example/x=s220'],
+    ['http://lh3.googleusercontent.com/a=s220'],
+    ['https://evilgoogleusercontent.com/a=s220'],
+    ['https://lh3.googleusercontent.com:8443/a=s220'],
+  ])('B4 : thumbnailLink %s → 502, jeton jamais envoyé hors liste', async (link) => {
+    const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: link }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(502)
+    expect(s.calls).toHaveLength(1)
+    expect(s.calls[0].url.startsWith(DRIVE_FILES_ENDPOINT)).toBe(true)
+  })
+
+  it('B4 : redirection 302 vers un tiers → 502, jamais suivie', async () => {
+    const s = setup({
+      thumb: () => new Response(null, { status: 302, headers: { Location: 'https://evil.example/steal' } }),
+    })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(502)
+    expect(res.headers.get('Location')).toBeNull()
+    expect(s.calls.map((c) => c.url)).not.toContain('https://evil.example/steal')
+  })
+
+  it.each(['text/html', 'image/svg+xml', 'application/octet-stream', ''])('B6 : type amont « %s » → 502', async (type) => {
+    const s = setup({ thumb: () => new Response('<svg onload=alert(1)>', { status: 200, headers: type ? { 'Content-Type': type } : {} }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(502)
+    expect(await res.text()).not.toContain('svg')
+  })
+
+  it('B4 : image de plus de 2 Mo → 502 (taille annoncée ou lue en flux)', async () => {
+    const big = new Uint8Array(MAX_THUMB_BYTES + 1)
+    const announced = setup({ thumb: () => imageRes(big) })
+    expect((await announced.handler(get(`?file=${ID}`))).status).toBe(502)
+
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(new Uint8Array(MAX_THUMB_BYTES))
+        c.enqueue(new Uint8Array(10))
+        c.close()
+      },
+    })
+    const streamed = setup({ thumb: () => new Response(stream, { status: 200, headers: { 'Content-Type': 'image/png' } }) })
+    expect((await streamed.handler(get(`?file=${ID}`))).status).toBe(502)
+  })
+
+  it('non partagé (404, 403 d’accès) → 404 not_shared, sans le message Google', async () => {
+    for (const r of [googleError(404, 'notFound'), googleError(403, 'insufficientFilePermissions')]) {
+      const s = setup({ meta: () => r })
+      const res = await s.handler(get(`?file=${ID}`))
+      expect(res.status).toBe(404)
+      const text = await res.text()
+      expect(JSON.parse(text).error).toBe('not_shared')
+      expect(text).not.toContain('secret-name')
+    }
+  })
+
+  it('quota ou panne Google → 503 unavailable, pas not_shared', async () => {
+    for (const r of [googleError(403, 'rateLimitExceeded'), new Response('', { status: 429 }), new Response('', { status: 500 })]) {
+      const s = setup({ meta: () => r })
+      const res = await s.handler(get(`?file=${ID}`))
+      expect(res.status).toBe(503)
+      expect((await res.json()).error).toBe('unavailable')
+    }
+  })
+
+  it('401 Google puis succès : jeton invalidé, un seul nouvel essai, miniature avec le nouveau jeton', async () => {
+    let n = 0
+    const tokens = { getToken: vi.fn(async () => (n === 0 ? SA_TOKEN : 'jeton-neuf')), invalidate: vi.fn(() => void n++) }
+    let metaCalls = 0
+    const s = setup({
+      tokens,
+      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+    })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(200)
+    expect(tokens.invalidate).toHaveBeenCalledTimes(1)
+    expect(metaCalls).toBe(2)
+    expect(s.calls.map((c) => c.auth)).toEqual([`Bearer ${SA_TOKEN}`, 'Bearer jeton-neuf', 'Bearer jeton-neuf'])
+  })
+
+  it('401 Google deux fois → 503 unavailable, pas de troisième appel', async () => {
+    const s = setup({ meta: () => new Response('', { status: 401 }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(503)
+    expect((await res.json()).error).toBe('unavailable')
+    expect(s.calls).toHaveLength(2)
+    expect(s.tokens.invalidate).toHaveBeenCalledTimes(2)
+  })
+
+  it('401 Google puis échec du renouvellement du jeton → 503, message jamais renvoyé', async () => {
+    let first = true
+    const tokens = {
+      getToken: vi.fn(async () => {
+        if (first) {
+          first = false
+          return SA_TOKEN
+        }
+        throw new Error('PRIVATE KEY fragment')
+      }),
+      invalidate: vi.fn(),
+    }
+    const s = setup({ tokens, meta: () => new Response('', { status: 401 }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(503)
+    expect(await res.text()).not.toContain('PRIVATE')
+    expect(s.calls).toHaveLength(1)
+  })
+
+  it('check : 401 puis succès → ok', async () => {
+    let metaCalls = 0
+    const s = setup({
+      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+    })
+    const body = await (await s.handler(post(JSON.stringify([ID])))).json()
+    expect(body.results).toEqual([expect.objectContaining({ id: ID, status: 'ok' })])
+    expect(s.tokens.invalidate).toHaveBeenCalledTimes(1)
+  })
+
+  it('corbeille → 404 not_found ; vidéo en traitement → 404 no_thumbnail', async () => {
+    const trashed = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', trashed: true, thumbnailLink: THUMB }) })
+    expect(await (await trashed.handler(get(`?file=${ID}`))).json()).toEqual({ error: 'not_found' })
+    const video = setup({ meta: (id) => jsonRes({ id, mimeType: 'video/mp4' }) })
+    const res = await video.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'no_thumbnail' })
+    expect(video.calls).toHaveLength(1)
+  })
+
+  it('secret absent ou jeton indisponible → 503, aucun appel Drive', async () => {
+    const missing = setup({ tokens: null })
+    const res = await missing.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(503)
+    expect(await res.json()).toEqual({ error: 'drive_not_configured' })
+    expect(missing.fetchImpl).not.toHaveBeenCalled()
+
+    const broken = setup({
+      tokens: { getToken: async () => Promise.reject(new Error('PRIVATE KEY fragment')), invalidate: () => {} },
+    })
+    const res2 = await broken.handler(get(`?file=${ID}`))
+    expect(res2.status).toBe(503)
+    expect(await res2.text()).not.toContain('PRIVATE')
+  })
+
+  it('délai dépassé sur Google → 503', async () => {
+    vi.useFakeTimers()
+    const s = setup({
+      meta: () => new Promise<Response>(() => {}),
+    })
+    // fetch simulé qui ne répond jamais mais respecte l'annulation.
+    const hanging = vi.fn(
+      (_: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+    ) as unknown as typeof fetch
+    const handler = createDriveMediaHandler({
+      allowedOrigins: [ORIGIN],
+      authenticate: async () => null,
+      tokens: s.tokens,
+      fetchImpl: hanging,
+      log: () => {},
+    })
+    const pending = handler(get(`?file=${ID}`))
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect((await pending).status).toBe(503)
+  })
+})
+
+// ─── POST /check ──────────────────────────────────────────────────────────────
+
+describe('POST /check (B5)', () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => `file_${String(i).padStart(6, '0')}`)
+
+  it.each([
+    ['26 ids', JSON.stringify(ids(26))],
+    ['id invalide dans la liste', JSON.stringify([ID, '../files'])],
+    ['URL dans la liste', JSON.stringify([ID, 'https://evil.example/x'])],
+    ['corps non JSON', 'pas du json'],
+    ['objet au lieu d’un tableau', JSON.stringify({ ids: [ID] })],
+    ['liste vide', '[]'],
+    ['corps de plus de 8 Ko', JSON.stringify([ID, 'x'.repeat(9000)])],
+  ])('%s → 400, aucun appel Google', async (_label, body) => {
+    const s = setup()
+    const res = await s.handler(post(body))
+    expect(res.status).toBe(400)
+    expect(s.fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('25 ids acceptés, dédoublonnés, concurrence bornée à 4', async () => {
+    let inFlight = 0
+    let max = 0
+    const s = setup({
+      meta: async (id) => {
+        inFlight++
+        max = Math.max(max, inFlight)
+        await new Promise((r) => setTimeout(r, 2))
+        inFlight--
+        return jsonRes({ id, mimeType: 'image/png', thumbnailLink: THUMB })
+      },
+    })
+    const list = [...ids(24), ids(1)[0]]
+    const res = await s.handler(post(JSON.stringify(list)))
+    expect(res.status).toBe(200)
+    const body = await res.json()
+    expect(body.results).toHaveLength(24)
+    expect(s.calls).toHaveLength(24)
+    expect(max).toBe(CHECK_CONCURRENCY)
+  })
+
+  it('états par fichier, sans thumbnailLink, nom ni propriétaire', async () => {
+    const VIDEO = 'video_processing_01'
+    const TRASH = 'trashed_file_0001'
+    const QUOTA = 'quota_exceeded_01'
+    const s = setup({
+      meta: (id) => {
+        if (id === ID)
+          return jsonRes({
+            id,
+            name: 'secret-name.jpg',
+            owners: [{ emailAddress: 'proprio@exemple.test' }],
+            mimeType: 'image/jpeg',
+            thumbnailLink: THUMB,
+            imageMediaMetadata: { width: 800, height: 600 },
+          })
+        if (id === ID2) return googleError(404, 'notFound')
+        if (id === VIDEO) return jsonRes({ id, mimeType: 'video/quicktime' })
+        if (id === TRASH) return jsonRes({ id, mimeType: 'image/jpeg', trashed: true })
+        return googleError(403, 'userRateLimitExceeded')
+      },
+    })
+    const res = await s.handler(post(JSON.stringify([ID, ID2, VIDEO, TRASH, QUOTA])))
+    expect(res.status).toBe(200)
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
+    const text = await res.text()
+    expect(JSON.parse(text).results).toEqual([
+      { id: ID, status: 'ok', kind: 'image', mimeType: 'image/jpeg', width: 800, height: 600 },
+      { id: ID2, status: 'non_partage' },
+      { id: VIDEO, status: 'traitement_en_cours', kind: 'video', mimeType: 'video/quicktime' },
+      { id: TRASH, status: 'introuvable' },
+      { id: QUOTA, status: 'indisponible' },
+    ])
+    for (const leak of ['thumbnailLink', 'googleusercontent', 'secret-name', 'owners', 'proprio']) {
+      expect(text).not.toContain(leak)
+    }
+    // Aucun appel autre que files.get (pas de files.list ni de miniature).
+    expect(s.calls.every((c) => new URL(c.url).pathname.startsWith('/drive/v3/files/') && !c.url.includes('q='))).toBe(true)
+  })
+
+  it('délai global : les fichiers restants passent en indisponible', async () => {
+    vi.useFakeTimers()
+    const hanging = vi.fn(
+      (_: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+    ) as unknown as typeof fetch
+    const handler = createDriveMediaHandler({
+      allowedOrigins: [ORIGIN],
+      authenticate: async () => null,
+      tokens: { getToken: async () => SA_TOKEN, invalidate: () => {} },
+      fetchImpl: hanging,
+      log: () => {},
+    })
+    const pending = handler(post(JSON.stringify(ids(20))))
+    await vi.advanceTimersByTimeAsync(30_000)
+    const body = await (await pending).json()
+    expect(body.results).toHaveLength(20)
+    expect(body.results.every((r: { status: string }) => r.status === 'indisponible')).toBe(true)
+    // 4 en parallèle, 10 s par appel : vagues à 0, 10 et 20 s ; après 25 s, plus aucun appel.
+    expect((hanging as unknown as { mock: { calls: unknown[] } }).mock.calls.length).toBe(12)
+  })
+})
+
+// ─── B7 : journaux ────────────────────────────────────────────────────────────
+
+describe('B7 : journaux sans donnée sensible', () => {
+  it('une entrée par requête : requestId, route, statut, durée seulement', async () => {
+    const s = setup()
+    await s.handler(get(`?file=${ID}`))
+    await s.handler(post(JSON.stringify([ID2])))
+    expect(s.logs).toHaveLength(2)
+    for (const entry of s.logs) {
+      expect(Object.keys(entry).sort()).toEqual(['ms', 'requestId', 'route', 'status'])
+    }
+    const all = JSON.stringify(s.logs)
+    for (const leak of [ID, ID2, SA_TOKEN, 'googleusercontent', 'membre']) expect(all).not.toContain(leak)
+  })
+
+  it('exception inattendue : 500 générique, seul le nom de l’erreur est journalisé', async () => {
+    const logs: DriveMediaLogEntry[] = []
+    const handler = createDriveMediaHandler({
+      allowedOrigins: [ORIGIN],
+      authenticate: async () => {
+        throw new TypeError(`error sending request for url (${THUMB}) token=${SA_TOKEN}`)
+      },
+      tokens: null,
+      fetchImpl: vi.fn() as unknown as typeof fetch,
+      log: (e) => logs.push(e),
+    })
+    const res = await handler(get(`?file=${ID}`))
+    expect(res.status).toBe(500)
+    const text = await res.text()
+    expect(text).not.toContain(SA_TOKEN)
+    expect(logs[0].error).toBe('TypeError')
+    expect(JSON.stringify(logs)).not.toContain(SA_TOKEN)
+    expect(JSON.stringify(logs)).not.toContain('googleusercontent')
+  })
+
+  it('code source : un seul console.* (le journal structuré), aucun dans le compte de service ni index.ts', () => {
+    expect(driveMediaSrc.match(/console\.\w+\(/g)).toEqual(['console.log('])
+    expect(driveMediaSrc).toMatch(/console\.log\(JSON\.stringify\(\{ fn: 'drive-media', \.\.\.entry \}\)\)/)
+    expect(serviceAccountSrc).not.toMatch(/console\.\w+\(/)
+    expect(indexSrc).not.toMatch(/console\.\w+\(/)
+  })
+
+  it('jamais de files.list ni de recherche dans le code', () => {
+    expect(driveMediaSrc).not.toMatch(/[?&]q=|files\?|corpora|includeItemsFromAllDrives/)
+  })
+})

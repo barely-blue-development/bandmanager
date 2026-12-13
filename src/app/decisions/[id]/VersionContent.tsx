@@ -1,57 +1,42 @@
 import { Calendar, ExternalLink, FileText, Music, ToggleLeft } from 'lucide-react'
 
+import { DriveThumbnail } from '@/components/features/drive/DriveThumbnail'
 import { Badge } from '@/components/ui/badge'
 import type { DecisionTemplateType, DecisionVersion } from '@/lib/decisions'
+import { driveViewUrl, isValidDriveFileId } from '@/lib/drive-media'
 import { formatDeadline } from '../decision-ui'
 
 function fmtDate(iso: string | null): string {
   return formatDeadline(iso, 'longDateTime') ?? '—'
 }
 
+// Aperçu d'un fichier Drive : miniature relayée par drive-media (BAR-211),
+// sans iframe ni session Google côté lecteur. Lien construit depuis l'id validé.
 function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: string; mimeType: string }) {
-  const isImage = mimeType.startsWith('image/')
-  const driveUrl = `https://drive.google.com/file/d/${fileId}/view`
-  const previewUrl = `https://drive.google.com/file/d/${fileId}/preview`
+  const driveUrl = driveViewUrl(fileId)
 
   return (
     <div className="overflow-hidden rounded-xl border border-border">
       <div className="flex items-center gap-2 border-b border-border bg-muted px-3 py-2">
         <FileText className="h-4 w-4 shrink-0 text-[#4285F4]" />
         <span className="flex-1 truncate text-sm text-foreground">{fileName}</span>
-        <a
-          href={driveUrl}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={`Ouvrir ${fileName} dans Google Drive`}
-          className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <ExternalLink className="h-5 w-5" aria-hidden="true" />
-        </a>
+        {driveUrl && (
+          <a
+            href={driveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={`Ouvrir ${fileName} dans Google Drive`}
+            className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ExternalLink className="h-5 w-5" aria-hidden="true" />
+          </a>
+        )}
       </div>
-      {isImage ? (
-        <img
-          src={`https://drive.google.com/thumbnail?id=${fileId}&sz=w1200`}
-          alt={fileName}
-          className="max-h-96 w-full object-contain bg-muted"
-          onError={(e) => {
-            const img = e.currentTarget
-            img.style.display = 'none'
-            const iframe = img.nextElementSibling as HTMLIFrameElement | null
-            if (iframe) iframe.style.display = 'block'
-          }}
-        />
-      ) : null}
-      <iframe
-        src={previewUrl}
-        title={fileName}
-        allow="autoplay"
-        className="w-full bg-muted"
-        style={{
-          height: '24rem',
-          display: isImage ? 'none' : 'block',
-          border: 'none',
-        }}
-      />
+      {isValidDriveFileId(fileId) ? (
+        <DriveThumbnail fileId={fileId} alt={fileName} isVideo={mimeType.startsWith('video/')} />
+      ) : (
+        <p className="p-4 text-sm text-muted-foreground">Fichier Drive invalide.</p>
+      )}
     </div>
   )
 }

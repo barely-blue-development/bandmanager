@@ -119,3 +119,27 @@ export function decideAccess(
   if (requireAdmin && appUser.role !== 'admin') return { ok: false, status: 403, error: 'Admin only' }
   return { ok: true }
 }
+
+/**
+ * Identifiant de fichier Google Drive (BAR-211, avis sécurité B3) : liste
+ * blanche stricte, vérifiée AVANT d'insérer l'id dans l'URL de l'API Drive.
+ * Sans ce contrôle, un id comme `../files?q=…` ferait de drive-media un proxy
+ * vers toute l'API Drive avec le jeton du compte de service.
+ * Même expression côté client (src/lib/drive-media.ts) et en base (BAR-213).
+ */
+export const DRIVE_FILE_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/
+
+export function isSafeDriveFileId(value: unknown): value is string {
+  return typeof value === 'string' && DRIVE_FILE_ID_PATTERN.test(value)
+}
+
+/** Tailles de miniature acceptées (liste fermée, jamais de valeur libre). */
+export const DRIVE_THUMB_SIZES = ['s220', 's400', 's800', 's1600'] as const
+export type DriveThumbSize = (typeof DRIVE_THUMB_SIZES)[number]
+export const DEFAULT_DRIVE_THUMB_SIZE: DriveThumbSize = 's400'
+
+/** Taille absente → défaut ; taille hors liste → null (requête refusée). */
+export function parseDriveThumbSize(value: string | null | undefined): DriveThumbSize | null {
+  if (value === null || value === undefined || value === '') return DEFAULT_DRIVE_THUMB_SIZE
+  return (DRIVE_THUMB_SIZES as readonly string[]).includes(value) ? (value as DriveThumbSize) : null
+}

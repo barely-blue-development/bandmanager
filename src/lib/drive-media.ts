@@ -1,0 +1,123 @@
+// Client de la fonction edge drive-media (BAR-211) : miniatures Drive lues
+// côté serveur par le compte de service du groupe. Le lecteur n'a aucune
+// connexion Google à faire, ce qui règle les aperçus vides sur Safari iOS et
+// en PWA (cookies tiers bloqués).
+//
+// Avis sécurité BAR-212 :
+// - B2 : le JWT part dans l'en-tête Authorization, jamais dans l'URL ; une
+//   balise <img> ne pouvant pas l'envoyer, on passe par fetch + URL blob:.
+// - B8 : le lien « Ouvrir dans Drive » est construit à partir de l'id validé,
+//   jamais à partir d'une URL fournie.
+import { supabase } from './supabase'
+
+/** Même expression que la fonction edge (_shared/security.ts) et la base (BAR-213). */
+export const DRIVE_FILE_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/
+
+export type DriveThumbSize = 's220' | 's400' | 's800' | 's1600'
+
+export function isValidDriveFileId(value: unknown): value is string {
+  return typeof value === 'string' && DRIVE_FILE_ID_PATTERN.test(value)
+}
+
+/** Lien « Ouvrir dans Drive » ; null si l'id n'est pas valide (aucun lien affiché). */
+export function driveViewUrl(fileId: unknown): string | null {
+  return isValidDriveFileId(fileId) ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : null
+}
+
+/**
+ * - not_shared : le compte du groupe ne lit pas le fichier (non partagé OU
+ *   supprimé : Google ne permet pas de les distinguer) ;
+ * - processing : Drive n'a pas encore produit la miniature (vidéo récente) ;
+ * - unavailable : Google ou le service indisponible, réessayer plus tard ;
+ * - error : autre échec (session expirée, id invalide…).
+ */
+export type DriveThumbnailErrorKind = 'not_shared' | 'processing' | 'unavailable' | 'error'
+
+// « Non partagé » ne doit ni affirmer que le fichier n'existe pas, ni conseiller
+// de le partager à tout le monde : il renvoie au dossier du groupe (avis BAR-212).
+export const DRIVE_THUMBNAIL_MESSAGES: Record<DriveThumbnailErrorKind, string> = {
+  not_shared: 'Le groupe ne voit pas ce fichier. Vérifie qu’il est bien dans le dossier Drive partagé du groupe.',
+  processing: 'Google Drive prépare encore l’aperçu. Réessaie dans quelques minutes.',
+  unavailable: 'Aperçu indisponible pour le moment. Réessaie plus tard.',
+  error: 'Impossible d’afficher l’aperçu.',
+}
+
+export class DriveThumbnailError extends Error {
+  readonly kind: DriveThumbnailErrorKind
+  constructor(kind: DriveThumbnailErrorKind) {
+    super(`drive-media: ${kind}`)
+    this.name = 'DriveThumbnailError'
+    this.kind = kind
+  }
+}
+
+function functionsBaseUrl(): string {
+  return `${String(import.meta.env.VITE_SUPABASE_URL ?? '').replace(/\/+$/, '')}/functions/v1/drive-media`
+}
+
+function publicApiKey(): string {
+  return String(import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_API_KEY || '')
+}
+
+export async function errorKindFromResponse(res: Response): Promise<DriveThumbnailErrorKind> {
+  let code: unknown
+  try {
+    code = ((await res.json()) as { error?: unknown }).error
+  } catch {
+    code = undefined
+  }
+  if (res.status === 404 && (code === 'not_shared' || code === 'not_found')) return 'not_shared'
+  if (res.status === 404 && code === 'no_thumbnail') return 'processing'
+  if (res.status === 503 || res.status === 502 || res.status === 429) return 'unavailable'
+  return 'error'
+}
+
+/** Télécharge la miniature avec la session de l'utilisateur. */
+export async function fetchDriveThumbnail(
+  fileId: string,
+  size: DriveThumbSize = 's400',
+  signal?: AbortSignal
+): Promise<Blob> {
+  if (!isValidDriveFileId(fileId)) throw new DriveThumbnailError('error')
+  const { data } = await supabase.auth.getSession()
+  const token = data.session?.access_token
+  if (!token) throw new DriveThumbnailError('error')
+
+  const url = `${functionsBaseUrl()}?file=${encodeURIComponent(fileId)}&size=${size}`
+  let res: Response
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}`, apikey: publicApiKey() },
+      signal,
+    })
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') throw err
+    throw new DriveThumbnailError('unavailable')
+  }
+  if (!res.ok) throw new DriveThumbnailError(await errorKindFromResponse(res))
+  return res.blob()
+}
+
+export type DriveCheckStatus = 'ok' | 'traitement_en_cours' | 'introuvable' | 'non_partage' | 'indisponible'
+
+export type DriveCheckResult = {
+  id: string
+  status: DriveCheckStatus
+  kind?: 'image' | 'video' | 'autre'
+  mimeType?: string
+  width?: number
+  height?: number
+  durationMs?: number
+}
+
+/** État de partage de 1 à 25 fichiers (alerte à l'auteur, BAR-214). */
+export async function checkDriveFiles(fileIds: string[]): Promise<DriveCheckResult[]> {
+  const ids = [...new Set(fileIds)].filter(isValidDriveFileId)
+  if (ids.length === 0) return []
+  if (ids.length > 25) throw new Error('drive-media: 25 fichiers au maximum')
+  const { data, error } = await supabase.functions.invoke<{ results: DriveCheckResult[] }>('drive-media/check', {
+    body: ids,
+  })
+  if (error || !data) throw new DriveThumbnailError('unavailable')
+  return data.results
+}
