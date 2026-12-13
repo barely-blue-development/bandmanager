@@ -1,5 +1,8 @@
 import { useCallback } from 'react'
 
+import { isE2EMode } from '@/lib/e2e'
+import { E2E_DRIVE_FILES } from '@/lib/e2e-publications'
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 export interface DriveFile {
@@ -49,6 +52,11 @@ export function useGoogleDrivePicker() {
     onPick: (file: DriveFile) => void,
     onCancel?: () => void,
   ) => {
+    // Harnais E2E (BAR-216) : faux sélecteur, 3 fichiers dont le 3ᵉ n'est pas partagé.
+    if (isE2EMode()) {
+      E2E_DRIVE_FILES.forEach((f) => onPick(f))
+      return
+    }
     if (!API_KEY || !CLIENT_ID) {
       console.error('[Drive Picker] VITE_GOOGLE_API_KEY ou VITE_GOOGLE_CLIENT_ID manquant')
       return

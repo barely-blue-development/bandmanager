@@ -1,18 +1,20 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
 import { e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
 import type { Json } from '@/types/supabase'
 import type { DecisionOptionDraft, VoteSystem } from '@/lib/decision-systems'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
-export type DecisionStatus = 'open' | 'closed'
+/** `draft` : publication jamais envoyée (lot 4), visible de son auteur seul. */
+export type DecisionStatus = 'open' | 'closed' | 'draft'
 export type DecisionVoteValue = 'approve' | 'reject' | 'abstain'
 // BAR-140 (lot 2) : trois réglages indépendants, verrouillés dès le premier vote.
 export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 'document'
 /** Lot 3 (BAR-168 / BAR-169) : Disponibilités, Choisir une option, Noter. */
-export type DecisionVoteSystem = VoteSystem
+export type DecisionVoteSystem = VoteSystem | 'element_review'
 /** `anonymous` est refusé par la base jusqu'au lot 5. */
 export type DecisionPrivacy = 'nominative' | 'anonymous'
 /** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
@@ -21,7 +23,8 @@ export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
  * `adopted` / `rejected` : Pour / Contre. `selected` / `tie` / `no_result` : systèmes à
  * options (lot 3) — option retenue, égalité en tête (aucun gagnant), aucun résultat.
  */
-export type DecisionVerdict = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result'
+/** Lot 4 : `published` / `withdrawn` (publication marquée publiée / retirée avant publication). */
+export type DecisionVerdict = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result' | 'published' | 'withdrawn'
 
 export interface Decision {
   id: string
@@ -262,6 +265,11 @@ export async function updateDecision(
   patch: Partial<Pick<Decision, 'title' | 'description' | 'status' | 'deadline'>>
 ): Promise<void> {
   const { status, ...reste } = patch
+  if (isE2EMode()) {
+    // Harnais E2E (BAR-214) : seul le décalage d'échéance d'une publication est simulé.
+    if ('deadline' in reste) e2eSetDeadline(id, reste.deadline ?? null)
+    return
+  }
   if (Object.keys(reste).length > 0) {
     const { data, error } = await supabase.from('decisions').update(reste).eq('id', id).select('id')
     if (error) throw error
@@ -276,6 +284,11 @@ export async function updateDecision(
  * résultat ; idempotente (renvoie le résultat déjà figé si la décision est close).
  */
 export async function closeDecision(id: string): Promise<DecisionResult> {
+  if (isE2EMode()) {
+    // Harnais E2E : clôture d'une publication (verdict withdrawn) seulement.
+    e2eWithdraw(id)
+    return readE2EDecisions().results.find((r) => r.decision_id === id) as DecisionResult
+  }
   const { data, error } = await supabase.rpc('close_decision', { p_decision_id: id })
   if (error) throw error
   return data as unknown as DecisionResult

@@ -7,6 +7,7 @@
  * données d'amorce, comme la base le ferait. Un bulletin envoyé ne clôt pas la décision.
  */
 import { e2eStorageGet, e2eStorageSet, e2eUuid, getE2EUser } from '@/lib/e2e'
+import { seedE2EPublications, type E2EPublicationsDb } from '@/lib/e2e-publications'
 import type { Json } from '@/types/supabase'
 import type { DecisionOption, DecisionOptionDraft } from '@/lib/decision-systems'
 import type {
@@ -20,7 +21,7 @@ import type {
 
 export const E2E_DECISIONS_KEY = 'bm_e2e_decisions'
 
-export interface E2EDecisionsDb {
+export interface E2EDecisionsDb extends Partial<E2EPublicationsDb> {
   decisions: Decision[]
   versions: DecisionVersion[]
   options: DecisionOption[]
@@ -32,7 +33,12 @@ const OTHER_MEMBER = '00000000-0000-0000-0000-000000000002'
 const CREATED = '2026-12-01T10:00:00.000Z'
 const CLOSED = '2026-12-05T18:00:00.000Z'
 
-function decision(id: string, title: string, system: Decision['vote_system'], extra: Partial<Decision> = {}): Decision {
+export function e2eDecisionRow(
+  id: string,
+  title: string,
+  system: Decision['vote_system'],
+  extra: Partial<Decision> = {}
+): Decision {
   return {
     id,
     title,
@@ -53,7 +59,7 @@ function decision(id: string, title: string, system: Decision['vote_system'], ex
   }
 }
 
-function version(decisionId: string, n = 1): DecisionVersion {
+export function e2eVersionRow(decisionId: string, n = 1): DecisionVersion {
   return {
     id: `${decisionId}-v${n}`,
     decision_id: decisionId,
@@ -121,32 +127,32 @@ export function seedE2EDecisions(): E2EDecisionsDb {
   const db: E2EDecisionsDb = { decisions: [], versions: [], options: [], votes: [], results: [] }
   const add = (d: Decision, o: DecisionOption[], r?: DecisionResult) => {
     db.decisions.push(d)
-    db.versions.push(version(d.id))
+    db.versions.push(e2eVersionRow(d.id))
     db.options.push(...o)
     if (r) db.results.push(r)
   }
 
   add(
-    decision('e2e-dispo', 'Date de la répétition générale', 'availability'),
+    e2eDecisionRow('e2e-dispo', 'Date de la répétition générale', 'availability'),
     options('e2e-dispo', E2E_AVAILABILITY_DATES.map((date_at) => ({ date_at })))
   )
   add(
-    decision('e2e-choix', 'Morceau d’ouverture', 'choice'),
+    e2eDecisionRow('e2e-choix', 'Morceau d’ouverture', 'choice'),
     options('e2e-choix', [{ label: 'Blue Hour' }, { label: 'Rivière' }, { label: 'Néons' }])
   )
   add(
-    decision('e2e-choix-multi', 'Merch à commander', 'choice', { allow_multiple: true }),
+    e2eDecisionRow('e2e-choix-multi', 'Merch à commander', 'choice', { allow_multiple: true }),
     options('e2e-choix-multi', [{ label: 'T-shirts' }, { label: 'Tote bags' }, { label: 'Badges' }])
   )
   add(
-    decision('e2e-note', 'Visuels de l’affiche', 'rating'),
+    e2eDecisionRow('e2e-note', 'Visuels de l’affiche', 'rating'),
     options('e2e-note', [{ label: 'Visuel A' }, { label: 'Visuel B' }])
   )
 
   // Décisions closes, verdict figé (forme de `decision_results.tally`, contrat BAR-168 §6).
   const dispoClose = options('e2e-dispo-close', [{ date_at: '2026-12-18T19:00:00.000Z' }, { date_at: '2026-12-19T19:00:00.000Z' }])
   add(
-    decision('e2e-dispo-close', 'Date du concert de Noël', 'availability', { status: 'closed', subject: 'date' }),
+    e2eDecisionRow('e2e-dispo-close', 'Date du concert de Noël', 'availability', { status: 'closed', subject: 'date' }),
     dispoClose,
     result('e2e-dispo-close', 'availability', 'selected', {
       options: [
@@ -159,7 +165,7 @@ export function seedE2EDecisions(): E2EDecisionsDb {
   )
   const choixClose = options('e2e-choix-close', [{ label: 'Rouge' }, { label: 'Bleu' }])
   add(
-    decision('e2e-choix-close', 'Couleur du logo', 'choice', { status: 'closed' }),
+    e2eDecisionRow('e2e-choix-close', 'Couleur du logo', 'choice', { status: 'closed' }),
     choixClose,
     result('e2e-choix-close', 'choice', 'tie', {
       options: [
@@ -172,7 +178,7 @@ export function seedE2EDecisions(): E2EDecisionsDb {
   )
   const noteClose = options('e2e-note-close', [{ label: 'Pochette 1' }, { label: 'Pochette 2' }])
   add(
-    decision('e2e-note-close', 'Pochette du single', 'rating', { status: 'closed' }),
+    e2eDecisionRow('e2e-note-close', 'Pochette du single', 'rating', { status: 'closed' }),
     noteClose,
     result('e2e-note-close', 'rating', 'selected', {
       options: [
@@ -183,6 +189,11 @@ export function seedE2EDecisions(): E2EDecisionsDb {
       voters: 2,
     })
   )
+  // Lot 4 (BAR-214) : publications validées élément par élément.
+  const pubs = seedE2EPublications()
+  db.decisions.push(...pubs.decisions)
+  db.versions.push(...pubs.versions)
+  Object.assign(db, pubs.pubs)
   return db
 }
 
@@ -194,7 +205,7 @@ export function readE2EDecisions(): E2EDecisionsDb {
   return seeded
 }
 
-function write(db: E2EDecisionsDb) {
+export function writeE2EDecisions(db: E2EDecisionsDb) {
   e2eStorageSet(E2E_DECISIONS_KEY, db)
 }
 
@@ -202,7 +213,7 @@ export function e2eCreateDecision(draft: DecisionDraftInput, versions: DecisionV
   const db = readE2EDecisions()
   const now = new Date().toISOString()
   const d: Decision = {
-    ...decision(e2eUuid(), draft.title, draft.vote_system ?? 'approve_reject'),
+    ...e2eDecisionRow(e2eUuid(), draft.title, draft.vote_system ?? 'approve_reject'),
     description: draft.description,
     template_type: draft.template_type,
     subject: draft.subject ?? 'question',
@@ -218,11 +229,11 @@ export function e2eCreateDecision(draft: DecisionDraftInput, versions: DecisionV
   db.decisions.unshift(d)
   versions.forEach((v, i) => {
     const { options: drafts, ...content } = v
-    const row = { ...version(d.id, i + 1), ...content, created_by: d.created_by, created_at: now }
+    const row = { ...e2eVersionRow(d.id, i + 1), ...content, created_by: d.created_by, created_at: now }
     db.versions.push(row)
     db.options.push(...options(d.id, drafts ?? [], row.id))
   })
-  write(db)
+  writeE2EDecisions(db)
   return d
 }
 
@@ -245,12 +256,12 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
       updated_at: now,
     })
   }
-  write(db)
+  writeE2EDecisions(db)
 }
 
 export function e2eRetractVote(decisionId: string) {
   const db = readE2EDecisions()
   const userId = getE2EUser().id
   db.votes = db.votes.filter((v) => !(v.decision_id === decisionId && v.user_id === userId))
-  write(db)
+  writeE2EDecisions(db)
 }

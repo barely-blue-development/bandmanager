@@ -25,12 +25,18 @@ export function DriveThumbnail({
   alt,
   isVideo = false,
   size = 's800',
+  fill = false,
+  compact = false,
   className,
 }: {
   fileId: string
   alt: string
   isVideo?: boolean
   size?: DriveThumbSize
+  /** Remplit son cadre (aperçu au format, vignette du bulletin) : image recadrée, états à la taille du cadre. */
+  fill?: boolean
+  /** Vignette (56 px) : en cas d'échec, l'icône seule (message pour les lecteurs d'écran). */
+  compact?: boolean
   className?: string
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -82,10 +88,29 @@ export function DriveThumbnail({
   }, [visible, fileId, size, attempt])
 
   return (
-    <div ref={containerRef} className={cn('relative w-full bg-muted', className)}>
+    <div
+      ref={containerRef}
+      className={cn('relative w-full bg-muted', className)}
+      data-testid="drive-thumbnail"
+      data-state={
+        state.kind === 'loaded'
+          ? isVideo
+            ? 'video'
+            : 'loaded'
+          : state.kind === 'failed'
+            ? state.reason === 'not_shared'
+              ? 'not_shared'
+              : 'error'
+            : 'loading'
+      }
+    >
       {state.kind === 'loaded' ? (
         <>
-          <img src={state.url} alt={alt} className="max-h-96 w-full object-contain" />
+          <img
+            src={state.url}
+            alt={alt}
+            className={fill ? 'h-full w-full object-cover' : 'max-h-96 w-full object-contain'}
+          />
           {isVideo && (
             <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white">
@@ -95,14 +120,24 @@ export function DriveThumbnail({
           )}
         </>
       ) : state.kind === 'failed' ? (
-        <div className="flex min-h-48 flex-col items-center justify-center gap-3 p-4 text-center" role="status">
+        <div
+          className={cn(
+            'flex flex-col items-center justify-center gap-3 p-4 text-center',
+            fill ? 'h-full' : 'min-h-48',
+            compact && 'p-0',
+            state.reason === 'not_shared' && 'border border-amber-600/40 bg-amber-50 dark:bg-amber-950/40'
+          )}
+          role="status"
+        >
           {state.reason === 'not_shared' ? (
             <ImageOff className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
           ) : (
             <AlertCircle className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
           )}
-          <p className="max-w-xs text-sm text-muted-foreground">{DRIVE_THUMBNAIL_MESSAGES[state.reason]}</p>
-          {state.reason !== 'not_shared' && (
+          <p className={compact ? 'sr-only' : 'max-w-xs text-sm text-muted-foreground'}>
+            {DRIVE_THUMBNAIL_MESSAGES[state.reason]}
+          </p>
+          {state.reason !== 'not_shared' && !compact && (
             <button
               type="button"
               onClick={() => setAttempt((n) => n + 1)}
@@ -114,7 +149,11 @@ export function DriveThumbnail({
           )}
         </div>
       ) : (
-        <div className="flex min-h-48 items-center justify-center" role="status" aria-label="Chargement de l’aperçu">
+        <div
+          className={cn('flex items-center justify-center', fill ? 'h-full' : 'min-h-48')}
+          role="status"
+          aria-label="Chargement de l’aperçu"
+        >
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
         </div>
       )}

@@ -9,14 +9,16 @@ interface DecisionVerdictProps {
   verdict: VerdictView
   /** Icône propre au système (lot 3 : 📅 → CalendarCheck…) ; par défaut, celle de l'issue. */
   icon?: LucideIcon
-  /** Instant de clôture (résultat figé), affiché à l'heure de Paris. */
-  closedAt: string
+  /** Instant de clôture (résultat figé), affiché à l'heure de Paris ; null si pas encore figé (« Prête à publier »). */
+  closedAt: string | null
   /** Numéro de la version sur laquelle porte le résultat. */
   versionNumber: number | null
   /** Mention du mode de clôture (« clôture automatique à l'échéance »…), ou null. */
   closeLabel: string | null
   /** Détail propre au système de vote (barres Pour / Contre au lot 2). */
   children?: ReactNode
+  /** Lot 4 : état serveur exposé tel quel (`data-outcome`, contrat data-testid BAR-214). */
+  dataOutcome?: string
 }
 
 /**
@@ -24,7 +26,15 @@ interface DecisionVerdictProps {
  * Zoé §2). Générique : le détail propre à chaque système passe par `children`.
  * Le verdict affiché vient toujours du résultat figé par la base.
  */
-export function DecisionVerdict({ verdict, icon, closedAt, versionNumber, closeLabel, children }: DecisionVerdictProps) {
+export function DecisionVerdict({
+  verdict,
+  icon,
+  closedAt,
+  versionNumber,
+  closeLabel,
+  children,
+  dataOutcome,
+}: DecisionVerdictProps) {
   const titleId = useId()
   const style = VERDICT_STYLES[verdict.outcome]
   const Icon = icon ?? style.icon
@@ -37,7 +47,7 @@ export function DecisionVerdict({ verdict, icon, closedAt, versionNumber, closeL
     .join(' — ')
 
   return (
-    <section aria-labelledby={titleId} data-testid="decision-verdict">
+    <section aria-labelledby={titleId} data-testid="decision-verdict" data-outcome={dataOutcome}>
       <h2 id={titleId} className="sr-only">
         Verdict
       </h2>

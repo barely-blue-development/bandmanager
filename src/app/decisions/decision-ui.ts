@@ -1,4 +1,5 @@
 import {
+  Ban,
   Calendar,
   CalendarCheck,
   Check,
@@ -12,6 +13,7 @@ import {
   ListChecks,
   Minus,
   Scale,
+  Send,
   Smartphone,
   Star,
   ThumbsDown,
@@ -183,7 +185,16 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
  * Forme générique d'un verdict affiché (spec Susan BAR-139 §2) : `selected` et
  * `no_result` serviront aux systèmes des lots 3 et 6.
  */
-export type VerdictOutcome = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result'
+export type VerdictOutcome =
+  | 'adopted'
+  | 'rejected'
+  | 'selected'
+  | 'tie'
+  | 'no_result'
+  // Lot 4 (BAR-214) : publication — état serveur, jamais recalculé par l'écran.
+  | 'ready'
+  | 'blocked'
+  | 'published'
 
 export interface VerdictView {
   outcome: VerdictOutcome
@@ -243,6 +254,14 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
   // Lot 3 : égalité en tête = aucun gagnant (BAR-163), même neutralité que « aucun résultat ».
   tie: { icon: Scale, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
   no_result: { icon: CircleDashed, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
+  // Lot 4 (maquettes BAR-210 §5) : mêmes couleurs que adopted / rejected / selected.
+  ready: {
+    icon: CircleCheck,
+    border: 'border-l-emerald-600 dark:border-l-emerald-500',
+    text: 'text-emerald-700 dark:text-emerald-400',
+  },
+  blocked: { icon: Ban, border: 'border-l-red-600 dark:border-l-red-500', text: 'text-red-700 dark:text-red-400' },
+  published: { icon: Send, border: 'border-l-primary', text: 'text-foreground' },
 }
 
 // --- Systèmes de vote (lot 3, BAR-169) ---
