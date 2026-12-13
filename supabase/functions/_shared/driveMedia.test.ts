@@ -16,6 +16,7 @@ import {
   mapWithConcurrency,
   parseAllowedThumbnailUrl,
   readLimited,
+  rejectedThumbnailHost,
   toCheckResult,
   type DriveMediaLogEntry,
 } from './driveMedia'
@@ -145,6 +146,39 @@ describe('parseAllowedThumbnailUrl / buildThumbnailUrl (B4)', () => {
   ])('refuse %s', (link) => {
     expect(parseAllowedThumbnailUrl(link)).toBeNull()
     expect(buildThumbnailUrl(link, 's400')).toBeNull()
+  })
+
+  // BAR-231 : motif d'hôte strict au lieu de tout *.googleusercontent.com.
+  it.each([
+    'https://xlh3.googleusercontent.com/a=s220',
+    'https://foo.googleusercontent.com/a=s220',
+    'https://lh.googleusercontent.com/a=s220',
+    'https://lh3-rt.googleusercontent.com/a=s220',
+    'https://lh123.googleusercontent.com/a=s220',
+    'https://a.lh3.googleusercontent.com/a=s220',
+    'https://lh3.googleusercontent.com.evil.example/a=s220',
+    'https://lh3.googleusercontent.co/a=s220',
+    'https://lh3.googleusercontentxcom/a=s220',
+  ])('BAR-231 : hôte hors motif refusé %s', (link) => {
+    expect(parseAllowedThumbnailUrl(link)).toBeNull()
+    expect(buildThumbnailUrl(link, 's400')).toBeNull()
+  })
+
+  it.each(['https://lh3.googleusercontent.com/a=s220', 'https://lh6.googleusercontent.com/a=s220', 'https://LH3.GoogleUserContent.com/a=s220'])(
+    'BAR-231 : hôte conforme accepté %s',
+    (link) => {
+      expect(parseAllowedThumbnailUrl(link)).not.toBeNull()
+      expect(buildThumbnailUrl(link, 's400')).toMatch(/^https:\/\/lh\d\.googleusercontent\.com\/a=s400$/)
+    }
+  )
+
+  it('BAR-231 : rejectedThumbnailHost ne rend que le nom d’hôte refusé', () => {
+    expect(rejectedThumbnailHost(THUMB)).toBeNull()
+    expect(rejectedThumbnailHost('https://foo.googleusercontent.com/drive-storage/SECRET?id=X#y')).toBe('foo.googleusercontent.com')
+    expect(rejectedThumbnailHost('https://user:pw@evil.example:8443/p')).toBe('evil.example')
+    expect(rejectedThumbnailHost('http://evil.example/p')).toBeNull()
+    expect(rejectedThumbnailHost('pas une url')).toBeNull()
+    expect(rejectedThumbnailHost(null)).toBeNull()
   })
 
   it('remplace le suffixe de taille ancré en fin d’URL', () => {
@@ -344,6 +378,34 @@ describe('GET : miniature', () => {
     expect(res.status).toBe(502)
     expect(s.calls).toHaveLength(1)
     expect(s.calls[0].url.startsWith(DRIVE_FILES_ENDPOINT)).toBe(true)
+  })
+
+  it.each([
+    ['https://lh3.googleusercontent.com.evil.example/drive-storage/AbC=s220', 'lh3.googleusercontent.com.evil.example'],
+    ['https://xlh3.googleusercontent.com/drive-storage/AbC=s220', 'xlh3.googleusercontent.com'],
+    ['https://foo.googleusercontent.com/drive-storage/AbC=s220', 'foo.googleusercontent.com'],
+    ['https://googleusercontent.com/drive-storage/AbC=s220', 'googleusercontent.com'],
+  ])('BAR-231 : thumbnailLink %s → 502, aucun appel portant le jeton, hôte seul journalisé', async (link, host) => {
+    const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: link }) })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({ error: 'bad_upstream' })
+    // Seul files.get (googleapis.com) a reçu le jeton ; jamais l'hôte refusé.
+    expect(s.calls).toHaveLength(1)
+    expect(s.calls[0].url.startsWith(DRIVE_FILES_ENDPOINT)).toBe(true)
+    expect(s.calls.filter((c) => !c.url.startsWith(DRIVE_FILES_ENDPOINT))).toEqual([])
+    expect(s.logs).toHaveLength(1)
+    expect(s.logs[0].rejectedHost).toBe(host)
+    const logged = JSON.stringify(s.logs)
+    for (const leak of [ID, SA_TOKEN, 'drive-storage', 'AbC', 's220']) expect(logged).not.toContain(leak)
+  })
+
+  it('BAR-231 : hôte conforme → miniature servie, aucun rejectedHost journalisé', async () => {
+    const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: 'https://lh5.googleusercontent.com/x=s220' }) })
+    const res = await s.handler(get(`?file=${ID}&size=s400`))
+    expect(res.status).toBe(200)
+    expect(s.calls[1].url).toBe('https://lh5.googleusercontent.com/x=s400')
+    expect(s.logs[0].rejectedHost).toBeUndefined()
   })
 
   it('B4 : redirection 302 vers un tiers → 502, jamais suivie', async () => {

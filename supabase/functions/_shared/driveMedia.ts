@@ -7,14 +7,17 @@
 //   utile et avant tout appel Google.
 // - B3 : id validé par liste blanche avant d'entrer dans l'URL ; taille dans
 //   une liste fermée ; aucune URL acceptée en entrée.
-// - B4 : thumbnailLink revalidé (https, *.googleusercontent.com, ni port ni
-//   identifiants) avant ET après le changement de taille ; redirections
-//   refusées ; délai et taille maximale ; `fields=` minimal.
+// - B4 : thumbnailLink revalidé (https, hôte lhN.googleusercontent.com, ni
+//   port ni identifiants) avant ET après le changement de taille ; redirections
+//   refusées ; délai et taille maximale ; `fields=` minimal. BAR-231 : motif
+//   d'hôte strict (relevé sur la base de test) au lieu de tout sous-domaine.
 // - B5 : check plafonné à 25 ids, concurrence 4, délai global ; quota ou panne
 //   Google → `indisponible`, jamais `non_partage`.
 // - B6 : en-têtes imposés, aucun en-tête amont recopié.
 // - B7 : journaux limités à requestId, route, statut, durée (jamais d'id, de
 //   lien, de jeton ni de message d'erreur réseau, qui peut citer l'URL).
+//   Seule exception (BAR-231) : le NOM D'HÔTE d'un thumbnailLink refusé par
+//   le motif strict, sans chemin ni requête, pour repérer un nouvel hôte Google.
 // - Jamais de files.list ni de recherche (§9, question 1).
 
 import { createRequestId } from './errors.ts'
@@ -30,7 +33,8 @@ export const DRIVE_FILES_ENDPOINT = 'https://www.googleapis.com/drive/v3/files/'
 /** Champs minimaux : ni owners, ni permissions, ni nom de fichier (B4). */
 export const DRIVE_FILE_FIELDS =
   'id,mimeType,trashed,hasThumbnail,thumbnailLink,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height,durationMillis)'
-export const THUMB_HOST_SUFFIX = '.googleusercontent.com'
+/** Hôtes de miniature acceptés (BAR-231), comparés à `new URL(lien).hostname`. */
+export const THUMB_HOST_PATTERN = /^lh[0-9]{1,2}\.googleusercontent\.com$/
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
 
 export const GOOGLE_CALL_TIMEOUT_MS = 10_000
@@ -55,10 +59,28 @@ export function parseAllowedThumbnailUrl(raw: unknown): URL | null {
     return null
   }
   if (url.protocol !== 'https:' || url.port !== '' || url.username !== '' || url.password !== '') return null
-  const host = url.hostname.toLowerCase()
-  // Suffixe AVEC le point : evilgoogleusercontent.com est refusé.
-  if (host.length <= THUMB_HOST_SUFFIX.length || !host.endsWith(THUMB_HOST_SUFFIX)) return null
+  // Motif ancré des deux côtés : ni sous-domaine tiers, ni suffixe ajouté.
+  if (!THUMB_HOST_PATTERN.test(url.hostname)) return null
   return url
+}
+
+/**
+ * Nom d'hôte d'un lien https refusé par le motif strict, pour le journal
+ * (BAR-231) ; null si le lien est accepté, illisible ou non https. Jamais le
+ * chemin, la requête ni le fragment (le chemin identifie le fichier). Le nom
+ * est borné et réduit aux caractères d'un nom d'hôte normalisé.
+ */
+export function rejectedThumbnailHost(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > 4096) return null
+  let url: URL
+  try {
+    url = new URL(raw)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || THUMB_HOST_PATTERN.test(url.hostname)) return null
+  const host = url.hostname
+  return host.length <= 253 && /^[a-z0-9.\-[\]:]+$/.test(host) ? host : 'invalide'
 }
 
 /**
@@ -296,6 +318,8 @@ export type DriveMediaLogEntry = {
   ms: number
   /** Nom de l'exception seulement (jamais son message). */
   error?: string
+  /** Nom d'hôte seul d'un thumbnailLink refusé (BAR-231), jamais le chemin. */
+  rejectedHost?: string
 }
 
 export type DriveMediaDeps = {
@@ -334,8 +358,16 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       })
 
     let route: DriveMediaLogEntry['route'] = 'other'
+    let rejectedHost: string | null = null
     const finish = (res: Response, error?: string) => {
-      log({ requestId, route, status: res.status, ms: now() - started, ...(error ? { error } : {}) })
+      log({
+        requestId,
+        route,
+        status: res.status,
+        ms: now() - started,
+        ...(error ? { error } : {}),
+        ...(rejectedHost ? { rejectedHost } : {}),
+      })
       return res
     }
 
@@ -391,13 +423,16 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       if (!meta.file.thumbnailLink) return json({ error: 'no_thumbnail' }, 404)
 
       const thumbUrl = buildThumbnailUrl(meta.file.thumbnailLink, size)
-      if (!thumbUrl) return json({ error: 'bad_upstream' }, 502)
+      if (!thumbUrl) {
+        rejectedHost = rejectedThumbnailHost(meta.file.thumbnailLink)
+        return json({ error: 'bad_upstream' }, 502)
+      }
 
       const t = timeoutSignal(GOOGLE_CALL_TIMEOUT_MS)
       try {
         let upstream: Response
         try {
-          // Jeton envoyé uniquement à un hôte *.googleusercontent.com vérifié.
+          // Jeton envoyé uniquement à un hôte lhN.googleusercontent.com vérifié.
           upstream = await deps.fetchImpl(thumbUrl, {
             headers: { Authorization: `Bearer ${meta.token}` },
             redirect: 'manual',
