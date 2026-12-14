@@ -85,3 +85,4 @@ supabase/.temp/
 /playwright.config.d.ts
 /src/lib/build-info.js
 /src/lib/build-info.d.ts
+/captures/
