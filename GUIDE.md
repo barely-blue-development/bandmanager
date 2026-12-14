@@ -612,6 +612,37 @@ Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx s
 
 ---
 
+## Captures mobile 375 px (clair et sombre) dans un run d'agent
+
+Les PR d'écran doivent joindre une capture 375 px en thème clair et en thème sombre.
+Le conteneur de run n'a pas les bibliothèques système de Chromium (libnss3, libgbm, libX11…)
+et les agents n'ont pas root : `npx playwright install --with-deps` échoue. Le script
+`scripts/playwright-userland-deps.sh` télécharge les paquets Debian nécessaires et les extrait
+dans `~/.cache/pw-userland`, sans rien installer dans le système (BAR-273).
+
+```sh
+# 1. Une fois par conteneur (~1 min, réutilisé ensuite tant que le cache existe)
+bash scripts/playwright-userland-deps.sh
+# 2. Dans chaque shell qui lance Chromium
+source ~/.cache/pw-userland/env.sh
+# 3. Lancer l'app (base de TEST uniquement, jamais la prod)
+npx vite --port 5199 --strictPort &
+# 4. Captures 375 px clair + sombre (thème forcé via la clé localStorage `theme`)
+node scripts/capture-375.mjs http://localhost:5199/login /tmp/captures
+#    page connectée : 3e argument = storageState Playwright d'une session de la base de test
+node scripts/capture-375.mjs http://localhost:5199/decisions /tmp/captures /tmp/session.json
+# Les tests E2E fonctionnent aussi après le `source` : npx playwright test
+```
+
+- Les captures sortent en `<page>-375-light.png` / `<page>-375-dark.png` : les joindre à la PR,
+  ne pas les commiter (`/captures/` est ignoré par git).
+- Sans `.env`, l'app a besoin au minimum de `VITE_SUPABASE_URL` et d'une clé publique pour
+  démarrer ; une valeur factice suffit pour les pages publiques (connexion).
+- Erreur `version 'XZ_5.4' not found` : un `LD_LIBRARY_PATH` du conteneur gêne `dpkg-deb` ;
+  le script l'ignore déjà pour apt/dpkg.
+
+---
+
 ## Dépannage
 
 ### Ralph Loop ne démarre pas
