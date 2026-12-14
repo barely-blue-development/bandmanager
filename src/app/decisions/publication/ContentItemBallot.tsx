@@ -300,6 +300,7 @@ export function ContentItemBallot({
                       key={c.value}
                       type="button"
                       aria-pressed={active}
+                      aria-label={c.shortLabel ? c.label : undefined}
                       disabled={saving !== null}
                       onClick={() => void choose(c.value)}
                       data-testid={`${tid}-choice-${c.value}`}
@@ -313,7 +314,14 @@ export function ContentItemBallot({
                       ) : (
                         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                       )}
-                      {c.label}
+                      {c.shortLabel ? (
+                        <>
+                          <span className="min-[390px]:hidden">{c.shortLabel}</span>
+                          <span className="hidden min-[390px]:inline">{c.label}</span>
+                        </>
+                      ) : (
+                        c.label
+                      )}
                     </button>
                   )
                 })}

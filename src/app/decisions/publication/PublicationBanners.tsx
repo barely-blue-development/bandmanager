@@ -51,7 +51,7 @@ export function ElementStatusBanner({
               {i > 0 && (i === blockingElements.length - 1 ? ' et ' : ', ')}
               <a
                 href={`#element-${elementKey(el)}`}
-                className="font-medium underline underline-offset-2"
+                className="inline-flex min-h-11 items-center font-medium underline underline-offset-2"
                 onClick={(e) => {
                   e.preventDefault()
                   document

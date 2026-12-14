@@ -74,6 +74,15 @@ describe('ContentItemBallot (BAR-214)', () => {
     )
   })
 
+  it('« À modifier » : libellé court sous 390 px, nom accessible complet (BAR-275)', () => {
+    renderBallot()
+    const btn = screen.getByTestId('element-caption-choice-change')
+    expect(screen.getByRole('button', { name: 'À modifier' })).toBe(btn)
+    expect(within(btn).getByText('Modifier')).toHaveClass('min-[390px]:hidden')
+    expect(within(btn).getByText('À modifier')).toHaveClass('hidden', 'min-[390px]:inline')
+    expect(screen.getByRole('button', { name: 'OK' })).not.toHaveAttribute('aria-label')
+  })
+
   it('OK s’enregistre en un tap, sans commentaire', async () => {
     const { onVote } = renderBallot()
     fireEvent.click(screen.getByTestId('element-caption-choice-ok'))

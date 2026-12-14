@@ -10,12 +10,13 @@ vi.mock('@/lib/drive-media', async (importOriginal) => {
   return { ...actual, fetchDriveThumbnail }
 })
 
-import { DRIVE_THUMBNAIL_MESSAGES, DriveThumbnailError } from '@/lib/drive-media'
+import { DRIVE_THUMBNAIL_MESSAGES, DriveThumbnailError, resetThumbnailFailures } from '@/lib/drive-media'
 import { DriveThumbnail } from '../DriveThumbnail'
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
 
 beforeEach(() => {
+  resetThumbnailFailures()
   fetchDriveThumbnail.mockReset()
   URL.createObjectURL = vi.fn(() => 'blob:https://band-manager.org/abc')
   URL.revokeObjectURL = vi.fn()
@@ -23,6 +24,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 describe('DriveThumbnail', () => {
@@ -110,5 +112,52 @@ describe('DriveThumbnail', () => {
     act(() => trigger([{ isIntersecting: true }]))
     await screen.findByRole('img', { name: 'Affiche' })
     vi.unstubAllGlobals()
+  })
+
+  describe('même fichier ailleurs dans la page (BAR-275)', () => {
+    /** Observateur qui ne voit jamais la miniature : vignette hors écran. */
+    class NeverVisible {
+      observe() {}
+      disconnect() {}
+    }
+
+    it('la vignette hors écran prend l’échec de l’aperçu au lieu de rester en chargement', async () => {
+      fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('not_shared'))
+      render(<DriveThumbnail fileId={ID} alt="Aperçu" />)
+      await screen.findByText(DRIVE_THUMBNAIL_MESSAGES.not_shared)
+      vi.stubGlobal('IntersectionObserver', NeverVisible)
+      render(<DriveThumbnail fileId={ID} alt="Vignette" fill compact />)
+      const states = screen.getAllByTestId('drive-thumbnail').map((el) => el.getAttribute('data-state'))
+      expect(states).toEqual(['not_shared', 'not_shared'])
+      expect(fetchDriveThumbnail).toHaveBeenCalledTimes(1)
+    })
+
+    it('l’échec arrivé après coup remplace le chargement de la vignette hors écran', async () => {
+      vi.stubGlobal('IntersectionObserver', NeverVisible)
+      render(<DriveThumbnail fileId={ID} alt="Vignette" fill compact />)
+      expect(screen.getByTestId('drive-thumbnail')).toHaveAttribute('data-state', 'loading')
+      vi.unstubAllGlobals()
+      fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('unavailable'))
+      render(<DriveThumbnail fileId={ID} alt="Aperçu" />)
+      await waitFor(() =>
+        expect(screen.getAllByTestId('drive-thumbnail').map((el) => el.getAttribute('data-state'))).toEqual([
+          'error',
+          'error',
+        ])
+      )
+    })
+
+    it('« Réessayer » relance toutes les miniatures du fichier', async () => {
+      fetchDriveThumbnail.mockRejectedValueOnce(new DriveThumbnailError('unavailable'))
+      render(<DriveThumbnail fileId={ID} alt="Aperçu" />)
+      await screen.findByRole('button', { name: /réessayer/i })
+      render(<DriveThumbnail fileId={ID} alt="Vignette" fill compact />)
+      expect(fetchDriveThumbnail).toHaveBeenCalledTimes(1)
+      fetchDriveThumbnail.mockResolvedValue(new Blob(['x'], { type: 'image/png' }))
+      fireEvent.click(screen.getByRole('button', { name: /réessayer/i }))
+      expect(await screen.findByRole('img', { name: 'Aperçu' })).toBeInTheDocument()
+      expect(await screen.findByRole('img', { name: 'Vignette' })).toBeInTheDocument()
+      expect(fetchDriveThumbnail).toHaveBeenCalledTimes(3)
+    })
   })
 })

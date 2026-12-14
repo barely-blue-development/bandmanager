@@ -220,7 +220,8 @@ describe('PublicationDetail (BAR-214)', () => {
     renderDetail()
     expect(screen.getByTestId('element-caption')).toHaveAttribute('data-state', 'blocked')
     expect(screen.getByTestId('element-status-banner')).toHaveAttribute('data-blocked', '1')
-    expect(screen.getByTestId('element-blocking-link-caption')).toBeInTheDocument()
+    // Cible tactile de 44 px (BAR-275).
+    expect(screen.getByTestId('element-blocking-link-caption')).toHaveClass('inline-flex', 'min-h-11', 'items-center')
     expect(screen.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'blocked')
     expect(screen.getByTestId('verdict-blocked-caption')).toBeInTheDocument()
     expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
