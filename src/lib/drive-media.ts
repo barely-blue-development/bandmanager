@@ -10,7 +10,7 @@
 //   jamais à partir d'une URL fournie.
 import { supabase } from './supabase'
 import { isE2EMode } from './e2e'
-import { isE2EPrivateFile } from './e2e-publications'
+import { isE2EPrivateFile, isE2EVideoWithoutThumbnail } from './e2e-publications'
 
 /** Harnais E2E : miniature générée (aucun appel réseau). */
 function e2eThumbnail(fileId: string): Blob {
@@ -92,6 +92,7 @@ export async function fetchDriveThumbnail(
   if (!isValidDriveFileId(fileId)) throw new DriveThumbnailError('error')
   if (isE2EMode()) {
     if (isE2EPrivateFile(fileId)) throw new DriveThumbnailError('not_shared')
+    if (isE2EVideoWithoutThumbnail(fileId)) throw new DriveThumbnailError('processing')
     return e2eThumbnail(fileId)
   }
   const { data } = await supabase.auth.getSession()

@@ -43,6 +43,9 @@ export function DriveThumbnail({
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
   const [state, setState] = useState<State>({ kind: 'idle' })
   const [attempt, setAttempt] = useState(0)
+  // Vidéo sans miniature (Drive la prépare encore, ou aperçu indisponible) :
+  // visuel vidéo de la maquette BAR-210 §3 plutôt qu'un état d'erreur (BAR-237).
+  const videoPlaceholder = isVideo && state.kind === 'failed' && state.reason !== 'not_shared'
 
   // Chargement différé : seulement à l'approche de l'écran.
   useEffect(() => {
@@ -93,7 +96,7 @@ export function DriveThumbnail({
       className={cn('relative w-full bg-muted', className)}
       data-testid="drive-thumbnail"
       data-state={
-        state.kind === 'loaded'
+        state.kind === 'loaded' || videoPlaceholder
           ? isVideo
             ? 'video'
             : 'loaded'
@@ -112,13 +115,20 @@ export function DriveThumbnail({
             className={fill ? 'h-full w-full object-cover' : 'max-h-96 w-full object-contain'}
           />
           {isVideo && (
-            <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
-              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/60 text-white">
-                <Play className="ml-1 h-7 w-7" fill="currentColor" />
-              </span>
-            </span>
+            <>
+              <PlayBadge compact={compact} />
+              <span className="sr-only">Vidéo</span>
+            </>
           )}
         </>
+      ) : videoPlaceholder ? (
+        <div
+          className={cn('relative flex items-center justify-center bg-muted', fill ? 'h-full' : 'min-h-48')}
+          role="img"
+          aria-label={state.reason === 'processing' ? 'Vidéo — aperçu en préparation' : 'Vidéo — aperçu indisponible'}
+        >
+          <PlayBadge compact={compact} />
+        </div>
       ) : state.kind === 'failed' ? (
         <div
           className={cn(
@@ -158,5 +168,20 @@ export function DriveThumbnail({
         </div>
       )}
     </div>
+  )
+}
+
+function PlayBadge({ compact }: { compact: boolean }) {
+  return (
+    <span className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden="true">
+      <span
+        className={cn(
+          'flex items-center justify-center rounded-full bg-black/60 text-white',
+          compact ? 'h-8 w-8' : 'h-14 w-14'
+        )}
+      >
+        <Play className={compact ? 'ml-0.5 h-4 w-4' : 'ml-1 h-7 w-7'} fill="currentColor" />
+      </span>
+    </span>
   )
 }

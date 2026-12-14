@@ -44,6 +44,8 @@ export const E2E_DRIVE_FILES = [
   { id: 'e2ePrive00003', name: 'perso.jpg', mimeType: 'image/jpeg' },
 ]
 export const isE2EPrivateFile = (id: string) => id.includes('Prive')
+/** Vidéo récente : Drive n'a pas encore de miniature (404 no_thumbnail → processing, BAR-237). */
+export const isE2EVideoWithoutThumbnail = (id: string) => id.includes('Video')
 
 export interface E2EPublicationsDb {
   elements: PublicationElement[]
