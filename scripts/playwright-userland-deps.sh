@@ -12,6 +12,10 @@
 #   source "${PW_DEPS_DIR:-$HOME/.cache/pw-userland}/env.sh"
 #   npx playwright test ...
 set -euo pipefail
+shopt -s nullglob
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ARCH="$(dpkg-architecture -qDEB_HOST_MULTIARCH 2>/dev/null || echo "$(uname -m)-linux-gnu")"
 
 D="${PW_DEPS_DIR:-$HOME/.cache/pw-userland}"
 ROOT="$D/root"
@@ -48,10 +52,12 @@ cat > "$D/fontconfig/fonts.conf" <<EOF
 EOF
 
 cat > "$D/env.sh" <<EOF
-export LD_LIBRARY_PATH="$ROOT/usr/lib/x86_64-linux-gnu:$ROOT/lib/x86_64-linux-gnu\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+export LD_LIBRARY_PATH="$ROOT/usr/lib/$ARCH:$ROOT/lib/$ARCH\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 export FONTCONFIG_FILE="$D/fontconfig/fonts.conf"
 EOF
 
-npx playwright install chromium >/dev/null
+# Depuis le dépôt et sans téléchargement npm : la version de Playwright du projet
+# (package-lock) installe le navigateur qu'elle attend.
+(cd "$REPO" && npx --no-install playwright install chromium >/dev/null)
 echo "OK : ${#NEED[@]} paquets extraits dans $ROOT"
 echo "Ensuite : source \"$D/env.sh\""

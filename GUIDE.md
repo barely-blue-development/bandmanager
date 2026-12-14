@@ -627,17 +627,20 @@ bash scripts/playwright-userland-deps.sh
 source ~/.cache/pw-userland/env.sh
 # 3. Lancer l'app (base de TEST uniquement, jamais la prod)
 npx vite --port 5199 --strictPort &
+VITE_PID=$!
 # 4. Captures 375 px clair + sombre (thème forcé via la clé localStorage `theme`)
 node scripts/capture-375.mjs http://localhost:5199/login /tmp/captures
 #    page connectée : 3e argument = storageState Playwright d'une session de la base de test
 node scripts/capture-375.mjs http://localhost:5199/decisions /tmp/captures /tmp/session.json
+# 5. Arrêter le serveur (un Vite orphelin sur le port donne des captures blanches)
+kill $VITE_PID
 # Les tests E2E fonctionnent aussi après le `source` : npx playwright test
 ```
 
 - Les captures sortent en `<page>-375-light.png` / `<page>-375-dark.png` : les joindre à la PR,
   ne pas les commiter (`/captures/` est ignoré par git).
-- Sans `.env`, l'app a besoin au minimum de `VITE_SUPABASE_URL` et d'une clé publique pour
-  démarrer ; une valeur factice suffit pour les pages publiques (connexion).
+- Sans `.env`, l'app a besoin au minimum de `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY`
+  (ou `VITE_SUPABASE_PUBLISHABLE_API_KEY`) de la base de test pour démarrer ; une valeur factice suffit pour les pages publiques (connexion).
 - Erreur `version 'XZ_5.4' not found` : un `LD_LIBRARY_PATH` du conteneur gêne `dpkg-deb` ;
   le script l'ignore déjà pour apt/dpkg.
 
