@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import type { AppUser } from '@/lib/app-users'
@@ -41,6 +41,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [appUser, setAppUser] = useState<AppUser | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
+  // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
+  // SIGNED_IN à chaque retour au premier plan (onglet OAuth du sélecteur Drive,
+  // changement d'appli) : pour ce même compte, on rafraîchit en arrière-plan sans
+  // repasser en chargement, sinon ProtectedRoute démonte la page et perd son état (BAR-254).
+  const resolvedUserIdRef = useRef<string | null>(null)
 
   const safeSetIsLoading = useCallback((value: boolean) => {
     setIsAuthLoading(value)
@@ -117,12 +122,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           setAppUser(userData)
           setIsAppUserResolved(true)
+          resolvedUserIdRef.current = currentUser.id
         }
 
         console.debug(`[AuthContext] syncSessionDependencies complete (${reason}) in ${Date.now() - startedAt}ms`)
       } catch (error) {
         console.error(`[AuthContext] syncSessionDependencies failed (${reason})`, error)
         if (!cancelled) {
+          resolvedUserIdRef.current = null
           setAppUser(null)
           setIsAppUserResolved(true)
         }
@@ -213,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(session?.user ?? null)
 
         if (!session?.user?.email) {
+          resolvedUserIdRef.current = null
           setAppUser(null)
           setIsAppUserResolved(true)
           return
@@ -224,7 +232,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
 
-        setIsAppUserResolved(false)
+        if (resolvedUserIdRef.current !== session.user.id) {
+          setIsAppUserResolved(false)
+        }
 
         queueMicrotask(() => {
           void syncSessionDependencies(`auth-change:${event}`, session, {
@@ -293,6 +303,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await logSignOut()
     const { error } = await supabase.auth.signOut()
     if (error) throw error
+    resolvedUserIdRef.current = null
     setAppUser(null)
   }
 

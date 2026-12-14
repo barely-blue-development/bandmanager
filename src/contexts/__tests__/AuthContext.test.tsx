@@ -148,6 +148,77 @@ describe('AuthContext', () => {
     })
   })
 
+  describe('retour au premier plan (BAR-254)', () => {
+    const activeUser = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+
+    function LoadingTrace({ trace }: { trace: boolean[] }) {
+      const { isLoading } = useAuth()
+      trace.push(isLoading)
+      return <span data-testid="loading">{isLoading.toString()}</span>
+    }
+
+    async function signedIn(trace: boolean[]) {
+      mockState.getSessionMock.mockResolvedValue({
+        data: { session: { user: { id: 'user-1', email: 'artist@example.com' } } },
+      })
+      mockState.singleMock.mockResolvedValue({ data: activeUser, error: null })
+      render(
+        <AuthProvider>
+          <LoadingTrace trace={trace} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+      trace.length = 0
+    }
+
+    it('un SIGNED_IN ré-émis pour le même compte ne repasse pas en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+      // Rafraîchissement du profil encore en cours (réseau mobile).
+      let resolveFetch: ((value: { data: typeof activeUser; error: null }) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveFetch = resolve)))
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-1', email: 'artist@example.com' } })
+      })
+      // Le profil applicatif est tout de même rafraîchi en arrière-plan.
+      await waitFor(() => expect(mockState.singleMock).toHaveBeenCalledTimes(2))
+      await act(async () => {
+        resolveFetch?.({ data: activeUser, error: null })
+      })
+
+      // ProtectedRoute démonterait la page (et son brouillon) si isLoading passait à true.
+      expect(trace).not.toContain(true)
+    })
+
+    it('un SIGNED_IN pour un autre compte repasse en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-2', email: 'other@example.com' } })
+      })
+
+      expect(trace).toContain(true)
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+    })
+
+    it('après une déconnexion, la reconnexion du même compte repasse en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_OUT', null)
+      })
+      trace.length = 0
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-1', email: 'artist@example.com' } })
+      })
+
+      expect(trace).toContain(true)
+    })
+  })
+
   describe('signOut (journal d’activité BAR-51/52)', () => {
     let signOut: (() => Promise<void>) | undefined
     function SignOutProbe() {
