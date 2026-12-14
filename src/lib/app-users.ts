@@ -38,6 +38,34 @@ export async function listAppUsersWithAuthUid(): Promise<AppUserWithAuthUid[]> {
   })
 }
 
+/**
+ * Résultat de la lecture du profil applicatif du compte connecté (BAR-267).
+ * - `found` : profil lu (actif ou non — `is_active` décide de l'accès) ;
+ * - `not_found` : aucun profil pour cet e-mail → refus légitime ;
+ * - `error` : erreur réseau / serveur → on ne sait pas, on ne doit pas refuser l'accès.
+ */
+export type AppUserLookup =
+  | { status: 'found'; appUser: AppUser }
+  | { status: 'not_found' }
+  | { status: 'error'; error: unknown }
+
+/** Code PostgREST de `.single()` quand la requête ne renvoie pas exactement une ligne. */
+const NO_SINGLE_ROW_CODE = 'PGRST116'
+
+export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup> {
+  try {
+    const { data, error } = await supabase.from('app_users').select('*').eq('email', email).single()
+    if (error) {
+      if ((error as { code?: string }).code === NO_SINGLE_ROW_CODE) return { status: 'not_found' }
+      return { status: 'error', error }
+    }
+    if (!data) return { status: 'not_found' }
+    return { status: 'found', appUser: data as AppUser }
+  } catch (error) {
+    return { status: 'error', error }
+  }
+}
+
 /** Membre actif du groupe, avec les uid d'authentification qui lui sont rattachés (peut être vide). */
 export interface ActiveMember {
   email: string
