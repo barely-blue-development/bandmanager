@@ -10,6 +10,7 @@ import type { PublicationData } from '@/hooks/usePublication'
 const toast = vi.fn()
 const approveRemainingElements = vi.fn()
 const reload = vi.fn()
+const updateDecision = vi.fn()
 let auth = { user: { id: 'uid-voter' }, isAdmin: false }
 let data: PublicationData
 
@@ -20,6 +21,10 @@ vi.mock('@/hooks/usePublication', () => ({
 }))
 vi.mock('@/components/features/drive/DriveThumbnail', () => ({
   DriveThumbnail: () => <div data-testid="drive-thumbnail" data-state="loaded" />,
+}))
+vi.mock('@/lib/decisions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decisions')>()),
+  updateDecision: (...a: unknown[]) => updateDecision(...a),
 }))
 vi.mock('@/lib/publications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/publications')>()),
@@ -153,6 +158,7 @@ beforeEach(() => {
   toast.mockReset()
   reload.mockReset().mockResolvedValue(undefined)
   approveRemainingElements.mockReset().mockResolvedValue(2)
+  updateDecision.mockReset().mockResolvedValue(undefined)
   setData()
 })
 afterEach(() => {
@@ -234,5 +240,51 @@ describe('PublicationDetail (BAR-214)', () => {
     setData({}, { state: 'ready', validated_count: 3 })
     renderDetail()
     expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+  })
+
+  describe('« Décaler l’échéance » (BAR-271)', () => {
+    beforeEach(() => {
+      // 14 déc. 2026, 16h42 à Paris.
+      vi.setSystemTime(new Date('2026-12-14T15:42:00Z'))
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      setData({}, { deadline_passed: true, deadline: '2026-12-13T17:00:00Z', my_remaining_count: null })
+    })
+
+    it('pas de `min` à l’heure courante ; pré-rempli demain même heure', () => {
+      renderDetail()
+      const input = screen.getByTestId('decision-new-deadline')
+      expect(input).not.toHaveAttribute('min')
+      expect(input).toHaveValue('2026-12-15T16:00')
+      expect(screen.getByTestId('decision-postpone-submit')).toBeEnabled()
+    })
+
+    it('demain à une heure antérieure à l’heure courante : acceptée, envoyée à l’heure de Paris', async () => {
+      renderDetail()
+      fireEvent.change(screen.getByTestId('decision-new-deadline'), { target: { value: '2026-12-15T08:00' } })
+      expect(screen.queryByTestId('decision-postpone-error')).not.toBeInTheDocument()
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('decision-postpone-submit'))
+      })
+      expect(updateDecision).toHaveBeenCalledWith('d1', { deadline: '2026-12-15T07:00:00.000Z' })
+    })
+
+    it('demain 18h00 : stockée 17h00 UTC (18h00 à Paris)', async () => {
+      renderDetail()
+      fireEvent.change(screen.getByTestId('decision-new-deadline'), { target: { value: '2026-12-15T18:00' } })
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('decision-postpone-submit'))
+      })
+      expect(updateDecision).toHaveBeenCalledWith('d1', { deadline: '2026-12-15T17:00:00.000Z' })
+    })
+
+    it('date passée : message et bouton désactivé, rien n’est envoyé', () => {
+      renderDetail()
+      const input = screen.getByTestId('decision-new-deadline')
+      fireEvent.change(input, { target: { value: '2026-12-14T16:00' } })
+      expect(screen.getByTestId('decision-postpone-error')).toHaveTextContent('Cette échéance est passée')
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('decision-postpone-submit')).toBeDisabled()
+      expect(updateDecision).not.toHaveBeenCalled()
+    })
   })
 })
