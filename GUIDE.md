@@ -673,6 +673,17 @@ Fix : les droits et politiques attendus sont dans la migration de référence [s
 - Vérifiez que les redirect URIs sont configurés dans Google Cloud Console
 - Vérifiez que les scopes sont activés (Gmail, Drive)
 
+### Recette Google (Drive, Gmail, OAuth) sur une préversion Vercel (BAR-268)
+
+Symptôme : `Erreur 400 : origin_mismatch` à l'ouverture du sélecteur Drive ou de la connexion Gmail sur une préversion de branche.
+
+Cause : Google n'accepte que des origines exactes dans les « Origines JavaScript autorisées » du client OAuth (pas de joker `*.vercel.app`), et chaque branche Vercel a sa propre URL.
+
+Règle :
+- **Par défaut**, toute recette Google se fait sur l'alias stable de `dev`, après fusion de la PR : `https://bandmanager-git-dev-mathieusabs-projects.vercel.app`. Sur la préversion de branche, on recette tout le reste et on note « recette Google : après fusion » dans la PR.
+- **Exception** : si la recette Google doit absolument précéder la fusion, demander à Tom d'ajouter l'origine exacte de la préversion dans la console Google (action humaine). Retirer l'origine une fois la recette faite.
+- Aucun agent ne modifie la console Google ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
+
 ### Tests échouent
 
 - Ralph Loop essaie de les corriger automatiquement
