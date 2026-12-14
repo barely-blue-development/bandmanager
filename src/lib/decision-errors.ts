@@ -80,7 +80,7 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['publication_media_url_forbidden', 'Un média se choisit dans le Drive du groupe, pas par un lien.'],
   ['publication_media_invalid', 'Un média est invalide : choisis-le à nouveau dans le Drive.'],
   ['publication_format_mixed', 'Tous les médias d’une publication ont le même format.'],
-  ['publication_reel_single_video', 'Un Reel contient une seule vidéo.'],
+  ['publication_reel_single_video', 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'],
   ['publication_caption_too_long', 'La légende fait 2 200 caractères au plus.'],
   ['publication_tags_invalid', 'Chaque tag est un mot sans espace (100 caractères au plus).'],
   ['publication_tags_too_many', '30 hashtags et 60 tags au maximum.'],

@@ -272,10 +272,12 @@ export interface StepIssue {
   message: string
 }
 
+export const REEL_ERROR = 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'
+
 /** Un Reel contient une seule vidéo (publication_version_error). */
 export function reelError(c: Pick<PublicationContentDraft, 'format' | 'media'>): string | null {
   return c.format === 'reel' && (c.media.length !== 1 || c.media[0].media_type !== 'video')
-    ? 'Un Reel contient une seule vidéo.'
+    ? REEL_ERROR
     : null
 }
 
@@ -291,7 +293,8 @@ export function publicationStepError(
     if (c.media.length > MEDIA_LIMIT) return `${MEDIA_LIMIT} médias au maximum.`
     if (c.media.some((m) => m.shared === false))
       return 'Un média n’est pas partagé avec le groupe : les autres membres ne pourraient pas le voir.'
-    return null
+    // Vérifiée là où on choisit le format (parcours-lot4 §1, BAR-276), pas seulement à l'envoi.
+    return reelError(c)
   }
   if (step === 2) {
     if (c.caption.length > CAPTION_LIMIT)
@@ -303,11 +306,6 @@ export function publicationStepError(
       return 'Le lien de la musique commence par https://.'
     return null
   }
-  // Règle vérifiée par la base à l'envoi seulement (submit_publication) : alerte dès l'étape 1, blocage ici.
-  const reel = reelError(c)
-  if (reel) return reel
-  if (c.media.some((m) => m.shared === false))
-    return 'Un média n’est pas partagé avec le groupe : l’envoi est bloqué.'
   const iso = publicationDateIso(c)
   if (!iso) return 'Choisis la date et l’heure de publication.'
   if (new Date(iso).getTime() <= now.getTime()) return 'La date de publication doit être dans le futur.'
@@ -323,6 +321,19 @@ export function publicationStepError(
       return 'L’échéance de validation doit être dans le futur.'
     if (new Date(deadline).getTime() > new Date(iso).getTime())
       return 'L’échéance de validation doit précéder la date de publication.'
+  }
+  return null
+}
+
+/**
+ * Erreur qui bloque l'envoi, avec l'étape où la corriger (null = envoi possible).
+ * Filet de sécurité de l'étape 3 : un brouillon repris ou une version préremplie
+ * peut contenir une erreur d'une étape précédente (BAR-276).
+ */
+export function publicationSendIssue(c: PublicationContentDraft, now: Date = new Date()): StepIssue | null {
+  for (const step of [1, 2, 3] as const) {
+    const message = publicationStepError(c, step, now)
+    if (message) return { step, message }
   }
   return null
 }

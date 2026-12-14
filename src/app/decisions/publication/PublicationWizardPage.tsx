@@ -17,7 +17,9 @@ import {
   getPublicationState,
   listPublicationElements,
   mediaTypeFromMime,
+  publicationSendIssue,
   publicationStepError,
+  reelError,
   savePublication,
   submitPublication,
   type PublicationContentDraft,
@@ -85,7 +87,9 @@ export function PublicationWizardPage() {
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   const { content, step } = draft
-  const stepError = publicationStepError(content, step)
+  // Étape 3 : toute erreur qui bloque l'envoi, y compris celle d'une étape précédente (BAR-276).
+  const sendIssue = step === 3 ? publicationSendIssue(content) : null
+  const stepError = step === 3 ? (sendIssue?.message ?? null) : publicationStepError(content, step)
 
   // Nouvelle version : préremplie avec la dernière version envoyée (sauf brouillon repris).
   useEffect(() => {
@@ -266,7 +270,11 @@ export function PublicationWizardPage() {
   // L'erreur d'étape ne s'affiche qu'une fois l'étape entamée (pas sur un écran vide).
   const started = step > 1 || content.media.length > 0
   const sendError = step === 3 ? serverError : null
-  const error = sendError ? null : (serverError ?? (started ? stepError : null))
+  // Étape 1 : l'erreur Reel est déjà affichée sous le sélecteur de format.
+  const inlineError = step === 1 && stepError !== null && stepError === reelError(content)
+  const error = step === 3 ? null : (serverError ?? (started && !inlineError ? stepError : null))
+  // Étape 3 : affichée dans la barre fixe, au-dessus des boutons (visible sans défiler).
+  const footerIssue = sendError ? null : sendIssue
 
   return (
     <div
@@ -375,6 +383,37 @@ export function PublicationWizardPage() {
       </main>
 
       <footer className="fixed inset-x-0 bottom-0 border-t border-border bg-background/95 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur">
+        {sendError && (
+          <p
+            role="alert"
+            className="mx-auto mb-2 max-w-2xl text-sm text-red-700 dark:text-red-400"
+            data-testid="decision-publish-error"
+          >
+            {sendError}
+          </p>
+        )}
+        <div aria-live="polite" className="mx-auto max-w-2xl">
+          {footerIssue && (
+            <div
+              className="mb-2 flex flex-wrap items-center gap-x-2 text-sm text-red-700 dark:text-red-400"
+              data-testid="publication-send-blocked"
+              data-step={footerIssue.step}
+            >
+              <span className="min-w-0 flex-1">{footerIssue.message}</span>
+              {footerIssue.step < 3 && (
+                <Button
+                  variant="link"
+                  className="min-h-11 shrink-0 px-2"
+                  onClick={() => void goTo(footerIssue.step)}
+                  disabled={busy}
+                  data-testid="publication-send-blocked-fix"
+                >
+                  Corriger à l’étape {footerIssue.step}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
         <div className="mx-auto flex max-w-2xl gap-2">
           {step > 1 && (
             <Button
@@ -409,15 +448,6 @@ export function PublicationWizardPage() {
             </Button>
           )}
         </div>
-        {sendError && (
-          <p
-            role="alert"
-            className="mx-auto mt-2 max-w-2xl text-sm text-red-700 dark:text-red-400"
-            data-testid="decision-publish-error"
-          >
-            {sendError}
-          </p>
-        )}
       </footer>
 
       <ConfirmDialog

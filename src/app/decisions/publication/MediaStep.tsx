@@ -33,6 +33,8 @@ function move<T>(list: T[], from: number, to: number): T[] {
 export function MediaStep({ content, onChange, onAddMedia }: MediaStepProps) {
   const { media, format } = content
   const setMedia = (next: PublicationMediaDraft[]) => onChange({ media: next })
+  // Sans média, c'est « Ajoute au moins un média » qui s'applique : pas d'alerte Reel sur un écran vide.
+  const reel = media.length > 0 ? reelError(content) : null
 
   return (
     <div className="space-y-6">
@@ -78,16 +80,22 @@ export function MediaStep({ content, onChange, onAddMedia }: MediaStepProps) {
             )
           })}
         </div>
-        {format === 'reel' && (
-          <p
-            className={cn(
-              'text-xs',
-              reelError(content) ? 'text-amber-800 dark:text-amber-400' : 'text-muted-foreground'
-            )}
-          >
-            Un Reel contient une seule vidéo.
-          </p>
-        )}
+        {/* Zone toujours présente : le lecteur d'écran annonce le message dès qu'il apparaît. */}
+        <div aria-live="polite" data-testid="publication-format-error-region">
+          {reel ? (
+            <p
+              className="flex items-start gap-2 text-sm text-red-700 dark:text-red-400"
+              data-testid="publication-format-error"
+            >
+              <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              {reel}
+            </p>
+          ) : (
+            format === 'reel' && (
+              <p className="text-xs text-muted-foreground">Un Reel contient une seule vidéo.</p>
+            )
+          )}
+        </div>
       </fieldset>
 
       <section className="space-y-3" aria-labelledby="publication-media-heading">

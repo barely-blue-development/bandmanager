@@ -9,6 +9,7 @@ import {
   elementKey,
   emptyPublicationContent,
   publicationDateIso,
+  publicationSendIssue,
   publicationStepError,
   sortElements,
   suggestedDeadlineIso,
@@ -157,11 +158,13 @@ describe('publicationStepError', () => {
     expect(publicationStepError(base, 1, now)).toBeNull()
     expect(publicationStepError({ ...base, title: ' ' }, 1, now)).toMatch(/titre/)
     expect(publicationStepError({ ...base, media: [] }, 1, now)).toMatch(/au moins un média/)
-    // Reel : alerte à l'étape 1, blocage à l'envoi (comme la base, submit_publication).
-    expect(publicationStepError({ ...base, format: 'reel' }, 1, now)).toBeNull()
-    expect(publicationStepError({ ...base, format: 'reel', date: '2026-12-20', time: '18:00' }, 3, now)).toBe(
-      'Un Reel contient une seule vidéo.'
+    // Reel : vérifié là où on choisit le format (BAR-276).
+    expect(publicationStepError({ ...base, format: 'reel' }, 1, now)).toBe(
+      'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'
     )
+    const video = { ...base.media[0], media_type: 'video' as const, mime_type: 'video/mp4' }
+    expect(publicationStepError({ ...base, format: 'reel', media: [video] }, 1, now)).toBeNull()
+    expect(publicationStepError({ ...base, format: 'reel', media: [video, video] }, 1, now)).toMatch(/Reel/)
     expect(publicationStepError({ ...base, media: [{ ...base.media[0], shared: false }] }, 1, now)).toMatch(
       /pas partagé/
     )
@@ -183,6 +186,29 @@ describe('publicationStepError', () => {
     expect(publicationStepError(dated, 3, now)).toBeNull()
     expect(publicationStepError({ ...dated, date: '2026-12-01' }, 3, now)).toMatch(/futur/)
     expect(publicationStepError({ ...dated, deadline: '2026-12-21T10:00' }, 3, now)).toMatch(/précéder/)
+  })
+})
+
+describe('publicationSendIssue', () => {
+  const now = new Date('2026-12-13T12:00:00Z')
+  const photo = {
+    drive_file_id: 'aaaaaaaaaaa',
+    name: 'a.jpg',
+    mime_type: 'image/jpeg',
+    media_type: 'photo' as const,
+    shared: true,
+  }
+  const ok = { ...emptyPublicationContent('Post'), media: [photo], date: '2026-12-20', time: '18:00' }
+
+  it('renvoie l’étape où corriger la première erreur bloquante', () => {
+    expect(publicationSendIssue(ok, now)).toBeNull()
+    expect(publicationSendIssue({ ...ok, format: 'reel', media: [photo, photo] }, now)).toEqual({
+      step: 1,
+      message: 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.',
+    })
+    expect(publicationSendIssue({ ...ok, media: [{ ...photo, shared: false }] }, now)?.step).toBe(1)
+    expect(publicationSendIssue({ ...ok, caption: 'x'.repeat(2201) }, now)?.step).toBe(2)
+    expect(publicationSendIssue({ ...ok, date: '' }, now)?.step).toBe(3)
   })
 })
 
