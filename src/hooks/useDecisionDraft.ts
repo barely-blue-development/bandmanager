@@ -9,6 +9,8 @@ import {
   type DecisionDraft,
 } from '@/lib/decision-draft'
 
+export type DraftPatch = Partial<Omit<DecisionDraft, 'version'>> & { version?: Partial<DecisionDraft['version']> }
+
 export type DraftSaveStatus = 'idle' | 'saving' | 'saved' | 'error'
 
 /** Anti-rebond de la sauvegarde automatique (parcours lot 2 §1.3). */
@@ -47,9 +49,15 @@ export function useDecisionDraft(userId: string | undefined) {
     return ok
   }, [userId])
 
+  /**
+   * Applique une modification. Passer une fonction quand la modification dépend
+   * du brouillon courant et arrive après coup (rappel du sélecteur Drive) : la
+   * valeur lue au clic peut être périmée (BAR-254).
+   */
   const update = useCallback(
-    (patch: Partial<Omit<DecisionDraft, 'version'>> & { version?: Partial<DecisionDraft['version']> }) => {
+    (patchOrFn: DraftPatch | ((prev: DecisionDraft) => DraftPatch)) => {
       setDraft((prev) => {
+        const patch = typeof patchOrFn === 'function' ? patchOrFn(prev) : patchOrFn
         const next: DecisionDraft = {
           ...prev,
           ...patch,

@@ -9,7 +9,8 @@ const toast = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' } }) }))
 vi.mock('@/hooks/use-toast', () => ({ toast: (...a: unknown[]) => toast(...a) }))
-vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ openPicker: vi.fn() }) }))
+const openPicker = vi.fn()
+vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ openPicker }) }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   createDecision: (...a: unknown[]) => createDecision(...a),
@@ -50,6 +51,7 @@ beforeEach(() => {
   window.localStorage.clear()
   createDecision.mockReset()
   toast.mockReset()
+  openPicker.mockReset()
   optionSystemsAvailable.mockReset().mockResolvedValue(true)
 })
 afterEach(() => {
@@ -185,6 +187,37 @@ describe('NewDecisionPage (BAR-141)', () => {
     fireEvent.click(publish())
     expect(createDecision).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('Pas de connexion')
+  })
+})
+
+describe('NewDecisionPage — fichiers Drive Story / Post / Reel (BAR-254)', () => {
+  type Pick = (file: { id: string; name: string; mimeType: string }) => void
+  const pickedCallbacks = () => openPicker.mock.calls.map(([onPick]) => onPick as Pick)
+
+  it('le fichier choisi s’affiche dans « Liste de contenus » même si le rappel arrive tard', () => {
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-story'))
+    const add = screen.getByRole('button', { name: 'Ajouter un fichier Drive' })
+    // Deux sélecteurs ouverts avant le moindre retour (aller-retour OAuth lent).
+    fireEvent.click(add)
+    fireEvent.click(add)
+    const [first, second] = pickedCallbacks()
+    act(() => first({ id: 'f1', name: 'visuel-1.jpg', mimeType: 'image/jpeg' }))
+    act(() => second({ id: 'f2', name: 'visuel-2.jpg', mimeType: 'image/jpeg' }))
+
+    expect(screen.getByText('visuel-1.jpg')).toBeInTheDocument()
+    expect(screen.getByText('visuel-2.jpg')).toBeInTheDocument()
+    flushSave()
+    expect(loadDraft('uid-ines')?.version.content_files.map((f) => f.id)).toEqual(['f1', 'f2'])
+  })
+
+  it('retirer un fichier ne fait pas réapparaître un fichier ajouté entre-temps', () => {
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-reel'))
+    fireEvent.click(screen.getByRole('button', { name: 'Ajouter un fichier Drive' }))
+    act(() => pickedCallbacks()[0]({ id: 'f1', name: 'clip.mp4', mimeType: 'video/mp4' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Retirer clip.mp4' }))
+    expect(screen.queryByText('clip.mp4')).toBeNull()
   })
 })
 

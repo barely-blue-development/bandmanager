@@ -350,7 +350,7 @@ export function NewDecisionPage() {
                       <span className="flex-1 truncate text-sm">{file.name}</span>
                       <button
                         type="button"
-                        onClick={() => update({ version: { content_files: v.content_files.filter((_, idx) => idx !== i) } })}
+                        onClick={() => update((prev) => ({ version: { content_files: prev.version.content_files.filter((_, idx) => idx !== i) } }))}
                         className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         aria-label={`Retirer ${file.name}`}
                       >
@@ -362,7 +362,7 @@ export function NewDecisionPage() {
                     type="button"
                     variant="outline"
                     className="min-h-11 w-full"
-                    onClick={() => pickDriveFile((file) => update({ version: { content_files: [...v.content_files, file] } }))}
+                    onClick={() => pickDriveFile((file) => update((prev) => ({ version: { content_files: [...prev.version.content_files, file] } })))}
                   >
                     <Plus className="mr-1.5 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Ajouter un fichier Drive
