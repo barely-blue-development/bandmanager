@@ -28,6 +28,11 @@ export interface ContentPreviewProps {
 
 type Ratio = '9:16' | '4:5'
 const TAGS_SHOWN = 8
+/**
+ * Au-delà, les points (44 px chacun) passent sur 2 lignes à 360 px : on bascule sur
+ * une navigation « ‹ 3 / 12 › » sur une seule ligne (BAR-279).
+ */
+export const MAX_DOTS = 7
 
 /**
  * Cadre plafonné à 60 % de la hauteur d'écran (maquette §2, BAR-275) : la largeur
@@ -56,17 +61,34 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
     if (index > media.length - 1) setIndex(Math.max(media.length - 1, 0))
   }, [index, media.length])
 
+  // Défilement lancé par un bouton : on ignore les positions intermédiaires du
+  // défilement animé, sinon deux appuis rapides sur « › » repartent d'un index
+  // périmé (BAR-279). Filet de sécurité si l'utilisateur glisse entre-temps.
+  const targetRef = useRef<number | null>(null)
+  const targetTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => clearTimeout(targetTimerRef.current), [])
+
   const goTo = (i: number) => {
     const track = trackRef.current
     const next = Math.min(Math.max(i, 0), media.length - 1)
     setIndex(next)
+    targetRef.current = next
+    clearTimeout(targetTimerRef.current)
+    targetTimerRef.current = setTimeout(() => {
+      targetRef.current = null
+    }, 1000)
     track?.scrollTo?.({ left: next * track.clientWidth, behavior: 'smooth' })
   }
 
   const onScroll = () => {
     const track = trackRef.current
     if (!track || !track.clientWidth) return
-    setIndex(Math.round(track.scrollLeft / track.clientWidth))
+    const shown = Math.round(track.scrollLeft / track.clientWidth)
+    if (targetRef.current !== null) {
+      if (shown !== targetRef.current) return
+      targetRef.current = null
+    }
+    setIndex(shown)
   }
 
   const current = media[index]
@@ -147,7 +169,8 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
             ))
           )}
         </div>
-        {media.length > 1 && (
+        {/* Au-delà de MAX_DOTS, la ligne « ‹ n / N › » sous le cadre remplace compteur et flèches. */}
+        {media.length > 1 && media.length <= MAX_DOTS && (
           <>
             <Badge
               variant="secondary"
@@ -182,8 +205,52 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
         )}
       </div>
 
-      {media.length > 1 && (
-        <div className="flex flex-wrap justify-center" role="group" aria-label="Choisir le média affiché">
+      {media.length > MAX_DOTS && (
+        <div
+          className="flex items-center justify-center gap-2"
+          role="group"
+          aria-label="Choisir le média affiché"
+          data-testid="content-preview-stepper"
+        >
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-11 w-11"
+            aria-label="Média précédent"
+            onClick={() => goTo(index - 1)}
+            disabled={index === 0}
+            data-testid="content-preview-step-prev"
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+          </Button>
+          <p
+            className="min-w-20 text-center text-sm tabular-nums text-muted-foreground"
+            aria-live="polite"
+            data-testid="content-preview-position"
+          >
+            <span aria-hidden="true">
+              {index + 1} / {media.length}
+            </span>
+            <span className="sr-only">
+              Média {index + 1} sur {media.length}
+            </span>
+          </p>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-11 w-11"
+            aria-label="Média suivant"
+            onClick={() => goTo(index + 1)}
+            disabled={index === media.length - 1}
+            data-testid="content-preview-step-next"
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden="true" />
+          </Button>
+        </div>
+      )}
+
+      {media.length > 1 && media.length <= MAX_DOTS && (
+        <div className="flex justify-center" role="group" aria-label="Choisir le média affiché">
           {media.map((_, i) => (
             <button
               key={i}
