@@ -2,7 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
-import { loadPublicationDraft, publicationDraftKey } from '@/lib/publication-draft'
+import {
+  emptyPublicationDraft,
+  loadPublicationDraft,
+  publicationDraftKey,
+  savePublicationDraft,
+} from '@/lib/publication-draft'
 
 const toast = vi.fn()
 const savePublication = vi.fn()
@@ -183,7 +188,79 @@ describe('PublicationWizardPage (BAR-214)', () => {
     fireEvent.change(screen.getByTestId('publication-date'), { target: { value: '2099-12-20' } })
     fireEvent.click(screen.getByTestId('decision-publish'))
     expect(await screen.findByTestId('decision-publish-error')).toHaveTextContent(
-      'Un Reel contient une seule vidéo.'
+      'Un Reel contient une seule vidéo'
     )
+  })
+
+  it('Reel + 2 médias : règle signalée à l’étape 1, sous le format, et « Suivant » inactif (BAR-276)', async () => {
+    renderWizard()
+    fireEvent.click(screen.getByTestId('publication-media-add'))
+    fireEvent.click(screen.getByTestId('publication-media-add'))
+    await waitFor(() => expect(next()).toBeEnabled())
+
+    fireEvent.click(screen.getByTestId('publication-format-reel'))
+    const region = screen.getByTestId('publication-format-error-region')
+    expect(region).toHaveAttribute('aria-live', 'polite')
+    expect(within(region).getByTestId('publication-format-error')).toHaveTextContent(
+      'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'
+    )
+    expect(next()).toBeDisabled()
+    // Pas de doublon du message en bas de l'écran.
+    expect(screen.queryByTestId('publication-wizard-error')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByTestId('publication-format-story'))
+    expect(screen.queryByTestId('publication-format-error')).not.toBeInTheDocument()
+    expect(next()).toBeEnabled()
+  })
+
+  it('étape 3 : une erreur d’une étape précédente s’affiche au-dessus des boutons, avec un lien pour corriger', async () => {
+    // Brouillon repris à l'étape 3 avec une règle de l'étape 1 non respectée.
+    const draft = emptyPublicationDraft('Reel du concert')
+    savePublicationDraft(KEY, {
+      ...draft,
+      step: 3,
+      content: {
+        ...draft.content,
+        format: 'reel',
+        date: '2099-12-20',
+        time: '18:00',
+        media: [
+          { drive_file_id: 'photo1aaaaaa', name: 'a.jpg', mime_type: 'image/jpeg', media_type: 'photo' },
+          { drive_file_id: 'photo2bbbbbb', name: 'b.jpg', mime_type: 'image/jpeg', media_type: 'photo' },
+        ],
+      },
+    })
+    renderWizard()
+    expect(screen.getByTestId('publication-wizard')).toHaveAttribute('data-step', '3')
+    const blocked = screen.getByTestId('publication-send-blocked')
+    expect(blocked).toHaveTextContent('Un Reel contient une seule vidéo')
+    expect(blocked).toHaveAttribute('data-step', '1')
+    // Dans la barre fixe, avant le bouton d'envoi (visible sans défiler).
+    const publish = screen.getByTestId('decision-publish')
+    expect(publish).toBeDisabled()
+    expect(blocked.closest('footer')).toBe(publish.closest('footer'))
+    expect(blocked.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    fireEvent.click(screen.getByTestId('publication-send-blocked-fix'))
+    await waitFor(() => expect(screen.getByTestId('publication-wizard')).toHaveAttribute('data-step', '1'))
+    expect(screen.getByTestId('publication-format-error')).toBeInTheDocument()
+  })
+
+  it('étape 3 : date manquante signalée au-dessus des boutons, sans lien vers une autre étape', async () => {
+    const draft = emptyPublicationDraft('Post')
+    savePublicationDraft(KEY, {
+      ...draft,
+      step: 3,
+      content: {
+        ...draft.content,
+        media: [
+          { drive_file_id: 'photo1aaaaaa', name: 'a.jpg', mime_type: 'image/jpeg', media_type: 'photo' },
+        ],
+      },
+    })
+    renderWizard()
+    expect(screen.getByTestId('publication-send-blocked')).toHaveTextContent(/date/)
+    expect(screen.queryByTestId('publication-send-blocked-fix')).not.toBeInTheDocument()
+    expect(screen.getByTestId('decision-publish')).toBeDisabled()
   })
 })

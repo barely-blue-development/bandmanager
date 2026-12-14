@@ -65,13 +65,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expectTouchTarget(page, 'publication-media-2-up')
       await page.getByTestId('publication-media-2-up').click()
       await page.getByTestId('publication-media-3-remove').click()
-      await page.getByTestId('publication-format-reel').click()
-      await expect(page.getByTestId('publication-format-reel')).toHaveAttribute('aria-checked', 'true')
+      await page.getByTestId('publication-format-story').click()
+      await expect(page.getByTestId('publication-format-story')).toHaveAttribute('aria-checked', 'true')
       const firstName = (await page.getByTestId('publication-media-1').textContent()) ?? ''
 
       await page.reload()
       await expect(page.getByTestId('decision-draft-resumed')).toBeVisible()
-      await expect(page.getByTestId('publication-format-reel')).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByTestId('publication-format-story')).toHaveAttribute('aria-checked', 'true')
       await expect(page.getByTestId('publication-media-1')).toHaveText(firstName)
 
       await page.getByTestId('publication-wizard-next').click()
@@ -106,6 +106,20 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('publication-media-3').getByTestId('publication-media-not-shared')).toBeVisible()
       await expect(page.getByTestId('publication-media-1').getByTestId('publication-media-not-shared')).toHaveCount(0)
       await expect(page.getByTestId('publication-wizard-next')).toBeDisabled()
+    })
+
+    test('[A5] Reel + 2 médias : règle signalée à l’étape 1, « Suivant » inactif (BAR-276)', async ({ page }) => {
+      await startPublicationWizard(page, 'Reel du concert')
+      await page.getByTestId('publication-media-add').click()
+      await page.getByTestId('publication-media-3-remove').click()
+      await expect(page.getByTestId('publication-wizard-next')).toBeEnabled()
+      await page.getByTestId('publication-format-reel').click()
+      await expect(page.getByTestId('publication-format-error')).toBeVisible()
+      await expect(page.getByTestId('publication-format-error')).toContainText('Un Reel contient une seule vidéo')
+      await expect(page.getByTestId('publication-wizard-next')).toBeDisabled()
+      await page.getByTestId('publication-format-post').click()
+      await expect(page.getByTestId('publication-format-error')).toHaveCount(0)
+      await expect(page.getByTestId('publication-wizard-next')).toBeEnabled()
     })
 
     test('[V1][V2] bulletin par élément : commentaire obligatoire, un seul vote par élément', async ({ page }) => {
