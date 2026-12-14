@@ -107,10 +107,13 @@ export async function errorKindFromResponse(res: Response): Promise<DriveThumbna
 // Échec connu par fichier, partagé par toutes les miniatures de la page (BAR-275) :
 // l'aperçu et la vignette du bulletin d'un même fichier affichent le même état
 // (non partagé, indisponible…), même si la vignette n'a pas encore été chargée.
-// L'échec ne dépend pas de la taille demandée. Durée limitée : un fichier partagé
-// entre-temps se recharge au prochain affichage, ou tout de suite via « Réessayer ».
+// L'échec ne dépend pas de la taille demandée. Il ne vit que tant qu'une miniature
+// du fichier est affichée (BAR-279) : en quittant la fiche, il est oublié, et un
+// fichier partagé entre-temps se recharge au retour. Pendant la consultation, il
+// évite une rafale de requêtes ; plafonné à 2 min, ou relancé via « Réessayer ».
 const FAILURE_TTL_MS = 2 * 60 * 1000
 const knownFailures = new Map<string, { kind: DriveThumbnailErrorKind; at: number }>()
+const mountedThumbnails = new Map<string, number>()
 const failureListeners = new Set<(fileId: string) => void>()
 
 /** Échec récent connu pour ce fichier, sinon null. */
@@ -143,9 +146,31 @@ export function subscribeThumbnailFailures(fn: (fileId: string) => void): () => 
   }
 }
 
+/**
+ * Déclare une miniature affichée pour ce fichier ; la fonction renvoyée la retire.
+ * Quand la dernière miniature du fichier disparaît (sortie de la fiche), l'échec
+ * mémorisé est oublié : le prochain affichage refait une tentative (BAR-279).
+ */
+export function retainThumbnailFailure(fileId: string): () => void {
+  mountedThumbnails.set(fileId, (mountedThumbnails.get(fileId) ?? 0) + 1)
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    const left = (mountedThumbnails.get(fileId) ?? 1) - 1
+    if (left > 0) {
+      mountedThumbnails.set(fileId, left)
+      return
+    }
+    mountedThumbnails.delete(fileId)
+    knownFailures.delete(fileId)
+  }
+}
+
 /** Tests uniquement. */
 export function resetThumbnailFailures(): void {
   knownFailures.clear()
+  mountedThumbnails.clear()
 }
 
 /** Télécharge la miniature avec la session de l'utilisateur. */

@@ -160,4 +160,27 @@ describe('DriveThumbnail', () => {
       expect(fetchDriveThumbnail).toHaveBeenCalledTimes(3)
     })
   })
+
+  it('retour sur la fiche après « non partagé » : nouvelle tentative, sans attendre 2 min (BAR-279)', async () => {
+    fetchDriveThumbnail
+      .mockRejectedValueOnce(new DriveThumbnailError('not_shared'))
+      .mockResolvedValueOnce(new Blob(['x'], { type: 'image/jpeg' }))
+    const first = render(<DriveThumbnail fileId={ID} alt="Affiche" />)
+    expect(await screen.findByText(DRIVE_THUMBNAIL_MESSAGES.not_shared)).toBeInTheDocument()
+    first.unmount() // sortie de la fiche ; le fichier est partagé dans Drive entre-temps
+    render(<DriveThumbnail fileId={ID} alt="Affiche" />)
+    expect(await screen.findByRole('img', { name: 'Affiche' })).toBeInTheDocument()
+    expect(fetchDriveThumbnail).toHaveBeenCalledTimes(2)
+  })
+
+  it('pendant la consultation, l’échec reste partagé : pas de nouvelle requête (BAR-279)', async () => {
+    fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('not_shared'))
+    const preview = render(<DriveThumbnail fileId={ID} alt="Aperçu" />)
+    expect(await screen.findByText(DRIVE_THUMBNAIL_MESSAGES.not_shared)).toBeInTheDocument()
+    // Une autre miniature du même fichier apparaît tant que l'aperçu reste affiché.
+    render(<DriveThumbnail fileId={ID} alt="Vignette" compact fill />)
+    expect(screen.getAllByText(DRIVE_THUMBNAIL_MESSAGES.not_shared)).toHaveLength(2)
+    expect(fetchDriveThumbnail).toHaveBeenCalledTimes(1)
+    preview.unmount()
+  })
 })

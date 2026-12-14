@@ -12,6 +12,7 @@ import {
   fetchDriveThumbnail,
   knownThumbnailFailure,
   recordThumbnailFailure,
+  retainThumbnailFailure,
   subscribeThumbnailFailures,
   type DriveThumbSize,
   type DriveThumbnailErrorKind,
@@ -78,6 +79,9 @@ export function DriveThumbnail({
     observer.observe(node)
     return () => observer.disconnect()
   }, [visible])
+
+  // L'échec mémorisé ne survit pas à la sortie de la fiche (BAR-279).
+  useEffect(() => retainThumbnailFailure(fileId), [fileId])
 
   // Même fichier ailleurs dans la page : on s'aligne sur son échec, et
   // « Réessayer » sur l'une relance toutes les miniatures en échec du fichier.
