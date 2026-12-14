@@ -3,7 +3,7 @@ import { Calendar, ExternalLink, FileText, Music, ToggleLeft } from 'lucide-reac
 import { DriveThumbnail } from '@/components/features/drive/DriveThumbnail'
 import { Badge } from '@/components/ui/badge'
 import type { DecisionTemplateType, DecisionVersion } from '@/lib/decisions'
-import { driveViewUrl, isValidDriveFileId } from '@/lib/drive-media'
+import { driveFileIdFromUrl, driveViewUrl, isValidDriveFileId, safeHttpsUrl } from '@/lib/drive-media'
 import { formatDeadline } from '../decision-ui'
 
 function fmtDate(iso: string | null): string {
@@ -41,6 +41,32 @@ function DriveEmbed({ fileId, fileName, mimeType }: { fileId: string; fileName: 
   )
 }
 
+// Média d'une ancienne publication (Pour / Contre, non reprise) : jamais chargé
+// automatiquement depuis l'URL saisie (BAR-244). Un lien Drive passe par la
+// miniature drive-media ; une autre URL https: devient un simple lien.
+function LegacyMedia({ url }: { url: string }) {
+  const driveId = driveFileIdFromUrl(url)
+  if (driveId) return <DriveEmbed fileId={driveId} fileName="Média" mimeType="" />
+
+  const href = safeHttpsUrl(url)
+  if (!href) {
+    return (
+      <p className="rounded-xl border border-border bg-muted p-3 text-sm text-muted-foreground">Média non disponible</p>
+    )
+  }
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-muted px-3 py-2 text-sm text-primary hover:bg-accent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <ExternalLink className="h-4 w-4 shrink-0" aria-hidden="true" />
+      Ouvrir le média
+    </a>
+  )
+}
+
 export function VersionContent({
   version,
   templateType,
@@ -56,32 +82,11 @@ export function VersionContent({
   isClosed?: boolean
 }) {
   const isMedia = templateType === 'story' || templateType === 'post' || templateType === 'reel'
+  const googleDriveUrl = safeHttpsUrl(version.google_drive_url)
 
   return (
     <div className="space-y-4">
-      {isMedia && version.media_url && (
-        <div className="overflow-hidden rounded-xl border border-border">
-          <img
-            src={version.media_url}
-            alt="Média"
-            className="max-h-96 w-full object-contain bg-muted"
-            onError={(e) => {
-              const el = e.currentTarget
-              el.style.display = 'none'
-              el.nextElementSibling?.removeAttribute('hidden')
-            }}
-          />
-          <a
-            href={version.media_url}
-            target="_blank"
-            rel="noreferrer"
-            className="hidden flex items-center gap-2 p-3 text-sm text-primary hover:underline"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Ouvrir le média
-          </a>
-        </div>
-      )}
+      {isMedia && version.media_url && <LegacyMedia url={version.media_url} />}
 
       {isMedia && version.content_urls && version.content_urls.length > 0 && (
         <div className="space-y-3">
@@ -122,15 +127,15 @@ export function VersionContent({
         </div>
       )}
 
-      {templateType === 'google_drive' && version.google_drive_url && !version.drive_file_id && (
+      {templateType === 'google_drive' && googleDriveUrl && !version.drive_file_id && (
         <a
-          href={version.google_drive_url}
+          href={googleDriveUrl}
           target="_blank"
-          rel="noreferrer"
-          className="flex items-center gap-2 rounded-xl border border-border bg-muted p-4 text-sm text-primary hover:bg-accent transition-colors"
+          rel="noopener noreferrer"
+          className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-muted p-4 text-sm text-primary hover:bg-accent transition-colors"
         >
           <FileText className="h-5 w-5 shrink-0" />
-          <span className="truncate">{version.google_drive_url}</span>
+          <span className="truncate">{googleDriveUrl}</span>
           <ExternalLink className="ml-auto h-4 w-4 shrink-0" />
         </a>
       )}

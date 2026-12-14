@@ -20,9 +20,11 @@ import {
   DriveThumbnailError,
   checkDriveFiles,
   driveViewUrl,
+  driveFileIdFromUrl,
   errorKindFromResponse,
   fetchDriveThumbnail,
   isValidDriveFileId,
+  safeHttpsUrl,
 } from '../drive-media'
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
@@ -95,5 +97,24 @@ describe('checkDriveFiles', () => {
 describe('service worker', () => {
   it('ne met pas drive-media en cache (avis BAR-212, B6)', () => {
     expect(swSource).not.toMatch(/drive-media|functions\/v1/)
+  })
+})
+
+describe('driveFileIdFromUrl / safeHttpsUrl (BAR-244)', () => {
+  it('extrait un id valide de /d/<id> ou ?id=<id>', () => {
+    expect(driveFileIdFromUrl(`https://drive.google.com/file/d/${ID}/view`)).toBe(ID)
+    expect(driveFileIdFromUrl(`https://drive.google.com/open?id=${ID}`)).toBe(ID)
+    expect(driveFileIdFromUrl('https://drive.google.com/file/d/court/view')).toBeNull()
+    expect(driveFileIdFromUrl('https://cdn.tiers.example/x.png')).toBeNull()
+    expect(driveFileIdFromUrl(null)).toBeNull()
+  })
+
+  it('ne garde que les URL https:', () => {
+    expect(safeHttpsUrl(' https://cdn.tiers.example/x.png ')).toBe('https://cdn.tiers.example/x.png')
+    expect(safeHttpsUrl('http://cdn.tiers.example/x.png')).toBeNull()
+    expect(safeHttpsUrl('javascript:alert(1)')).toBeNull()
+    expect(safeHttpsUrl('data:image/png;base64,AAAA')).toBeNull()
+    expect(safeHttpsUrl('/relatif')).toBeNull()
+    expect(safeHttpsUrl(undefined)).toBeNull()
   })
 })

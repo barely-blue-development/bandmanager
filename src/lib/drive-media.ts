@@ -36,6 +36,27 @@ export function driveViewUrl(fileId: unknown): string | null {
 }
 
 /**
+ * Id Drive contenu dans une URL (`/d/<id>` ou `?id=<id>`) : même expression que
+ * la reprise des anciennes publications (20261212200200). null si absent ou invalide.
+ */
+export function driveFileIdFromUrl(url: unknown): string | null {
+  if (typeof url !== 'string') return null
+  const match = /(?:\/d\/|[?&]id=)([A-Za-z0-9_-]{10,128})(?![A-Za-z0-9_-])/.exec(url)
+  return match && isValidDriveFileId(match[1]) ? match[1] : null
+}
+
+/** URL externe affichable en lien : https: uniquement (ni http:, ni javascript:, ni data:). */
+export function safeHttpsUrl(url: unknown): string | null {
+  if (typeof url !== 'string') return null
+  const trimmed = url.trim()
+  try {
+    return new URL(trimmed).protocol === 'https:' ? trimmed : null
+  } catch {
+    return null
+  }
+}
+
+/**
  * - not_shared : le compte du groupe ne lit pas le fichier (non partagé OU
  *   supprimé : Google ne permet pas de les distinguer) ;
  * - processing : Drive n'a pas encore produit la miniature (vidéo récente) ;
