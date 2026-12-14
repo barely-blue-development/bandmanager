@@ -6,9 +6,13 @@ import { AlertCircle, ImageOff, Loader2, Play, RotateCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import {
+  clearThumbnailFailure,
   DRIVE_THUMBNAIL_MESSAGES,
   DriveThumbnailError,
   fetchDriveThumbnail,
+  knownThumbnailFailure,
+  recordThumbnailFailure,
+  subscribeThumbnailFailures,
   type DriveThumbSize,
   type DriveThumbnailErrorKind,
 } from '@/lib/drive-media'
@@ -41,8 +45,15 @@ export function DriveThumbnail({
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === 'undefined')
-  const [state, setState] = useState<State>({ kind: 'idle' })
+  // Un échec déjà connu pour ce fichier (aperçu ou autre vignette) s'affiche tout
+  // de suite, sans attendre que la miniature arrive à l'écran (BAR-275).
+  const [state, setState] = useState<State>(() => {
+    const known = knownThumbnailFailure(fileId)
+    return known ? { kind: 'failed', reason: known } : { kind: 'idle' }
+  })
   const [attempt, setAttempt] = useState(0)
+  const stateKindRef = useRef(state.kind)
+  stateKindRef.current = state.kind
   // Vidéo sans miniature (Drive la prépare encore, ou aperçu indisponible) :
   // visuel vidéo de la maquette BAR-210 §3 plutôt qu'un état d'erreur (BAR-237).
   const videoPlaceholder = isVideo && state.kind === 'failed' && state.reason !== 'not_shared'
@@ -68,8 +79,29 @@ export function DriveThumbnail({
     return () => observer.disconnect()
   }, [visible])
 
+  // Même fichier ailleurs dans la page : on s'aligne sur son échec, et
+  // « Réessayer » sur l'une relance toutes les miniatures en échec du fichier.
+  useEffect(
+    () =>
+      subscribeThumbnailFailures((id) => {
+        if (id !== fileId || stateKindRef.current === 'loaded') return
+        const known = knownThumbnailFailure(id)
+        if (known) setState({ kind: 'failed', reason: known })
+        else if (stateKindRef.current === 'failed') {
+          setState({ kind: 'idle' })
+          setAttempt((n) => n + 1)
+        }
+      }),
+    [fileId]
+  )
+
   useEffect(() => {
     if (!visible) return
+    const known = knownThumbnailFailure(fileId)
+    if (known) {
+      setState({ kind: 'failed', reason: known })
+      return
+    }
     const controller = new AbortController()
     let objectUrl: string | null = null
     setState({ kind: 'loading' })
@@ -81,7 +113,9 @@ export function DriveThumbnail({
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
-        setState({ kind: 'failed', reason: err instanceof DriveThumbnailError ? err.kind : 'error' })
+        const reason = err instanceof DriveThumbnailError ? err.kind : 'error'
+        setState({ kind: 'failed', reason })
+        recordThumbnailFailure(fileId, reason)
       })
     return () => {
       controller.abort()
@@ -150,7 +184,9 @@ export function DriveThumbnail({
           {state.reason !== 'not_shared' && !compact && (
             <button
               type="button"
-              onClick={() => setAttempt((n) => n + 1)}
+              onClick={() => {
+                if (!clearThumbnailFailure(fileId)) setAttempt((n) => n + 1)
+              }}
               className="inline-flex min-h-11 items-center gap-2 rounded-md px-4 text-sm font-medium text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <RotateCw className="h-4 w-4" aria-hidden="true" />

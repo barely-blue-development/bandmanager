@@ -5,7 +5,14 @@ import { Ban, Check, Pencil, type LucideIcon } from 'lucide-react'
 import { formatParis } from '@/lib/paris-time'
 import type { ElementDisplayState, ElementVoteValue, PublicationState } from '@/lib/publications'
 
-export const CHOICES: Array<{ value: ElementVoteValue; label: string; icon: LucideIcon; active: string }> = [
+export const CHOICES: Array<{
+  value: ElementVoteValue
+  label: string
+  /** Libellé visible sous 390 px, quand le libellé complet passerait sur 2 lignes (BAR-275). */
+  shortLabel?: string
+  icon: LucideIcon
+  active: string
+}> = [
   {
     value: 'ok',
     label: 'OK',
@@ -17,6 +24,7 @@ export const CHOICES: Array<{ value: ElementVoteValue; label: string; icon: Luci
   {
     value: 'change',
     label: 'À modifier',
+    shortLabel: 'Modifier',
     icon: Pencil,
     active: 'border-amber-500 bg-amber-500 text-amber-950',
   },

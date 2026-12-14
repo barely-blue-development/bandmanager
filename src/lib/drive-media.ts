@@ -104,6 +104,50 @@ export async function errorKindFromResponse(res: Response): Promise<DriveThumbna
   return 'error'
 }
 
+// Échec connu par fichier, partagé par toutes les miniatures de la page (BAR-275) :
+// l'aperçu et la vignette du bulletin d'un même fichier affichent le même état
+// (non partagé, indisponible…), même si la vignette n'a pas encore été chargée.
+// L'échec ne dépend pas de la taille demandée. Durée limitée : un fichier partagé
+// entre-temps se recharge au prochain affichage, ou tout de suite via « Réessayer ».
+const FAILURE_TTL_MS = 2 * 60 * 1000
+const knownFailures = new Map<string, { kind: DriveThumbnailErrorKind; at: number }>()
+const failureListeners = new Set<(fileId: string) => void>()
+
+/** Échec récent connu pour ce fichier, sinon null. */
+export function knownThumbnailFailure(fileId: string, now = Date.now()): DriveThumbnailErrorKind | null {
+  const entry = knownFailures.get(fileId)
+  if (!entry) return null
+  if (now - entry.at > FAILURE_TTL_MS) {
+    knownFailures.delete(fileId)
+    return null
+  }
+  return entry.kind
+}
+
+export function recordThumbnailFailure(fileId: string, kind: DriveThumbnailErrorKind): void {
+  knownFailures.set(fileId, { kind, at: Date.now() })
+  failureListeners.forEach((fn) => fn(fileId))
+}
+
+/** « Réessayer » : oublie l'échec pour que toutes les miniatures du fichier relancent. */
+export function clearThumbnailFailure(fileId: string): boolean {
+  if (!knownFailures.delete(fileId)) return false
+  failureListeners.forEach((fn) => fn(fileId))
+  return true
+}
+
+export function subscribeThumbnailFailures(fn: (fileId: string) => void): () => void {
+  failureListeners.add(fn)
+  return () => {
+    failureListeners.delete(fn)
+  }
+}
+
+/** Tests uniquement. */
+export function resetThumbnailFailures(): void {
+  knownFailures.clear()
+}
+
 /** Télécharge la miniature avec la session de l'utilisateur. */
 export async function fetchDriveThumbnail(
   fileId: string,

@@ -30,6 +30,17 @@ type Ratio = '9:16' | '4:5'
 const TAGS_SHOWN = 8
 
 /**
+ * Cadre plafonné à 60 % de la hauteur d'écran (maquette §2, BAR-275) : la largeur
+ * suit la hauteur maximale pour garder le ratio, ce qui revient à
+ * `max-h-[60svh] w-auto mx-auto` sur un cadre à ratio fixe. Sans plafond, le 9:16
+ * repoussait le bulletin d'environ 1,5 écran.
+ */
+const FRAME_WIDTH: Record<Ratio, string> = {
+  '9:16': 'w-[min(100%,calc(60svh*9/16))]',
+  '4:5': 'w-[min(100%,calc(60svh*4/5))]',
+}
+
+/**
  * Aperçu au format (maquettes Susan BAR-210 §2) : cadre 9:16 ou 4:5, carrousel natif
  * (scroll-snap, sans bibliothèque), légende tronquée, tags, musique, date.
  * Rendu neutre : ni avatar, ni bouton de réseau social.
@@ -91,7 +102,7 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
       </div>
 
       <div
-        className="relative"
+        className={cn('relative mx-auto', FRAME_WIDTH[ratio])}
         role="region"
         aria-roledescription="carrousel"
         aria-label={`Aperçu de la publication, format ${ratio}`}
@@ -100,7 +111,7 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
           ref={trackRef}
           onScroll={onScroll}
           className={cn(
-            'mx-auto flex max-h-[60svh] snap-x snap-mandatory overflow-x-auto bg-muted [scrollbar-width:none]',
+            'flex w-full snap-x snap-mandatory overflow-x-auto bg-muted [scrollbar-width:none]',
             ratio === '9:16' ? 'aspect-[9/16]' : 'aspect-[4/5]'
           )}
           data-testid="content-preview-carousel"
@@ -172,18 +183,20 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
       </div>
 
       {media.length > 1 && (
-        <div className="flex justify-center" aria-hidden="true">
+        <div className="flex flex-wrap justify-center" role="group" aria-label="Choisir le média affiché">
           {media.map((_, i) => (
             <button
               key={i}
               type="button"
-              tabIndex={-1}
               onClick={() => goTo(i)}
-              className="flex h-11 w-6 items-center justify-center"
+              aria-label={`Média ${i + 1} sur ${media.length}`}
+              aria-current={i === index ? 'true' : undefined}
+              className="flex h-11 w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid={`content-preview-dot-${i + 1}`}
               data-active={i === index ? 'true' : 'false'}
             >
               <span
+                aria-hidden="true"
                 className={cn(
                   'h-2 rounded-full transition-all',
                   i === index ? 'w-4 bg-foreground' : 'w-2 bg-muted-foreground/40'
