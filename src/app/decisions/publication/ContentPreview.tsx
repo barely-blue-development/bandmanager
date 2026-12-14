@@ -63,10 +63,18 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
 
   // Défilement lancé par un bouton : on ignore les positions intermédiaires du
   // défilement animé, sinon deux appuis rapides sur « › » repartent d'un index
-  // périmé (BAR-279). Filet de sécurité si l'utilisateur glisse entre-temps.
+  // périmé (BAR-279). Filet de sécurité si l'utilisateur glisse entre-temps : à la
+  // levée du verrou, l'index est recalé sur le média réellement affiché (BAR-281).
   const targetRef = useRef<number | null>(null)
   const targetTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(targetTimerRef.current), [])
+
+  /** Média réellement affiché d'après la position du défilement, ou null si inconnue. */
+  const shownIndex = () => {
+    const track = trackRef.current
+    if (!track || !track.clientWidth) return null
+    return Math.round(track.scrollLeft / track.clientWidth)
+  }
 
   const goTo = (i: number) => {
     const track = trackRef.current
@@ -76,14 +84,15 @@ export function ContentPreview({ format, media, caption, tags, music, publicatio
     clearTimeout(targetTimerRef.current)
     targetTimerRef.current = setTimeout(() => {
       targetRef.current = null
+      const shown = shownIndex()
+      if (shown !== null) setIndex(Math.min(shown, Math.max(media.length - 1, 0)))
     }, 1000)
     track?.scrollTo?.({ left: next * track.clientWidth, behavior: 'smooth' })
   }
 
   const onScroll = () => {
-    const track = trackRef.current
-    if (!track || !track.clientWidth) return
-    const shown = Math.round(track.scrollLeft / track.clientWidth)
+    const shown = shownIndex()
+    if (shown === null) return
     if (targetRef.current !== null) {
       if (shown !== targetRef.current) return
       targetRef.current = null

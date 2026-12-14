@@ -1,7 +1,8 @@
 // BAR-275 : cadre plafonné à 60 % de l'écran, points du carrousel accessibles (44 px).
 // BAR-279 : au-delà de 7 médias, navigation « ‹ n / N › » sur une ligne.
+// BAR-281 : glissé au doigt juste après « › » : l'index suit le média affiché.
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('@/components/features/drive/DriveThumbnail', () => ({
   DriveThumbnail: () => <div data-testid="drive-thumbnail" data-state="loaded" />,
@@ -103,5 +104,33 @@ describe('ContentPreview (BAR-275)', () => {
     track.scrollLeft = 360 * 5
     fireEvent.scroll(track)
     expect(screen.getByTestId('content-preview-position')).toHaveTextContent('6 / 9')
+  })
+
+  it('glissé au doigt juste après « › » : l’index et l’annonce suivent le média affiché (BAR-281)', () => {
+    vi.useFakeTimers()
+    try {
+      const many = Array.from({ length: 9 }, (_, i) => ({ fileId: `e2eMedia${i}0000`, name: `p${i}.jpg`, isVideo: false }))
+      render(<ContentPreview format="post" media={many} caption="" tags={[]} music={null} publicationIso={null} />)
+      const track = screen.getByTestId('content-preview-carousel')
+      Object.defineProperty(track, 'clientWidth', { configurable: true, value: 360 })
+      track.scrollTo = vi.fn() as unknown as typeof track.scrollTo
+      fireEvent.click(screen.getByTestId('content-preview-step-next'))
+      const position = screen.getByTestId('content-preview-position')
+      expect(position).toHaveTextContent('2 / 9')
+      // Le doigt reprend la main avant l'arrivée : retour au média 1, la cible (2) n'est jamais atteinte.
+      track.scrollLeft = 120
+      fireEvent.scroll(track)
+      track.scrollLeft = 0
+      fireEvent.scroll(track)
+      expect(position).toHaveTextContent('2 / 9')
+      // Levée du verrou de navigation : l'index est recalé sur le média affiché.
+      act(() => {
+        vi.advanceTimersByTime(1000)
+      })
+      expect(position).toHaveTextContent('1 / 9')
+      expect(position).toHaveTextContent('Média 1 sur 9')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
