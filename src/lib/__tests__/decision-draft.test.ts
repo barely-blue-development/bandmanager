@@ -8,6 +8,7 @@ import {
   draftToCreateInput,
   emptyDraft,
   isDraftDeadlinePast,
+  suggestedDeadlineInput,
   isDraftEmpty,
   loadDraft,
   parseDraft,
@@ -83,6 +84,19 @@ describe('brouillon de décision (BAR-141)', () => {
     expect(isDraftDeadlinePast('', NOW)).toBe(false)
     expect(isDraftDeadlinePast('2026-12-11T10:59', NOW)).toBe(true) // 09h59Z
     expect(isDraftDeadlinePast('2026-12-11T11:01', NOW)).toBe(false) // 10h01Z
+  })
+
+  it('échéance proposée pour décaler : demain, même heure ronde, heure de Paris (BAR-271)', () => {
+    expect(suggestedDeadlineInput(new Date('2026-12-14T15:42:00Z'))).toBe('2026-12-15T16:00')
+    // 23h30 à Paris : demain se calcule sur la date de Paris, pas sur la date UTC.
+    expect(suggestedDeadlineInput(new Date('2026-12-31T22:30:00Z'))).toBe('2027-01-01T23:00')
+    // Veille du passage à l'heure d'été : même heure murale le lendemain.
+    expect(suggestedDeadlineInput(new Date('2027-03-27T09:00:00Z'))).toBe('2027-03-28T10:00')
+  })
+
+  it('échéance future dont l’heure est antérieure à l’heure courante : acceptée (BAR-271)', () => {
+    // NOW = 11 déc. 2026, 11h00 à Paris : demain 08h00 est bien dans le futur.
+    expect(isDraftDeadlinePast('2026-12-12T08:00', NOW)).toBe(false)
   })
 
   it('motif visible quand la publication est bloquée', () => {

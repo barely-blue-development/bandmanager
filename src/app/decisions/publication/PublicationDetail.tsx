@@ -13,7 +13,8 @@ import { toast } from '@/hooks/use-toast'
 import { usePublication } from '@/hooks/usePublication'
 import { closeDecision, deleteDecision, updateDecision, type Decision } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
-import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
+import { isDraftDeadlinePast, suggestedDeadlineInput } from '@/lib/decision-draft'
+import { parisInputToIso } from '@/lib/paris-time'
 import {
   approveRemainingElements,
   castElementVote,
@@ -73,7 +74,9 @@ export function PublicationDetail({
   const allOkTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const allOkCommit = useRef<(() => void) | null>(null)
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
-  const [newDeadline, setNewDeadline] = useState('')
+  // Pré-rempli « demain même heure » et sans `min` : sur Android, un `min` à l'heure courante
+  // bloquait le sélecteur d'heure même après avoir choisi un autre jour (BAR-271).
+  const [newDeadline, setNewDeadline] = useState(() => suggestedDeadlineInput())
   const [savingDeadline, setSavingDeadline] = useState(false)
 
   const isAuthor = !!user && decision.created_by === user.id
@@ -193,13 +196,15 @@ export function PublicationDetail({
     onDecisionChanged()
   }
 
+  const newDeadlinePast = isDraftDeadlinePast(newDeadline)
+
   const postponeDeadline = async () => {
-    if (!newDeadline || savingDeadline) return
+    if (!newDeadline || newDeadlinePast || savingDeadline) return
     setSavingDeadline(true)
     try {
       await updateDecision(decision.id, { deadline: parisInputToIso(newDeadline) })
       toast({ title: 'Échéance décalée', description: 'Les votes sont rouverts.' })
-      setNewDeadline('')
+      setNewDeadline(suggestedDeadlineInput())
       onDecisionChanged()
       await reload()
     } catch (e) {
@@ -361,19 +366,30 @@ export function PublicationDetail({
                     id="publication-postpone"
                     type="datetime-local"
                     value={newDeadline}
-                    min={isoToParisInput(new Date().toISOString())}
                     onChange={(e) => setNewDeadline(e.target.value)}
+                    aria-invalid={newDeadlinePast || undefined}
+                    aria-describedby={newDeadlinePast ? 'publication-postpone-error' : undefined}
                     className="h-11 flex-1 text-base"
                     data-testid="decision-new-deadline"
                   />
                   <Button
                     className="min-h-11"
                     onClick={() => void postponeDeadline()}
-                    disabled={!newDeadline || savingDeadline}
+                    disabled={!newDeadline || newDeadlinePast || savingDeadline}
+                    data-testid="decision-postpone-submit"
                   >
                     Décaler
                   </Button>
                 </div>
+                {newDeadlinePast && (
+                  <p
+                    id="publication-postpone-error"
+                    className="text-xs text-destructive"
+                    data-testid="decision-postpone-error"
+                  >
+                    Cette échéance est passée : choisis une date et une heure à venir.
+                  </p>
+                )}
               </CardContent>
             </Card>
           )}
