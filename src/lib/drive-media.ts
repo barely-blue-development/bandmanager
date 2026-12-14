@@ -9,6 +9,17 @@
 // - B8 : le lien « Ouvrir dans Drive » est construit à partir de l'id validé,
 //   jamais à partir d'une URL fournie.
 import { supabase } from './supabase'
+import { isE2EMode } from './e2e'
+import { isE2EPrivateFile, isE2EVideoWithoutThumbnail } from './e2e-publications'
+
+/** Harnais E2E : miniature générée (aucun appel réseau). */
+function e2eThumbnail(fileId: string): Blob {
+  const hue = [...fileId].reduce((n, c) => n + c.charCodeAt(0), 0) % 360
+  return new Blob(
+    [`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500" fill="hsl(${hue} 45% 45%)"/></svg>`],
+    { type: 'image/svg+xml' }
+  )
+}
 
 /** Même expression que la fonction edge (_shared/security.ts) et la base (BAR-213). */
 export const DRIVE_FILE_ID_PATTERN = /^[A-Za-z0-9_-]{10,128}$/
@@ -79,6 +90,11 @@ export async function fetchDriveThumbnail(
   signal?: AbortSignal
 ): Promise<Blob> {
   if (!isValidDriveFileId(fileId)) throw new DriveThumbnailError('error')
+  if (isE2EMode()) {
+    if (isE2EPrivateFile(fileId)) throw new DriveThumbnailError('not_shared')
+    if (isE2EVideoWithoutThumbnail(fileId)) throw new DriveThumbnailError('processing')
+    return e2eThumbnail(fileId)
+  }
   const { data } = await supabase.auth.getSession()
   const token = data.session?.access_token
   if (!token) throw new DriveThumbnailError('error')
@@ -115,6 +131,7 @@ export async function checkDriveFiles(fileIds: string[]): Promise<DriveCheckResu
   const ids = [...new Set(fileIds)].filter(isValidDriveFileId)
   if (ids.length === 0) return []
   if (ids.length > 25) throw new Error('drive-media: 25 fichiers au maximum')
+  if (isE2EMode()) return ids.map((id) => ({ id, status: isE2EPrivateFile(id) ? 'non_partage' : 'ok' }))
   const { data, error } = await supabase.functions.invoke<{ results: DriveCheckResult[] }>('drive-media/check', {
     body: ids,
   })

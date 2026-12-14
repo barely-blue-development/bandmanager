@@ -22,6 +22,11 @@ const VenuesPage = lazyPage(() => import('./app/venues/page'))
 const EquipmentPage = lazyPage(() => import('./app/equipment/page'))
 const DecisionsPage = lazyPage(() => import('./app/decisions/page'))
 const NewDecisionPage = lazyNamedPage(() => import('./app/decisions/new/NewDecisionPage'), 'NewDecisionPage')
+// Lot 4 (BAR-214) : assistant de publication, chunk à part.
+const PublicationWizardPage = lazyNamedPage(
+  () => import('./app/decisions/publication/PublicationWizardPage'),
+  'PublicationWizardPage'
+)
 const UsersPage = lazyNamedPage(() => import('./app/settings/users/UsersPage'), 'UsersPage')
 const GmailCallback = lazyNamedPage(
   () => import('./components/features/settings/SettingsGmail'),
@@ -76,6 +81,24 @@ export function App() {
               element={
                 <ProtectedRoute>
                   <NewDecisionPage />
+                </ProtectedRoute>
+              }
+            />
+
+            {/* Assistant de publication (lot 4) : nouvelle publication ou nouvelle version, en plein écran */}
+            <Route
+              path="/decisions/new/publication"
+              element={
+                <ProtectedRoute>
+                  <PublicationWizardPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/decisions/:id/publication"
+              element={
+                <ProtectedRoute>
+                  <PublicationWizardPage />
                 </ProtectedRoute>
               }
             />

@@ -55,10 +55,42 @@ describe('DriveThumbnail', () => {
     expect(fetchDriveThumbnail).toHaveBeenCalledTimes(2)
   })
 
-  it('vidéo en traitement : message dédié', async () => {
+  it('vidéo sans miniature (processing) : visuel vidéo, pas d’état d’erreur (BAR-237)', async () => {
     fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('processing'))
+    const { container } = render(<DriveThumbnail fileId={ID} alt="Clip" isVideo />)
+    expect(await screen.findByRole('img', { name: 'Vidéo — aperçu en préparation' })).toBeInTheDocument()
+    expect(screen.getByTestId('drive-thumbnail')).toHaveAttribute('data-state', 'video')
+    expect(container.querySelector('.lucide-circle-alert, .lucide-alert-circle')).toBeNull()
+    expect(container.querySelector('.lucide-play')).not.toBeNull()
+    expect(screen.queryByText(DRIVE_THUMBNAIL_MESSAGES.processing)).not.toBeInTheDocument()
+  })
+
+  it('vidéo sans miniature en vignette compacte : même visuel vidéo', async () => {
+    fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('unavailable'))
+    const { container } = render(<DriveThumbnail fileId={ID} alt="Clip" isVideo fill compact />)
+    expect(await screen.findByRole('img', { name: 'Vidéo — aperçu indisponible' })).toBeInTheDocument()
+    expect(container.querySelector('.lucide-play')).not.toBeNull()
+  })
+
+  it('vidéo non partagée : garde l’alerte « non partagé »', async () => {
+    fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('not_shared'))
     render(<DriveThumbnail fileId={ID} alt="Clip" isVideo />)
+    expect(await screen.findByText(DRIVE_THUMBNAIL_MESSAGES.not_shared)).toBeInTheDocument()
+    expect(screen.getByTestId('drive-thumbnail')).toHaveAttribute('data-state', 'not_shared')
+  })
+
+  it('photo en traitement : message dédié et réessai', async () => {
+    fetchDriveThumbnail.mockRejectedValue(new DriveThumbnailError('processing'))
+    render(<DriveThumbnail fileId={ID} alt="Affiche" />)
     expect(await screen.findByText(DRIVE_THUMBNAIL_MESSAGES.processing)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /réessayer/i })).toBeInTheDocument()
+  })
+
+  it('vidéo chargée : texte « Vidéo » pour les lecteurs d’écran', async () => {
+    fetchDriveThumbnail.mockResolvedValue(new Blob(['x'], { type: 'image/jpeg' }))
+    render(<DriveThumbnail fileId={ID} alt="Clip" isVideo />)
+    await screen.findByRole('img', { name: 'Clip' })
+    expect(screen.getByText('Vidéo')).toHaveClass('sr-only')
   })
 
   it('chargement différé : rien avant l’approche de l’écran', async () => {

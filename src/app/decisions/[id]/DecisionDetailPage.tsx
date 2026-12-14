@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 
@@ -60,6 +60,10 @@ import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
 import { RetryButton } from './RetryButton'
+import { lazyNamedPage } from '@/lib/lazy-page'
+
+// Lot 4 (BAR-214) : fiche d'une publication, chargée seulement pour ce système de vote.
+const PublicationDetail = lazyNamedPage(() => import('../publication/PublicationDetail'), 'PublicationDetail')
 
 type Confirmation =
   | { kind: 'close'; missing: number }
@@ -440,6 +444,14 @@ export default function DecisionDetailPage() {
       <Card>
         <CardContent className="py-8 text-center text-muted-foreground">Décision introuvable.</CardContent>
       </Card>
+    )
+  }
+
+  if (decision.vote_system === 'element_review') {
+    return (
+      <Suspense fallback={<DetailSkeleton />}>
+        <PublicationDetail decision={decision} onDecisionChanged={() => void reloadVotes()} />
+      </Suspense>
     )
   }
 
