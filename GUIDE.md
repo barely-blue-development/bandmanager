@@ -673,6 +673,25 @@ Fix : les droits et politiques attendus sont dans la migration de référence [s
 - Vérifiez que les redirect URIs sont configurés dans Google Cloud Console
 - Vérifiez que les scopes sont activés (Gmail, Drive)
 
+### Recette Google (Drive, Gmail) sur une préversion Vercel
+
+Non concerné : la connexion à l'app (Supabase Auth). Ce point ne touche que Drive et Gmail, qui suivent deux flux différents. Chaque branche Vercel a sa propre URL, et Google n'accepte pas de joker `*.vercel.app`.
+
+**Drive (sélecteur, flux navigateur `initTokenClient`)**
+- Symptôme : `Erreur 400 : origin_mismatch`.
+- Réglage en cause : « Origines JavaScript autorisées » du client OAuth (console Google).
+
+**Gmail (fonction edge `gmail-auth`, flux serveur)**
+- Aucune origine JavaScript n'est en jeu. Deux réglages doivent contenir l'origine exacte :
+  - le secret des fonctions edge `ALLOWED_ORIGINS` (Supabase). Sans lui : `Invalid redirect_uri` renvoyé par `gmail-auth` ;
+  - `<origine>/settings/gmail-callback` dans les « URI de redirection autorisés » du client OAuth. Sans lui : `redirect_uri_mismatch`.
+- Si `ALLOWED_ORIGINS` est vide, seuls `band-manager.org`, `www.band-manager.org` et `localhost:5173` / `127.0.0.1:5173` sont acceptés. S'il est renseigné, il **remplace** cette liste par défaut (il ne la complète pas). On ne présume pas qu'une URL Vercel (même l'alias `dev`) est autorisée : en cas de doute, demander à Tom de vérifier le secret.
+
+Règle :
+- **Par défaut**, la recette Drive se fait sur l'alias stable de `dev` après fusion de la PR (`https://bandmanager-git-dev-mathieusabs-projects.vercel.app`). Sur la préversion de branche, on recette tout le reste et on note « recette Google : après fusion » dans la PR. Pour Gmail, la recette se fait sur une origine dont Tom a confirmé la présence dans les deux réglages ci-dessus. À défaut, sur `band-manager.org` ou en local.
+- **Exception** : si une recette Google doit précéder la fusion, demander à Tom (action humaine) d'ajouter l'origine exacte de la préversion. Pour Drive, il l'ajoute aux origines JavaScript. Pour Gmail, il renseigne dans `ALLOWED_ORIGINS` la **liste complète** (valeur actuelle, ou origines par défaut si le secret est vide, + l'origine de la préversion) — n'y mettre que la préversion casserait Gmail en production — et ajoute l'URI de redirection `/settings/gmail-callback`. Une fois la recette faite, retirer ces ajouts et remettre `ALLOWED_ORIGINS` à sa valeur précédente.
+- Aucun agent ne modifie la console Google, les secrets Supabase ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
+
 ### Tests échouent
 
 - Ralph Loop essaie de les corriger automatiquement
