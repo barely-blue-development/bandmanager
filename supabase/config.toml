@@ -28,6 +28,9 @@ verify_jwt = true
 [functions.gmail-thread]
 verify_jwt = true
 
+[functions.drive-media]
+verify_jwt = true
+
 [functions.concert-notifications]
 verify_jwt = true
 

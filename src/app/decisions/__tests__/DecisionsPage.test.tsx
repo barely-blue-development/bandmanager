@@ -12,7 +12,7 @@ const listActiveMembers = vi.fn()
 const listDecisionResults = vi.fn()
 const listMyDecisionVoteHistory = vi.fn()
 
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' } }) }))
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' }, appUser: { email: 'ines@x.fr' } }) }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   listDecisions: () => listDecisions(),
@@ -168,6 +168,32 @@ describe('DecisionsPage — lot 2 (BAR-141)', () => {
     const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
     const card = within(toVote).getByRole('link', { name: /Affiche du concert/ })
     expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
-    expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines')
+    expect(listMyDecisionVoteHistory).toHaveBeenCalledWith('uid-ines', 'ines@x.fr')
+  })
+})
+
+describe('DecisionsPage — lot 3, template_type absent (BAR-170)', () => {
+  it('affiche la liste quand une décision n’a pas de template_type (sujet seul)', async () => {
+    const sansModele = {
+      ...decision('d', 'Couleur du merch'),
+      template_type: null,
+      subject: 'options',
+      vote_system: 'choice',
+    } as unknown as Decision
+    listDecisions.mockResolvedValue([decision('a', 'Affiche du concert'), sansModele])
+    renderPage()
+    expect(await screen.findByText('Couleur du merch')).toBeInTheDocument()
+    expect(screen.getByText('Affiche du concert')).toBeInTheDocument()
+  })
+})
+
+describe('DecisionsPage — badge des décisions sans gabarit (BAR-198)', () => {
+  it('le badge reprend le sujet quand template_type est NULL', async () => {
+    const sansModele = { ...decision('d', 'Date du concert de Lyon'), template_type: null, subject: 'date' } as unknown as Decision
+    listDecisions.mockResolvedValue([sansModele])
+    renderPage()
+    const titre = await screen.findByText('Date du concert de Lyon')
+    expect(titre.closest('a')).toHaveTextContent('Date')
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent(/^Date$/)
   })
 })

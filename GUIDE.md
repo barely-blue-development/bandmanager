@@ -114,6 +114,17 @@ VITE_LANGUAGETOOL_API_URL=https://api.languagetool.org/v2
 
 > ⚠️ Toute variable `VITE_*` est publique : elle part dans le bundle envoyé au navigateur. Aucun secret (secret client OAuth, clé service-role…) ne doit porter ce préfixe. Les secrets vont dans les secrets des fonctions edge Supabase (`supabase secrets set NOM=...`). `npm run lint` échoue si un tel nom apparaît dans `src/` ou `.env.example` (`scripts/check-public-env.mjs`).
 
+#### Compte de service Google Drive (fonction `drive-media`, BAR-211)
+
+Les miniatures Drive des décisions sont lues **côté serveur** par un compte de service Google en lecture seule ; les membres n'ont aucune connexion Google à faire. Règles de l'avis sécurité (BAR-212, B1), à respecter à la création comme à chaque rotation :
+
+1. **Un compte de service par environnement** (test et production), dans un projet GCP où seule l'API Google Drive est activée. **Aucun rôle IAM** sur le projet, **aucune délégation à l'échelle du domaine**.
+2. Le groupe partage **un dossier dédié** (ou un Drive partagé dédié) avec l'adresse du compte (`…@….iam.gserviceaccount.com`), rôle **Lecteur**. Jamais « Mon Drive » entier d'un membre. Le compte de test n'est partagé qu'avec un dossier de test.
+3. Créer une clé JSON et la poser **uniquement** en secret de fonction edge : `supabase secrets set GOOGLE_DRIVE_SA_KEY="$(cat cle.json)" --project-ref <ref>`, puis supprimer le fichier local. Jamais dans le dépôt, une variable `VITE_*`, une PR, un commentaire ou un journal. Sans secret (ou secret illisible), `drive-media` répond 503 et n'appelle pas Google.
+4. **Rotation** : créer une nouvelle clé dans la console GCP, mettre à jour `GOOGLE_DRIVE_SA_KEY`, vérifier qu'une miniature s'affiche, puis **supprimer l'ancienne clé** dans GCP. En cas de fuite : supprimer la clé tout de suite et retirer le partage du dossier.
+
+Le code ne demande que le scope `drive.readonly` et n'appelle que `files.get` sur un id précis : jamais de liste ni de recherche dans le Drive.
+
 ---
 
 ## Lancer Ralph Loop
@@ -601,6 +612,40 @@ Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx s
 
 ---
 
+## Captures mobile 375 px (clair et sombre) dans un run d'agent
+
+Les PR d'écran doivent joindre une capture 375 px en thème clair et en thème sombre.
+Le conteneur de run n'a pas les bibliothèques système de Chromium (libnss3, libgbm, libX11…)
+et les agents n'ont pas root : `npx playwright install --with-deps` échoue. Le script
+`scripts/playwright-userland-deps.sh` télécharge les paquets Debian nécessaires et les extrait
+dans `~/.cache/pw-userland`, sans rien installer dans le système (BAR-273).
+
+```sh
+# 1. Une fois par conteneur (~1 min, réutilisé ensuite tant que le cache existe)
+bash scripts/playwright-userland-deps.sh
+# 2. Dans chaque shell qui lance Chromium
+source ~/.cache/pw-userland/env.sh
+# 3. Lancer l'app (base de TEST uniquement, jamais la prod)
+npx vite --port 5199 --strictPort &
+VITE_PID=$!
+# 4. Captures 375 px clair + sombre (thème forcé via la clé localStorage `theme`)
+node scripts/capture-375.mjs http://localhost:5199/login /tmp/captures
+#    page connectée : 3e argument = storageState Playwright d'une session de la base de test
+node scripts/capture-375.mjs http://localhost:5199/decisions /tmp/captures /tmp/session.json
+# 5. Arrêter le serveur (un Vite orphelin sur le port donne des captures blanches)
+kill $VITE_PID
+# Les tests E2E fonctionnent aussi après le `source` : npx playwright test
+```
+
+- Les captures sortent en `<page>-375-light.png` / `<page>-375-dark.png` : les joindre à la PR,
+  ne pas les commiter (`/captures/` est ignoré par git).
+- Sans `.env`, l'app a besoin au minimum de `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY`
+  (ou `VITE_SUPABASE_PUBLISHABLE_API_KEY`) de la base de test pour démarrer ; une valeur factice suffit pour les pages publiques (connexion).
+- Erreur `version 'XZ_5.4' not found` : un `LD_LIBRARY_PATH` du conteneur gêne `dpkg-deb` ;
+  le script l'ignore déjà pour apt/dpkg.
+
+---
+
 ## Dépannage
 
 ### Ralph Loop ne démarre pas
@@ -661,6 +706,25 @@ Fix : les droits et politiques attendus sont dans la migration de référence [s
       - Ajoutez vos URLs dans **Additional Redirect URLs** si nécessaire (ex: `http://localhost:5173/**`)
 - Vérifiez que les redirect URIs sont configurés dans Google Cloud Console
 - Vérifiez que les scopes sont activés (Gmail, Drive)
+
+### Recette Google (Drive, Gmail) sur une préversion Vercel
+
+Non concerné : la connexion à l'app (Supabase Auth). Ce point ne touche que Drive et Gmail, qui suivent deux flux différents. Chaque branche Vercel a sa propre URL, et Google n'accepte pas de joker `*.vercel.app`.
+
+**Drive (sélecteur, flux navigateur `initTokenClient`)**
+- Symptôme : `Erreur 400 : origin_mismatch`.
+- Réglage en cause : « Origines JavaScript autorisées » du client OAuth (console Google).
+
+**Gmail (fonction edge `gmail-auth`, flux serveur)**
+- Aucune origine JavaScript n'est en jeu. Deux réglages doivent contenir l'origine exacte :
+  - le secret des fonctions edge `ALLOWED_ORIGINS` (Supabase). Sans lui : `Invalid redirect_uri` renvoyé par `gmail-auth` ;
+  - `<origine>/settings/gmail-callback` dans les « URI de redirection autorisés » du client OAuth. Sans lui : `redirect_uri_mismatch`.
+- Si `ALLOWED_ORIGINS` est vide, seuls `band-manager.org`, `www.band-manager.org` et `localhost:5173` / `127.0.0.1:5173` sont acceptés. S'il est renseigné, il **remplace** cette liste par défaut (il ne la complète pas). On ne présume pas qu'une URL Vercel (même l'alias `dev`) est autorisée : en cas de doute, demander à Tom de vérifier le secret.
+
+Règle :
+- **Par défaut**, la recette Drive se fait sur l'alias stable de `dev` après fusion de la PR (`https://bandmanager-git-dev-mathieusabs-projects.vercel.app`). Sur la préversion de branche, on recette tout le reste et on note « recette Google : après fusion » dans la PR. Pour Gmail, la recette se fait sur une origine dont Tom a confirmé la présence dans les deux réglages ci-dessus. À défaut, sur `band-manager.org` ou en local.
+- **Exception** : si une recette Google doit précéder la fusion, demander à Tom (action humaine) d'ajouter l'origine exacte de la préversion. Pour Drive, il l'ajoute aux origines JavaScript. Pour Gmail, il renseigne dans `ALLOWED_ORIGINS` la **liste complète** (valeur actuelle, ou origines par défaut si le secret est vide, + l'origine de la préversion) — n'y mettre que la préversion casserait Gmail en production — et ajoute l'URI de redirection `/settings/gmail-callback`. Une fois la recette faite, retirer ces ajouts et remettre `ALLOWED_ORIGINS` à sa valeur précédente.
+- Aucun agent ne modifie la console Google, les secrets Supabase ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
 
 ### Tests échouent
 

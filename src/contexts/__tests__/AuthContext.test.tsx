@@ -148,6 +148,234 @@ describe('AuthContext', () => {
     })
   })
 
+  describe('retour au premier plan (BAR-254)', () => {
+    const activeUser = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+
+    function LoadingTrace({ trace }: { trace: boolean[] }) {
+      const { isLoading } = useAuth()
+      trace.push(isLoading)
+      return <span data-testid="loading">{isLoading.toString()}</span>
+    }
+
+    async function signedIn(trace: boolean[]) {
+      mockState.getSessionMock.mockResolvedValue({
+        data: { session: { user: { id: 'user-1', email: 'artist@example.com' } } },
+      })
+      mockState.singleMock.mockResolvedValue({ data: activeUser, error: null })
+      render(
+        <AuthProvider>
+          <LoadingTrace trace={trace} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+      trace.length = 0
+    }
+
+    it('un SIGNED_IN ré-émis pour le même compte ne repasse pas en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+      // Rafraîchissement du profil encore en cours (réseau mobile).
+      let resolveFetch: ((value: { data: typeof activeUser; error: null }) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveFetch = resolve)))
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-1', email: 'artist@example.com' } })
+      })
+      // Le profil applicatif est tout de même rafraîchi en arrière-plan.
+      await waitFor(() => expect(mockState.singleMock).toHaveBeenCalledTimes(2))
+      await act(async () => {
+        resolveFetch?.({ data: activeUser, error: null })
+      })
+
+      // ProtectedRoute démonterait la page (et son brouillon) si isLoading passait à true.
+      expect(trace).not.toContain(true)
+    })
+
+    it('un SIGNED_IN pour un autre compte repasse en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-2', email: 'other@example.com' } })
+      })
+
+      expect(trace).toContain(true)
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+    })
+
+    it('après une déconnexion, la reconnexion du même compte repasse en chargement', async () => {
+      const trace: boolean[] = []
+      await signedIn(trace)
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_OUT', null)
+      })
+      trace.length = 0
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_IN', { user: { id: 'user-1', email: 'artist@example.com' } })
+      })
+
+      expect(trace).toContain(true)
+    })
+  })
+
+  describe('relecture du profil : réseau, refus et changement de compte (BAR-267)', () => {
+    const userA = { id: 'user-1', email: 'artist@example.com' }
+    const userB = { id: 'user-2', email: 'other@example.com' }
+    const profileA = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+    const profileB = { id: 'app-2', email: 'other@example.com', is_active: true, role: 'member' }
+    // Forme renvoyée par postgrest-js quand fetch échoue (hors ligne) : pas de throw, une erreur sans code.
+    const networkError = { data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }
+
+    function Probe({ trace }: { trace: boolean[] }) {
+      const { isLoading, isActive, appUser } = useAuth()
+      trace.push(isLoading)
+      return (
+        <div>
+          <span data-testid="loading">{isLoading.toString()}</span>
+          <span data-testid="active">{isActive.toString()}</span>
+          <span data-testid="profile">{appUser?.email ?? 'none'}</span>
+        </div>
+      )
+    }
+
+    async function signedInAsA(trace: boolean[]) {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+      render(
+        <AuthProvider>
+          <Probe trace={trace} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+      trace.length = 0
+    }
+
+    async function emit(event: string, session: unknown) {
+      await act(async () => {
+        await mockState.authStateChangeCallback?.(event, session)
+      })
+    }
+
+    it('retour au premier plan hors ligne : le profil connu est conservé, sans chargement bloquant', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      const callsBefore = mockState.singleMock.mock.calls.length
+      mockState.singleMock.mockResolvedValue(networkError)
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await emit('SIGNED_IN', { user: userA })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+      expect(screen.getByTestId('profile')).toHaveTextContent('artist@example.com')
+      expect(trace).not.toContain(true)
+      consoleError.mockRestore()
+    })
+
+    it('hors ligne : le profil est relu au retour du réseau', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      mockState.singleMock.mockResolvedValue(networkError)
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await emit('SIGNED_IN', { user: userA })
+      const callsWhileOffline = mockState.singleMock.mock.calls.length
+
+      // Entre-temps, un admin a désactivé le compte : la relecture au retour du réseau l'applique.
+      mockState.singleMock.mockResolvedValue({ data: { ...profileA, is_active: false }, error: null })
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsWhileOffline + 1))
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('false'))
+      consoleError.mockRestore()
+    })
+
+    it('profil réellement désactivé : toujours refusé', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      mockState.singleMock.mockResolvedValue({ data: { ...profileA, is_active: false }, error: null })
+
+      await emit('SIGNED_IN', { user: userA })
+
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('false'))
+    })
+
+    it('profil introuvable (PGRST116) : toujours refusé', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      mockState.singleMock.mockResolvedValue({
+        data: null,
+        error: { message: 'JSON object requested, multiple (or no) rows returned', details: '', hint: '', code: 'PGRST116' },
+      })
+
+      await emit('SIGNED_IN', { user: userA })
+
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('false'))
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    })
+
+    it('erreur réseau pour un autre compte : le profil de l’ancien compte n’est jamais conservé', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      mockState.singleMock.mockResolvedValue(networkError)
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+      await emit('SIGNED_IN', { user: userB })
+
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      consoleError.mockRestore()
+    })
+
+    it('changement de compte pendant une relecture : la réponse périmée est ignorée', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      const callsBefore = mockState.singleMock.mock.calls.length
+
+      // Relecture du profil A encore en vol (réseau mobile lent)…
+      let resolveStaleA: ((value: { data: typeof profileA; error: null }) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveStaleA = resolve)))
+      await emit('SIGNED_IN', { user: userA })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
+
+      // …quand le compte B se connecte, et sa lecture aboutit en premier.
+      mockState.singleMock.mockResolvedValueOnce({ data: profileB, error: null })
+      await emit('SIGNED_IN', { user: userB })
+      await waitFor(() => expect(screen.getByTestId('profile')).toHaveTextContent('other@example.com'))
+
+      await act(async () => {
+        resolveStaleA?.({ data: profileA, error: null })
+      })
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('other@example.com')
+    })
+
+    it('déconnexion pendant une relecture : la réponse arrivée après n’est pas appliquée', async () => {
+      const trace: boolean[] = []
+      await signedInAsA(trace)
+      const callsBefore = mockState.singleMock.mock.calls.length
+
+      let resolveStaleA: ((value: { data: typeof profileA; error: null }) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveStaleA = resolve)))
+      await emit('SIGNED_IN', { user: userA })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
+
+      await emit('SIGNED_OUT', null)
+      await act(async () => {
+        resolveStaleA?.({ data: profileA, error: null })
+      })
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    })
+  })
+
   describe('signOut (journal d’activité BAR-51/52)', () => {
     let signOut: (() => Promise<void>) | undefined
     function SignOutProbe() {

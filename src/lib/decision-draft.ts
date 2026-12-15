@@ -9,7 +9,7 @@
  */
 import type { DecisionTemplateType } from '@/lib/decisions'
 import { isOptionSystem, MIN_OPTIONS, parisDateToIso, type DecisionOptionDraft, type VoteSystem } from '@/lib/decision-systems'
-import { parisInputToIso } from '@/lib/paris-time'
+import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
 
 export const DECISION_DRAFT_PREFIX = 'bm:decision-draft:'
 const DRAFT_VERSION = 1
@@ -252,6 +252,18 @@ export function isDraftDeadlinePast(deadline: string, now: Date = new Date()): b
   } catch {
     return false
   }
+}
+
+/**
+ * Échéance proposée pour décaler un vote (BAR-271) : demain, même heure ronde, heure de Paris
+ * (valeur `datetime-local`). Calcul calendaire sur la date murale de Paris, jamais « +24 h »,
+ * pour rester à la même heure un jour de changement d'heure.
+ */
+export function suggestedDeadlineInput(now: Date = new Date()): string {
+  const today = isoToParisInput(now.toISOString())
+  const [y, m, d] = today.slice(0, 10).split('-').map(Number)
+  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10)
+  return `${tomorrow}T${today.slice(11, 13)}:00`
 }
 
 /** Système proposé d'après le sujet (maquettes BAR-167 §1) : Date → Disponibilités. */

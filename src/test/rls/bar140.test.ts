@@ -18,7 +18,11 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
-const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
+// BAR-213 : la reprise des publications (lot 4) convertit les Story / Post / Reel
+// ouverts du jeu ci-dessous ; elle a ses propres tests (bar213.test.ts). Ici, on
+// vérifie l'état laissé par le lot 2 : elle n'est ni rejouée ni retirée.
+const REPRISE_LOT4 = '20261212200200_decisions_lot4_reprise_publications.sql'
+const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1).filter((f) => f !== REPRISE_LOT4)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 const ROLLBACK = read('supabase/rollback/20261211120000_decisions_moteur_vote_rollback.sql')
 // BAR-168 : les migrations postérieures (lot 3) se retirent d'abord, dans l'ordre inverse.

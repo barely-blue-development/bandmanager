@@ -3,10 +3,9 @@ import { useNavigate } from 'react-router-dom'
 import {
   Check,
   ChevronDown,
-  CloudOff,
   HardDrive,
   History,
-  Loader2,
+  Megaphone,
   Music,
   Plus,
   Users,
@@ -19,7 +18,7 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
-import { useDecisionDraft, type DraftSaveStatus } from '@/hooks/useDecisionDraft'
+import { useDecisionDraft } from '@/hooks/useDecisionDraft'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { createDecision, TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
 import {
@@ -38,44 +37,14 @@ import { formatDeadline, SYSTEM_ORDER, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } fro
 import { HowComputed } from '../HowComputed'
 import { DatesEditor, OptionsEditor } from './OptionsEditor'
 import { SystemPicker } from './SystemPicker'
+import { DraftIndicator, MESSAGE_HORS_LIGNE } from './DraftIndicator'
 
 const TEMPLATES = Object.entries(TEMPLATE_CONFIG) as [DecisionTemplateType, (typeof TEMPLATE_CONFIG)[DecisionTemplateType]][]
 const isSocial = (t: DecisionTemplateType) => t === 'story' || t === 'post' || t === 'reel'
 
-export const MESSAGE_HORS_LIGNE = 'Pas de connexion. Ton brouillon est gardé : réessaie quand le réseau revient.'
+export { MESSAGE_HORS_LIGNE }
 
 const FIELD = 'h-11 text-base'
-
-/** Indicateur de brouillon de la barre du haut (spec visuelle lot 2 §1). */
-function DraftIndicator({ status, onRetry }: { status: DraftSaveStatus; onRetry: () => void }) {
-  return (
-    <div aria-live="polite" className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground" data-testid="decision-draft-status">
-      {status === 'saving' && (
-        <>
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-          <span>Enregistrement…</span>
-        </>
-      )}
-      {status === 'saved' && (
-        <>
-          <Check className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>
-            Brouillon<span className="hidden sm:inline"> enregistré</span>
-          </span>
-        </>
-      )}
-      {status === 'error' && (
-        <>
-          <CloudOff className="h-3.5 w-3.5 text-amber-800 dark:text-amber-400" aria-hidden="true" />
-          <span className="text-amber-800 dark:text-amber-400">Non enregistré</span>
-          <Button variant="link" size="sm" className="min-h-11 px-1" onClick={onRetry}>
-            Réessayer
-          </Button>
-        </>
-      )}
-    </div>
-  )
-}
 
 /**
  * Création d'une décision en plein écran, avec brouillon local (BAR-141).
@@ -237,6 +206,24 @@ export function NewDecisionPage() {
 
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium">Sujet *</legend>
+          {/* Lot 4 (BAR-214) : publication validée élément par élément, dans son propre assistant. */}
+          <button
+            type="button"
+            onClick={() => {
+              flush()
+              navigate('/decisions/new/publication', { state: { title: draft.title } })
+            }}
+            data-testid="decision-template-publication"
+            className="flex min-h-16 w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Megaphone className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Valider un contenu</span>
+              <span className="block text-xs text-muted-foreground">
+                Ex : post Insta du concert de samedi — chaque média, la légende, les tags…
+              </span>
+            </span>
+          </button>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {TEMPLATES.map(([type, config]) => {
               const Icon = TEMPLATE_ICONS[type]
@@ -363,7 +350,7 @@ export function NewDecisionPage() {
                       <span className="flex-1 truncate text-sm">{file.name}</span>
                       <button
                         type="button"
-                        onClick={() => update({ version: { content_files: v.content_files.filter((_, idx) => idx !== i) } })}
+                        onClick={() => update((prev) => ({ version: { content_files: prev.version.content_files.filter((_, idx) => idx !== i) } }))}
                         className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         aria-label={`Retirer ${file.name}`}
                       >
@@ -375,7 +362,7 @@ export function NewDecisionPage() {
                     type="button"
                     variant="outline"
                     className="min-h-11 w-full"
-                    onClick={() => pickDriveFile((file) => update({ version: { content_files: [...v.content_files, file] } }))}
+                    onClick={() => pickDriveFile((file) => update((prev) => ({ version: { content_files: [...prev.version.content_files, file] } })))}
                   >
                     <Plus className="mr-1.5 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Ajouter un fichier Drive

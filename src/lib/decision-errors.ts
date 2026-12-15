@@ -63,6 +63,33 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
+  // Lot 4 (BAR-213 / BAR-222) : publication validée élément par élément.
+  ['decision_vote_author', 'Tu es l’auteur de cette publication : tu ne votes pas dessus.'],
+  ['decision_element_comment_required', 'Un commentaire est obligatoire pour « À modifier » et « Veto ».'],
+  ['decision_element_not_found', 'Cet élément n’existe plus dans la version affichée. Recharge la page.'],
+  ['decision_element_vote_delete_forbidden', 'Un vote se change, il ne se retire pas.'],
+  ['decision_draft', 'Cette publication est encore un brouillon : elle ne se vote pas.'],
+  ['decision_publish_forbidden', 'Seul l’auteur ou un administrateur marque une publication comme publiée.'],
+  ['decision_publication_forbidden', 'Seul l’auteur modifie ou envoie sa publication.'],
+  ['decision_publication_invalid', 'Cette décision n’est pas une publication.'],
+  ['publication_not_ready', 'La publication n’est pas prête : chaque élément doit être validé par tous.'],
+  ['publication_url_invalid', 'Le lien de la publication doit commencer par https://.'],
+  ['publication_media_required', 'Ajoute au moins un média.'],
+  ['publication_media_too_many', '10 médias au maximum.'],
+  ['publication_media_duplicate', 'Ce fichier est déjà dans la publication.'],
+  ['publication_media_url_forbidden', 'Un média se choisit dans le Drive du groupe, pas par un lien.'],
+  ['publication_media_invalid', 'Un média est invalide : choisis-le à nouveau dans le Drive.'],
+  ['publication_format_mixed', 'Tous les médias d’une publication ont le même format.'],
+  ['publication_reel_single_video', 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'],
+  ['publication_caption_too_long', 'La légende fait 2 200 caractères au plus.'],
+  ['publication_tags_invalid', 'Chaque tag est un mot sans espace (100 caractères au plus).'],
+  ['publication_tags_too_many', '30 hashtags et 60 tags au maximum.'],
+  ['publication_music_invalid', 'Musique : le titre est obligatoire et le lien commence par https://.'],
+  ['publication_date_required', 'La date de publication est obligatoire.'],
+  ['publication_date_in_past', 'La date de publication doit être dans le futur.'],
+  ['publication_date_invalid', 'La date de publication est invalide.'],
+  ['publication_deadline_after_date', 'L’échéance de validation doit précéder la date de publication.'],
+  ['publication_content_invalid', 'Le contenu de la publication est invalide.'],
   // Lot 3 (BAR-168, contrat §5). Textes provisoires, à valider par Zoé. Placés avant
   // `decision_choice_invalid` et `decision_options_*` plus courts : on teste le code exact.
   ['decision_choice_required', 'Ton vote est vide : choisis au moins une réponse.'],
@@ -114,6 +141,13 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_requires_version', 'Une décision doit avoir au moins une version.'],
   ['decision_version_invalid', 'Le contenu de la version est invalide.'],
   [CODE_REFUS_SILENCIEUX, MESSAGE_DROITS_DECISION],
+  // BAR-185 : erreur 23505 sur l'unicité (version_id, user_id). Ce compte a déjà un
+  // bulletin sur la version, déposé au nom d'un autre membre (l'e-mail du compte a
+  // changé depuis) : la base refuse un second bulletin. Recharger n'y change rien.
+  [
+    'decision_votes_version_id_user_id_key',
+    'Ce compte a déjà voté sur cette version au nom d’un autre membre. Demande à un administrateur de vérifier ton compte.',
+  ],
 ]
 
 /**

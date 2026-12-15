@@ -16,6 +16,7 @@
  */
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { e2eCastBallot, readE2EDecisions } from '@/lib/e2e-decisions'
 import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
 import type { Json } from '@/types/supabase'
 
@@ -112,7 +113,7 @@ function isMissingSchema(error: { code?: string; message?: string } | null): boo
  * qui n'a pas encore la migration du lot 3 : l'écran retombe alors sur Pour / Contre.
  */
 export async function listDecisionOptions(decisionId: string): Promise<DecisionOption[]> {
-  if (isE2EMode()) return []
+  if (isE2EMode()) return readE2EDecisions().options.filter((o) => o.decision_id === decisionId)
   const { data, error } = await supabase
     .from('decision_options' as never)
     .select('*')
@@ -212,16 +213,19 @@ function normalize(ballot: Ballot): Ballot {
 export interface BallotProgress {
   answered: number
   total: number
-  /** Le bouton « Valider mon vote » n'est actif que sur un bulletin complet (maquettes §2-4). */
+  /**
+   * Choisir une option : « Valider mon vote » n'est actif qu'avec une option choisie.
+   * Disponibilités / Noter : indicatif seulement, un bulletin partiel est accepté (BAR-203).
+   */
   complete: boolean
-  /** Compteur affiché au-dessus du bouton (« 2 dates sur 3 remplies »). */
+  /** Compteur affiché (« 2 dates sur 3 remplies »), jamais bloquant en Disponibilités / Noter. */
   label: string
 }
 
 /**
- * Avancement du bulletin. Bulletin complet exigé à l'écran (maquettes BAR-167) :
- * une réponse par date, une note par option ; en Choisir, au moins une option
- * (exactement une en choix unique).
+ * Avancement du bulletin. En Choisir, au moins une option (exactement une en choix unique)
+ * avant « Valider ». En Disponibilités / Noter, chaque tap est enregistré et une date ou
+ * une option sans réponse ne compte ni pour ni contre (règles de verdict rév. 2, BAR-203).
  */
 export function ballotProgress(ballot: Ballot, optionIds: readonly string[], allowMultiple = false): BallotProgress {
   const total = optionIds.length
@@ -258,11 +262,12 @@ export function ballotSummary(ballot: Ballot, options: readonly DecisionOption[]
 }
 
 /**
- * Enregistre le bulletin complet (RPC cast_decision_ballot, contrat BAR-168 §4) : la base
- * remplace tout le bulletin du membre d'un coup et refuse un bulletin incomplet ou
+ * Enregistre le bulletin entier du membre (RPC cast_decision_ballot, contrat BAR-168 §4) :
+ * la base remplace la ligne d'un coup, accepte un bulletin partiel et refuse un bulletin
  * incohérent (codes dans decision-errors.ts). Le retrait passe par retract_decision_vote.
  */
 export async function castDecisionBallot(decisionId: string, versionId: string, ballot: Ballot): Promise<void> {
+  if (isE2EMode()) return e2eCastBallot(decisionId, versionId, encodeBallot(ballot))
   // RPC du lot 3, absente des types générés tant que la PR de Karim n'est pas fusionnée.
   const { error } = await supabase.rpc('cast_decision_ballot' as never, {
     p_decision_id: decisionId,

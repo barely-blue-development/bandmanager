@@ -44,6 +44,7 @@ describe('supabase/config.toml', () => {
         'concert-notifications',
         'concert-preparation-members',
         'concert-preparation-reminders',
+        'drive-media',
         'gmail-auth',
         'gmail-sync',
         'gmail-thread',

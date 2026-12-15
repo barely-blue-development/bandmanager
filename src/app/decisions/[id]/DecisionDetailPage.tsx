@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 
@@ -18,6 +18,7 @@ import {
 import {
   closeDecision as closeDecisionRpc,
   computeParticipation,
+  isOwnVote,
   addDecisionVersion,
   createDecisionComment,
   deleteDecision,
@@ -59,6 +60,10 @@ import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
 import { RetryButton } from './RetryButton'
+import { lazyNamedPage } from '@/lib/lazy-page'
+
+// Lot 4 (BAR-214) : fiche d'une publication, chargée seulement pour ce système de vote.
+const PublicationDetail = lazyNamedPage(() => import('../publication/PublicationDetail'), 'PublicationDetail')
 
 type Confirmation =
   | { kind: 'close'; missing: number }
@@ -88,7 +93,8 @@ function DetailSkeleton() {
 export default function DecisionDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { user, isAdmin } = useAuth()
+  const { user, appUser, isAdmin } = useAuth()
+  const memberEmail = appUser?.email ?? null
 
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -170,8 +176,13 @@ export default function DecisionDetailPage() {
   // Après un vote, après un refus « décision close / échéance passée / nouvelle version »
   // (BAR-136, BAR-141), ou pendant la clôture automatique : on recharge votes, versions,
   // décision et résultat figé. Un vote peut clore la décision (tout le monde a voté).
+  // Les relectures se chevauchent (une par tap en Disponibilités / Noter, BAR-203) et peuvent
+  // répondre dans le désordre : seule la dernière lancée met l'écran à jour. Sinon une relecture
+  // ancienne ferait reculer le bulletin, et le tap suivant effacerait en base la réponse perdue.
+  const reloadSeq = useRef(0)
   const reloadVotes = useCallback(async () => {
     if (!id) return
+    const seq = ++reloadSeq.current
     const [vt, d, v, h, o] = await Promise.allSettled([
       listDecisionVotes(id),
       getDecision(id),
@@ -179,6 +190,7 @@ export default function DecisionDetailPage() {
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
     ])
+    if (seq !== reloadSeq.current) return
     if (o.status === 'fulfilled') {
       setOptions(o.value)
       setOptionsError(false)
@@ -197,7 +209,8 @@ export default function DecisionDetailPage() {
       setDecision(d.value)
       if (d.value.status === 'closed') {
         try {
-          setResult(await getDecisionResult(id))
+          const r = await getDecisionResult(id)
+          if (seq === reloadSeq.current) setResult(r)
         } catch {
           // Sans résultat, la fiche affiche « Impossible d'afficher le résultat » + Réessayer.
         }
@@ -226,7 +239,10 @@ export default function DecisionDetailPage() {
   }
 
   const userById = useMemo(() => new Map(users.map((u) => [u.auth_uid, u])), [users])
-  const serverVote = useMemo(() => votes.find((v) => v.user_id === user?.id)?.vote ?? null, [votes, user])
+  const serverVote = useMemo(
+    () => votes.find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null,
+    [votes, user, memberEmail]
+  )
   // Dernière version (numéro le plus haut) : seuls ses votes comptent (BAR-140).
   const latestVersion = versions[versions.length - 1] ?? null
   const activeVersion = useMemo(
@@ -241,7 +257,7 @@ export default function DecisionDetailPage() {
     () =>
       computeParticipation(
         activeMembers.members,
-        optionSystem ? votes.map((v) => ({ user_id: v.user_id, vote: null })) : votes,
+        optionSystem ? votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })) : votes,
         activeMembers.identitiesComplete
       ),
     [activeMembers, votes, optionSystem]
@@ -262,7 +278,10 @@ export default function DecisionDetailPage() {
 
   // Bulletin des systèmes à options (lot 3) : appelé à chaque rendu (règle des hooks).
   const optionIds = useMemo(() => latestOptions.map((o) => o.id), [latestOptions])
-  const myChoice = useMemo(() => votes.find((v) => v.user_id === user?.id)?.choice ?? null, [votes, user])
+  const myChoice = useMemo(
+    () => votes.find((v) => isOwnVote(v, user?.id, memberEmail))?.choice ?? null,
+    [votes, user, memberEmail]
+  )
   const serverBallot = useMemo(
     () => decodeBallot(optionSystem ?? 'availability', myChoice, optionIds),
     [optionSystem, myChoice, optionIds]
@@ -294,12 +313,12 @@ export default function DecisionDetailPage() {
     const numberById = new Map(versions.map((v) => [v.id, v.version_number]))
     let best: { vote: DecisionVoteValue; version: number; versionId: string } | null = null
     for (const v of voteHistory) {
-      if (v.user_id !== user.id || v.version_id === latestVersion.id) continue
+      if (!isOwnVote(v, user.id, memberEmail) || v.version_id === latestVersion.id) continue
       const n = numberById.get(v.version_id)
       if (n !== undefined && (!best || n > best.version)) best = { vote: v.vote, version: n, versionId: v.version_id }
     }
     return best
-  }, [user, latestVersion, serverVote, optionSystem, versions, voteHistory])
+  }, [user, memberEmail, latestVersion, serverVote, optionSystem, versions, voteHistory])
 
   // Clôture manuelle définitive (BAR-140) : la base fige le résultat et le renvoie.
   const closeNow = async () => {
@@ -425,6 +444,14 @@ export default function DecisionDetailPage() {
       <Card>
         <CardContent className="py-8 text-center text-muted-foreground">Décision introuvable.</CardContent>
       </Card>
+    )
+  }
+
+  if (decision.vote_system === 'element_review') {
+    return (
+      <Suspense fallback={<DetailSkeleton />}>
+        <PublicationDetail decision={decision} onDecisionChanged={() => void reloadVotes()} />
+      </Suspense>
     )
   }
 

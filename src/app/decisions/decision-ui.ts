@@ -1,4 +1,5 @@
 import {
+  Ban,
   Calendar,
   CalendarCheck,
   Check,
@@ -12,6 +13,7 @@ import {
   ListChecks,
   Minus,
   Scale,
+  Send,
   Smartphone,
   Star,
   ThumbsDown,
@@ -27,7 +29,10 @@ import { fr } from 'date-fns/locale'
 import {
   isDecisionDeadlineReached,
   type DecisionCloseReason,
+  TEMPLATE_CONFIG,
+  type Decision,
   type DecisionResult,
+  type DecisionSubject,
   type DecisionTemplateType,
   type DecisionVoteValue,
 } from '@/lib/decisions'
@@ -54,6 +59,43 @@ export const TEMPLATE_ICON_COLOR: Record<DecisionTemplateType, string> = {
   date: 'text-green-700 dark:text-green-400',
   binary: 'text-amber-700 dark:text-amber-400',
   google_drive: 'text-teal-700 dark:text-teal-400',
+}
+
+/**
+ * Badge « type » des décisions sans gabarit (BAR-198) : depuis BAR-168, `template_type`
+ * peut être NULL (décision créée par sujet seul) ; le badge reprend alors le sujet.
+ */
+const SUBJECT_BADGES: Record<DecisionSubject, DecisionKindBadge> = {
+  question: { label: 'Question', Icon: CircleHelp, iconColor: 'text-amber-700 dark:text-amber-400' },
+  date: { label: 'Date', Icon: Calendar, iconColor: 'text-green-700 dark:text-green-400' },
+  options: { label: 'Options', Icon: ListChecks, iconColor: 'text-indigo-600 dark:text-indigo-400' },
+  social_post: { label: 'Publication', Icon: Image, iconColor: 'text-blue-600 dark:text-blue-400' },
+  document: { label: 'Document', Icon: FileText, iconColor: 'text-teal-700 dark:text-teal-400' },
+}
+
+export interface DecisionKindBadge {
+  label: string
+  Icon: LucideIcon
+  iconColor: string
+}
+
+/**
+ * Libellé, icône et couleur du badge « type » d'une décision : le gabarit s'il existe,
+ * sinon le sujet, sinon `null` (pas de badge plutôt qu'une page blanche).
+ */
+export function decisionKindBadge(
+  decision: Pick<Decision, 'template_type' | 'subject'>
+): DecisionKindBadge | null {
+  const template = decision.template_type
+  if (template && template in TEMPLATE_CONFIG) {
+    return { label: TEMPLATE_CONFIG[template].label, Icon: TEMPLATE_ICONS[template], iconColor: TEMPLATE_ICON_COLOR[template] }
+  }
+  return (decision.subject && SUBJECT_BADGES[decision.subject]) || null
+}
+
+/** Décision « choix de date » : gabarit `date`, ou sujet `date` sans gabarit (BAR-198). */
+export function isDateDecision(decision: Pick<Decision, 'template_type' | 'subject'>): boolean {
+  return decision.template_type ? decision.template_type === 'date' : decision.subject === 'date'
 }
 
 export const VOTE_ICONS: Record<DecisionVoteValue, LucideIcon> = {
@@ -143,7 +185,16 @@ export function formatRelative(iso: string, now: Date = new Date()): string {
  * Forme générique d'un verdict affiché (spec Susan BAR-139 §2) : `selected` et
  * `no_result` serviront aux systèmes des lots 3 et 6.
  */
-export type VerdictOutcome = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result'
+export type VerdictOutcome =
+  | 'adopted'
+  | 'rejected'
+  | 'selected'
+  | 'tie'
+  | 'no_result'
+  // Lot 4 (BAR-214) : publication — état serveur, jamais recalculé par l'écran.
+  | 'ready'
+  | 'blocked'
+  | 'published'
 
 export interface VerdictView {
   outcome: VerdictOutcome
@@ -203,6 +254,14 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
   // Lot 3 : égalité en tête = aucun gagnant (BAR-163), même neutralité que « aucun résultat ».
   tie: { icon: Scale, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
   no_result: { icon: CircleDashed, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
+  // Lot 4 (maquettes BAR-210 §5) : mêmes couleurs que adopted / rejected / selected.
+  ready: {
+    icon: CircleCheck,
+    border: 'border-l-emerald-600 dark:border-l-emerald-500',
+    text: 'text-emerald-700 dark:text-emerald-400',
+  },
+  blocked: { icon: Ban, border: 'border-l-red-600 dark:border-l-red-500', text: 'text-red-700 dark:text-red-400' },
+  published: { icon: Send, border: 'border-l-primary', text: 'text-foreground' },
 }
 
 // --- Systèmes de vote (lot 3, BAR-169) ---

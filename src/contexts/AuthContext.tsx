@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import type { AppUser } from '@/lib/app-users'
+import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app-users'
 import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
 
@@ -14,6 +14,9 @@ function isAbortError(error: unknown): boolean {
 function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms))
 }
+
+/** Délai avant de relire le profil après une erreur réseau, si l'événement `online` n'arrive pas avant. */
+const PROFILE_RETRY_DELAY_MS = 30_000
 
 interface AuthState {
   session: Session | null
@@ -41,40 +44,65 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [appUser, setAppUser] = useState<AppUser | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
+  // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
+  // SIGNED_IN à chaque retour au premier plan (onglet OAuth du sélecteur Drive,
+  // changement d'appli) : pour ce même compte, on rafraîchit en arrière-plan sans
+  // repasser en chargement, sinon ProtectedRoute démonte la page et perd son état (BAR-254).
+  const resolvedUserIdRef = useRef<string | null>(null)
+  // Jeton de la dernière lecture du profil (BAR-267, note sécurité PR #99) : toute réponse
+  // portant un jeton plus ancien est ignorée. Empêche une relecture lente du compte A
+  // d'écraser le profil du compte B connecté entre-temps (ou de « reconnecter » après SIGNED_OUT).
+  const syncTokenRef = useRef(0)
 
   const safeSetIsLoading = useCallback((value: boolean) => {
     setIsAuthLoading(value)
   }, [])
 
-  const fetchAppUser = useCallback(async (email: string): Promise<AppUser | null> => {
-    try {
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .eq('email', email)
-        .single()
-
-      if (error) {
-        console.error('Error fetching app user:', error)
-        return null
-      }
-
-      return data as AppUser
-    } catch (error) {
-      console.error('Error fetching app user:', error)
-      return null
-    }
+  const fetchAppUser = useCallback(async (email: string): Promise<AppUserLookup> => {
+    const result = await fetchAppUserByEmail(email)
+    if (result.status === 'error') console.error('Error fetching app user:', result.error)
+    return result
   }, [])
 
   const refreshAppUser = useCallback(async () => {
-    if (user?.email) {
-      const userData = await fetchAppUser(user.email)
-      setAppUser(userData)
-    }
+    if (!user?.email) return
+    const token = syncTokenRef.current
+    const result = await fetchAppUser(user.email)
+    // Erreur réseau : on garde le profil connu. Réponse périmée (compte changé) : ignorée.
+    if (result.status === 'error' || token !== syncTokenRef.current) return
+    setAppUser(result.status === 'found' ? result.appUser : null)
   }, [user?.email, fetchAppUser])
 
   useEffect(() => {
     let cancelled = false
+    let cancelProfileRetry: (() => void) | null = null
+
+    const clearProfileRetry = () => {
+      cancelProfileRetry?.()
+      cancelProfileRetry = null
+    }
+
+    // Relit le profil au retour du réseau (ou après un délai), sans bloquer l'interface.
+    const scheduleProfileRetry = (session: Session) => {
+      clearProfileRetry()
+      if (typeof window === 'undefined') return
+      const retry = () => {
+        clearProfileRetry()
+        void syncSessionDependencies('profile-retry', session)
+      }
+      const timer = window.setTimeout(retry, PROFILE_RETRY_DELAY_MS)
+      window.addEventListener('online', retry)
+      cancelProfileRetry = () => {
+        window.clearTimeout(timer)
+        window.removeEventListener('online', retry)
+      }
+    }
+
+    // Invalide toute lecture du profil en vol (déconnexion, changement de compte, démontage).
+    const invalidateProfileSync = () => {
+      syncTokenRef.current += 1
+      clearProfileRetry()
+    }
 
     const syncSessionDependencies = async (
       reason: string,
@@ -83,10 +111,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ) => {
       const currentUser = session?.user ?? null
       const email = currentUser?.email ?? null
-      if (!currentUser || !email) {
+      if (!session || !currentUser || !email) {
+        invalidateProfileSync()
         if (!cancelled) setAppUser(null)
         if (!cancelled) setIsAppUserResolved(true)
         return
+      }
+
+      const token = ++syncTokenRef.current
+      clearProfileRetry()
+      const isStale = () => cancelled || token !== syncTokenRef.current
+
+      // Applique le résultat de la lecture. Seule une erreur réseau / serveur sur le compte
+      // dont le profil est déjà connu conserve ce profil ; « introuvable » et « inactif »
+      // restent des refus. Le profil d'un autre compte n'est jamais conservé.
+      const applyLookup = (result: AppUserLookup) => {
+        if (result.status === 'error') {
+          if (resolvedUserIdRef.current !== currentUser.id) {
+            resolvedUserIdRef.current = null
+            setAppUser(null)
+          }
+          setIsAppUserResolved(true)
+          scheduleProfileRetry(session)
+          return
+        }
+        setAppUser(result.status === 'found' ? result.appUser : null)
+        setIsAppUserResolved(true)
+        resolvedUserIdRef.current = currentUser.id
       }
 
       const startedAt = Date.now()
@@ -113,19 +164,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
 
-        const userData = await fetchAppUser(email)
-        if (!cancelled) {
-          setAppUser(userData)
-          setIsAppUserResolved(true)
+        const result = await fetchAppUser(email)
+        if (isStale()) {
+          console.debug(`[AuthContext] syncSessionDependencies stale response ignored (${reason})`)
+          return
         }
+        applyLookup(result)
 
         console.debug(`[AuthContext] syncSessionDependencies complete (${reason}) in ${Date.now() - startedAt}ms`)
       } catch (error) {
         console.error(`[AuthContext] syncSessionDependencies failed (${reason})`, error)
-        if (!cancelled) {
-          setAppUser(null)
-          setIsAppUserResolved(true)
-        }
+        if (!isStale()) applyLookup({ status: 'error', error })
       }
     }
 
@@ -213,6 +262,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(session?.user ?? null)
 
         if (!session?.user?.email) {
+          invalidateProfileSync()
+          resolvedUserIdRef.current = null
           setAppUser(null)
           setIsAppUserResolved(true)
           return
@@ -224,7 +275,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
 
-        setIsAppUserResolved(false)
+        if (resolvedUserIdRef.current !== session.user.id) {
+          setIsAppUserResolved(false)
+        }
 
         queueMicrotask(() => {
           void syncSessionDependencies(`auth-change:${event}`, session, {
@@ -243,6 +296,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true
+      invalidateProfileSync()
       subscription.unsubscribe()
     }
   }, [fetchAppUser, safeSetIsLoading])
@@ -293,6 +347,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await logSignOut()
     const { error } = await supabase.auth.signOut()
     if (error) throw error
+    syncTokenRef.current += 1
+    resolvedUserIdRef.current = null
     setAppUser(null)
   }
 

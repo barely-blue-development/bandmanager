@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
+import type { ReactElement } from 'react'
+
+import type { Decision } from '@/lib/decisions'
+import type { ElementState, PublicationElement, PublicationState } from '@/lib/publications'
+import type { PublicationData } from '@/hooks/usePublication'
+
+const toast = vi.fn()
+const approveRemainingElements = vi.fn()
+const reload = vi.fn()
+const updateDecision = vi.fn()
+let auth = { user: { id: 'uid-voter' }, isAdmin: false }
+let data: PublicationData
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('@/hooks/use-toast', () => ({ toast: (...a: unknown[]) => toast(...a) }))
+vi.mock('@/hooks/usePublication', () => ({
+  usePublication: () => ({ data, isLoading: false, error: null, reload }),
+}))
+vi.mock('@/components/features/drive/DriveThumbnail', () => ({
+  DriveThumbnail: () => <div data-testid="drive-thumbnail" data-state="loaded" />,
+}))
+vi.mock('@/lib/decisions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decisions')>()),
+  updateDecision: (...a: unknown[]) => updateDecision(...a),
+}))
+vi.mock('@/lib/publications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/publications')>()),
+  approveRemainingElements: (...a: unknown[]) => approveRemainingElements(...a),
+}))
+
+import { ALL_OK_UNDO_MS, PublicationDetail } from '../PublicationDetail'
+
+const decision: Decision = {
+  id: 'd1',
+  title: 'Post du concert',
+  description: null,
+  template_type: null,
+  subject: 'social_post',
+  vote_system: 'element_review',
+  privacy: 'nominative',
+  auto_close_when_all_voted: false,
+  client_request_id: null,
+  status: 'open',
+  created_by: 'uid-author',
+  deadline: '2099-12-19T17:00:00Z',
+  created_at: '2026-12-13T10:00:00Z',
+  updated_at: '2026-12-13T10:00:00Z',
+}
+
+function element(
+  kind: PublicationElement['kind'],
+  extra: Partial<PublicationElement> = {}
+): PublicationElement {
+  return {
+    id: `e-${kind}`,
+    decision_id: 'd1',
+    version_id: 'v1',
+    kind,
+    position: 1,
+    drive_file_id: null,
+    file_name: null,
+    mime_type: null,
+    media_type: null,
+    format: null,
+    legacy_url: null,
+    caption: kind === 'caption' ? 'Samedi au Rex' : null,
+    tags: kind === 'tags' ? ['#live'] : null,
+    music_title: null,
+    music_artist: null,
+    music_url: null,
+    publication_date: null,
+    fingerprint: `fp-${kind}`,
+    created_at: '2026-12-13T10:00:00Z',
+    ...extra,
+  }
+}
+
+function elementState(el: PublicationElement, extra: Partial<ElementState> = {}): ElementState {
+  return {
+    element_id: el.id,
+    version_id: 'v1',
+    version_number: 1,
+    kind: el.kind,
+    position: 1,
+    ok: 0,
+    change: 0,
+    veto: 0,
+    voters_expected: 4,
+    pending: 4,
+    status: 'pending',
+    my_vote: null,
+    ...extra,
+  }
+}
+
+function publicationState(extra: Partial<PublicationState> = {}): PublicationState {
+  return {
+    decision_id: 'd1',
+    created_by: 'uid-author',
+    state: 'in_review',
+    version_id: 'v1',
+    version_number: 1,
+    elements_count: 3,
+    validated_count: 0,
+    changes_count: 0,
+    blocked_count: 0,
+    pending_count: 3,
+    voters_expected: 4,
+    my_remaining_count: 3,
+    deadline: '2099-12-19T17:00:00Z',
+    deadline_passed: false,
+    draft_version_id: null,
+    closed_at: null,
+    published_url: null,
+    published_at: null,
+    ...extra,
+  }
+}
+
+const media = element('media', {
+  drive_file_id: 'aaaaaaaaaaa',
+  file_name: 'scene.jpg',
+  media_type: 'photo',
+  format: 'post',
+})
+const caption = element('caption')
+const tags = element('tags')
+
+function setData(
+  states: Partial<Record<string, Partial<ElementState>>> = {},
+  state: Partial<PublicationState> = {}
+) {
+  const elements = [media, caption, tags]
+  data = {
+    state: publicationState(state),
+    elements,
+    versions: [],
+    elementStates: elements.map((e) => elementState(e, states[e.kind])),
+    votes: [],
+    users: [],
+  }
+}
+
+function renderDetail() {
+  return render(
+    <MemoryRouter>
+      <PublicationDetail decision={decision} onDecisionChanged={() => {}} />
+    </MemoryRouter>
+  )
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  auth = { user: { id: 'uid-voter' }, isAdmin: false }
+  toast.mockReset()
+  reload.mockReset().mockResolvedValue(undefined)
+  approveRemainingElements.mockReset().mockResolvedValue(2)
+  updateDecision.mockReset().mockResolvedValue(undefined)
+  setData()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('PublicationDetail (BAR-214)', () => {
+  it('votant : chaque élément est « à voter », barre « Tout est OK » avec le reste', () => {
+    renderDetail()
+    for (const key of ['media-1', 'caption', 'tags'])
+      expect(screen.getByTestId(`element-${key}`)).toHaveAttribute('data-state', 'to_vote')
+    expect(screen.getByTestId('all-ok')).toHaveAttribute('data-remaining', '3')
+  })
+
+  it('« Tout est OK » ne touche pas un élément déjà voté ; annulable avant l’envoi', async () => {
+    setData({ tags: { my_vote: 'veto', veto: 1, pending: 3, status: 'blocked' } })
+    renderDetail()
+    expect(screen.getByTestId('all-ok')).toHaveAttribute('data-remaining', '2')
+    fireEvent.click(screen.getByTestId('all-ok'))
+
+    // Affichage immédiat, envoi différé : rien n'est encore parti.
+    expect(screen.getByTestId('element-caption-choice-ok')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByTestId('element-tags-choice-veto')).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByTestId('all-ok-bar')).not.toBeInTheDocument()
+    expect(approveRemainingElements).not.toHaveBeenCalled()
+
+    // « Annuler » dans le toast.
+    const action = (toast.mock.calls[0][0] as { action: ReactElement<{ onClick: () => void }> }).action
+    act(() => action.props.onClick())
+    expect(screen.getByTestId('element-caption-choice-ok')).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByTestId('all-ok')).toHaveAttribute('data-remaining', '2')
+    act(() => {
+      vi.advanceTimersByTime(ALL_OK_UNDO_MS + 100)
+    })
+    expect(approveRemainingElements).not.toHaveBeenCalled()
+  })
+
+  it('sans annulation : une seule requête après le délai', async () => {
+    renderDetail()
+    fireEvent.click(screen.getByTestId('all-ok'))
+    await act(async () => {
+      vi.advanceTimersByTime(ALL_OK_UNDO_MS + 100)
+    })
+    expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+    expect(approveRemainingElements).toHaveBeenCalledWith('d1', 'v1')
+  })
+
+  it('auteur : ne vote pas, peut préparer une nouvelle version', () => {
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { my_remaining_count: null })
+    renderDetail()
+    expect(screen.queryByTestId('element-caption-choice-ok')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('all-ok-bar')).not.toBeInTheDocument()
+    expect(screen.getByTestId('publication-new-version')).toBeInTheDocument()
+  })
+
+  it('veto : bandeau de blocage avec lien vers l’élément, verdict « Bloquée » du serveur', () => {
+    setData({ caption: { status: 'blocked', veto: 1 } }, { state: 'blocked', blocked_count: 1 })
+    renderDetail()
+    expect(screen.getByTestId('element-caption')).toHaveAttribute('data-state', 'blocked')
+    expect(screen.getByTestId('element-status-banner')).toHaveAttribute('data-blocked', '1')
+    // Cible tactile de 44 px (BAR-275).
+    expect(screen.getByTestId('element-blocking-link-caption')).toHaveClass('inline-flex', 'min-h-11', 'items-center')
+    expect(screen.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'blocked')
+    expect(screen.getByTestId('verdict-blocked-caption')).toBeInTheDocument()
+    expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+  })
+
+  it('l’écran affiche le verdict du serveur sans le recalculer', () => {
+    // Tous les éléments en attente côté éléments, mais le serveur dit « prête » : on suit le serveur.
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { state: 'ready', validated_count: 3 })
+    renderDetail()
+    expect(screen.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'ready')
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Prête à publier')
+    expect(screen.getByTestId('mark-published')).toBeInTheDocument()
+  })
+
+  it('« Marquer comme publié » réservé à l’auteur et aux admins', () => {
+    setData({}, { state: 'ready', validated_count: 3 })
+    renderDetail()
+    expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+  })
+
+  describe('« Décaler l’échéance » (BAR-271)', () => {
+    beforeEach(() => {
+      // 14 déc. 2026, 16h42 à Paris.
+      vi.setSystemTime(new Date('2026-12-14T15:42:00Z'))
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      setData({}, { deadline_passed: true, deadline: '2026-12-13T17:00:00Z', my_remaining_count: null })
+    })
+
+    it('pas de `min` à l’heure courante ; pré-rempli demain même heure', () => {
+      renderDetail()
+      const input = screen.getByTestId('decision-new-deadline')
+      expect(input).not.toHaveAttribute('min')
+      expect(input).toHaveValue('2026-12-15T16:00')
+      expect(screen.getByTestId('decision-postpone-submit')).toBeEnabled()
+    })
+
+    it('demain à une heure antérieure à l’heure courante : acceptée, envoyée à l’heure de Paris', async () => {
+      renderDetail()
+      fireEvent.change(screen.getByTestId('decision-new-deadline'), { target: { value: '2026-12-15T08:00' } })
+      expect(screen.queryByTestId('decision-postpone-error')).not.toBeInTheDocument()
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('decision-postpone-submit'))
+      })
+      expect(updateDecision).toHaveBeenCalledWith('d1', { deadline: '2026-12-15T07:00:00.000Z' })
+    })
+
+    it('demain 18h00 : stockée 17h00 UTC (18h00 à Paris)', async () => {
+      renderDetail()
+      fireEvent.change(screen.getByTestId('decision-new-deadline'), { target: { value: '2026-12-15T18:00' } })
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('decision-postpone-submit'))
+      })
+      expect(updateDecision).toHaveBeenCalledWith('d1', { deadline: '2026-12-15T17:00:00.000Z' })
+    })
+
+    it('date passée : message et bouton désactivé, rien n’est envoyé', () => {
+      renderDetail()
+      const input = screen.getByTestId('decision-new-deadline')
+      fireEvent.change(input, { target: { value: '2026-12-14T16:00' } })
+      expect(screen.getByTestId('decision-postpone-error')).toHaveTextContent('Cette échéance est passée')
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByTestId('decision-postpone-submit')).toBeDisabled()
+      expect(updateDecision).not.toHaveBeenCalled()
+    })
+  })
+})
