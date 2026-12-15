@@ -9,22 +9,21 @@
 > valeurs par défaut de la CLI. **Ne jamais lancer `supabase config push` vers
 > la prod** avec ce fichier : la configuration Auth distante serait écrasée.
 
-## État constaté (4 déc. 2026, lecture seule)
+## État constaté (15 déc. 2026, lecture seule, BAR-335)
 
-| Élément | État |
-| --- | --- |
-| `concert-preparation-reminders` | déployée (v6), `verify_jwt = true`, **aucun appelant** |
-| Extensions `pg_cron` / `pg_net` | **non installées** |
-| `push-notifications` | **non déployée**, alors que le front l'appelle pour l'abonnement web push |
-| `concert-preparation-members` | **non déployée**, alors que le front l'appelle |
-| Clé anon legacy (JWT) | active (nécessaire, voir ci-dessous) |
-| `CRON_SECRET`, `WEB_PUSH_*` | à vérifier dans *Edge Functions → Secrets* (non lisibles via l'outillage) |
+| Élément | Prod (`vxjavwfqbtmaqayukaan`) | Test (`fjicharmrcxzngaacgke`) |
+| --- | --- | --- |
+| `concert-preparation-reminders` | déployée (v9), `verify_jwt = true`, **aucun appelant** | non déployée |
+| `push-notifications` | déployée (v2), CORS restreint (BAR-24) | non déployée |
+| `concert-preparation-members` | déployée (v2), CORS restreint | non déployée |
+| `pg_cron` | installée (1.6.4) : `activity-log-purge`, `decisions-cloture-auto` | installée (1.6.4) |
+| `pg_net` | **non installée** | **non installée** |
+| Secrets Vault `bandmanager_*` | **aucun** | aucun |
+| Abonnements push | 1 (1 membre sur 5 actifs) | 0 |
+| Concerts à venir | **0** (dernier : 18/07/2026) | 0 |
 
-Conséquence : même avec la tâche planifiée, **aucun rappel ne serait livré**
-tant que `push-notifications` n'est pas déployée (aucun membre ne peut
-s'abonner, `push_subscriptions` reste vide). Son déploiement est un préalable
-(et son CORS `*` doit d'abord être restreint au domaine de l'app — suivi
-séparé).
+Les secrets des fonctions (`CRON_SECRET`, `WEB_PUSH_*`) ne sont pas lisibles
+via l'outillage MCP : à vérifier dans *Edge Functions → Secrets*.
 
 ## Fonctionnement
 
@@ -42,6 +41,17 @@ pg_cron (07:00 UTC, quotidien)
   `isAuthorizedSchedulerCall` dans `supabase/functions/_shared/security.ts`.
 - Les trois valeurs sont stockées dans **Supabase Vault** et relues à chaque
   exécution ; aucune n'apparaît dans `cron.job`.
+- **Fuseau (BAR-335)** : J-14 / J-7 / J-1 se comptent en jours calendaires
+  **Europe/Paris** (`_shared/preparationReminders.ts`). Un concert le 19/07
+  à 00:30 (Paris) reçoit son J-1 le 18/07, même s'il est encore le 18 en UTC.
+- **Anti-doublon (BAR-335)** : avant chaque envoi, la fonction « réserve » le
+  rappel par une mise à jour conditionnelle (`reminder_sent_* is null`),
+  atomique en base. Deux passages le même jour, même simultanés, n'envoient
+  qu'une fois. Si aucun appareil du membre n'a reçu la notification, la
+  réservation est libérée (nouvel essai au passage suivant, s'il tombe encore
+  sur l'échéance).
+- Concerts `cancelled` / `refused` : aucun rappel.
+- Membres non abonnés au push : rien n'est envoyé ni marqué.
 - Effet de bord à connaître : à chaque passage, la fonction crée la ligne
   `concert_preparation` (statut `not_started`) des concerts des 14 prochains
   jours qui n'en ont pas. Les rappels J-14 / J-7 / J-1 ne sont envoyés qu'une
