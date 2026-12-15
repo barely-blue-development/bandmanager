@@ -69,14 +69,23 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetUrl = event.notification.data?.url ?? '/'
+  const rawUrl = event.notification.data?.url ?? '/'
+  // BAR-335 : uniquement un chemin de l'app (pas d'URL externe dans un payload).
+  const targetUrl = new URL(typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/', self.location.origin).href
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const existingClient = clients.find((client) => 'focus' in client)
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      const existingClient = clients.find((client) => 'focus' in client) as WindowClient | undefined
       if (existingClient) {
-        existingClient.postMessage({ type: 'notification-click', url: targetUrl })
-        return existingClient.focus()
+        // L'app est déjà ouverte : on la ramène au premier plan PUIS on l'envoie sur la fiche.
+        const focused = await existingClient.focus()
+        try {
+          const navigated = await focused.navigate(targetUrl)
+          if (navigated) return navigated
+        } catch {
+          // Client non contrôlé par ce service worker : on ouvre une nouvelle fenêtre.
+        }
+        return self.clients.openWindow(targetUrl)
       }
 
       return self.clients.openWindow(targetUrl)

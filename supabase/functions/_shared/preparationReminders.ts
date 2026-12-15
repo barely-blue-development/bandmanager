@@ -82,17 +82,46 @@ export function reminderLabel(offsetDays: ReminderOffsetDays): string {
   return offsetDays === 14 ? 'J-14' : offsetDays === 7 ? 'J-7' : 'J-1'
 }
 
-export function buildReminderPayload(params: { concertId: string; concertDate: Date; offsetDays: ReminderOffsetDays }) {
+const parisLongDateFormatter = new Intl.DateTimeFormat('fr-FR', {
+  timeZone: REMINDER_TIME_ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+})
+
+/** Date lisible en français, à l'heure de Paris (ex. « samedi 19 juillet 2026 »). */
+export function parisLongDateLabel(date: Date): string {
+  return parisLongDateFormatter.format(date)
+}
+
+/** « Salle, Ville » (tronqué) ou null si le concert n'a pas de salle. */
+export function venueLabel(venue: { name?: string | null; city?: string | null } | null | undefined): string | null {
+  const name = venue?.name?.trim()
+  if (!name) return null
+  const city = venue?.city?.trim()
+  const label = city && !name.toLowerCase().includes(city.toLowerCase()) ? `${name}, ${city}` : name
+  return label.length > 80 ? `${label.slice(0, 79)}…` : label
+}
+
+export function buildReminderPayload(params: {
+  concertId: string
+  concertDate: Date
+  offsetDays: ReminderOffsetDays
+  venue?: { name?: string | null; city?: string | null } | null
+}) {
   const { concertId, concertDate, offsetDays } = params
   const whenLabel = offsetDays === 14 ? 'dans 2 semaines' : offsetDays === 7 ? 'dans 1 semaine' : 'demain'
-  const body =
+  const where = venueLabel(params.venue)
+  const title = `${reminderLabel(offsetDays)} · Concert ${whenLabel}${where ? ` : ${where}` : ''}`
+  const action =
     offsetDays === 1
-      ? `Concert ${whenLabel}. Pense a valider ta checklist de preparation avant le depart.`
-      : `Concert ${whenLabel}. Pense a remplir ta checklist de preparation.`
+      ? 'Pense à valider ta checklist de préparation avant le départ.'
+      : 'Pense à remplir ta checklist de préparation.'
 
   return {
-    title: 'Checklist de preparation a completer',
-    body,
+    title,
+    body: `Le ${parisLongDateLabel(concertDate)}. ${action}`,
     tag: `concert-preparation-${concertId}-${offsetDays}`,
     data: {
       concertId,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildReminderPayload,
+  venueLabel,
   isRemindableConcertStatus,
   parisCalendarDaysBetween,
   parisDateKey,
@@ -93,7 +94,36 @@ describe('contenu de la notification', () => {
     const payload = buildReminderPayload({ concertId: 'c1', concertDate: new Date('2026-07-18T22:30:00Z'), offsetDays: 1 })
     expect(payload.data).toEqual({ concertId: 'c1', url: '/concerts/c1/preparation', concertDate: '2026-07-19', reminderOffsetDays: 1 })
     expect(payload.tag).toBe('concert-preparation-c1-1')
-    expect(payload.body).toContain('demain')
+    expect(payload.title).toBe('J-1 · Concert demain')
+    expect(payload.body).toBe('Le dimanche 19 juillet 2026. Pense à valider ta checklist de préparation avant le départ.')
     expect(JSON.stringify(payload)).not.toContain('@')
+  })
+
+  it('nomme la salle et la ville, avec les accents', () => {
+    const payload = buildReminderPayload({
+      concertId: 'c2',
+      concertDate: new Date('2027-01-15T19:30:00Z'),
+      offsetDays: 7,
+      venue: { name: 'Le Café de la Danse', city: 'Paris' },
+    })
+    expect(payload.title).toBe('J-7 · Concert dans 1 semaine : Le Café de la Danse, Paris')
+    expect(payload.body).toBe('Le vendredi 15 janvier 2027. Pense à remplir ta checklist de préparation.')
+    expect(`${payload.title} ${payload.body}`).not.toMatch(/c2|[0-9a-f]{8}-[0-9a-f]{4}/)
+  })
+
+  it('affiche la date de Paris, pas la date UTC, y compris aux changements d\'heure', () => {
+    // 23:30 UTC le 27/03/2027 = 00:30 le dimanche 28/03 à Paris (passage à l'heure d'été cette nuit-là).
+    expect(buildReminderPayload({ concertId: 'c', concertDate: new Date('2027-03-27T23:30:00Z'), offsetDays: 14 }).body)
+      .toMatch(/^Le dimanche 28 mars 2027\./)
+    // 22:30 UTC le 30/10/2027 = 00:30 le dimanche 31/10 à Paris (heure d'été encore en vigueur).
+    expect(buildReminderPayload({ concertId: 'c', concertDate: new Date('2027-10-30T22:30:00Z'), offsetDays: 7 }).body)
+      .toMatch(/^Le dimanche 31 octobre 2027\./)
+  })
+
+  it('ignore une salle sans nom et ne répète pas la ville', () => {
+    expect(venueLabel(null)).toBeNull()
+    expect(venueLabel({ name: '  ', city: 'Lyon' })).toBeNull()
+    expect(venueLabel({ name: 'Le Transbordeur Lyon', city: 'Lyon' })).toBe('Le Transbordeur Lyon')
+    expect(venueLabel({ name: 'x'.repeat(120) })?.length).toBe(80)
   })
 })

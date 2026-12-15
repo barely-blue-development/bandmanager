@@ -156,7 +156,7 @@ Deno.serve(async (req: Request) => {
 
   const { data: concerts, error } = await supabase
     .from("concerts")
-    .select("id,date_start,status")
+    .select("id,date_start,status,venues(name,city)")
     .gte("date_start", windowStart.toISOString())
     .lte("date_start", windowEnd.toISOString());
 
@@ -215,7 +215,13 @@ Deno.serve(async (req: Request) => {
           offsetDays,
         });
 
-        const payload = buildReminderPayload({ concertId: concert.id, concertDate, offsetDays });
+        const payload = buildReminderPayload({
+          concertId: concert.id,
+          concertDate,
+          offsetDays,
+          // Relation plusieurs-à-un : objet (ou tableau selon l'inférence du client).
+          venue: Array.isArray(concert.venues) ? concert.venues[0] : concert.venues,
+        });
         let deliveredMembers = 0;
         for (const email of targets) {
           if (!(await claimReminder(concert.id, email, offsetDays))) continue;
