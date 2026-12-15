@@ -35,6 +35,10 @@ test.describe('Carte (E2E mode)', () => {
     await expect(page.getByRole('heading', { name: 'Carte', exact: true })).toBeVisible()
 
     await expect(page.getByTestId('map-placeholder')).toBeVisible()
+    // Le concert est créé le « 15 » du mois courant : selon le jour d'exécution, il est passé ou à venir.
+    // La période par défaut (« Prochains 3 mois ») l'écarterait dès le 15 ; on affiche donc toute la période.
+    await page.getByTestId('map-filter-period').click()
+    await page.getByRole('option', { name: 'Tout' }).click()
     await expect(page.getByTestId('map-marker')).toHaveCount(1)
 
     await page.getByTestId('map-marker').first().click()
