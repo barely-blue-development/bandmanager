@@ -1,7 +1,24 @@
+// concert-preparation-reminders : rappels de checklist J-14 / J-7 / J-1.
+// Appelée une fois par jour par pg_cron (supabase/ops/concert_preparation_reminders_cron.sql).
+// BAR-6 : accès réservé à la tâche planifiée (x-cron-secret) ou à la clé service-role.
+// BAR-335 : échéances en jours calendaires Europe/Paris, concerts annulés ou
+// refusés exclus, anti-doublon par réservation atomique avant l'envoi.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
 import webpush from "npm:web-push@3.6.7";
 import { isAuthorizedSchedulerCall } from "../_shared/security.ts";
+import {
+  buildReminderPayload,
+  isRemindableConcertStatus,
+  parisCalendarDaysBetween,
+  parisDateKey,
+  REMINDER_COLUMNS,
+  reminderLabel,
+  reminderOffsetFor,
+  type MemberReminderStatus,
+  type ReminderOffsetDays,
+  selectMembersToRemind,
+} from "../_shared/preparationReminders.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -16,20 +33,21 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-const REMINDER_OFFSETS_DAYS = [14, 7, 1] as const;
-
 if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
   webpush.setVapidDetails(WEB_PUSH_SUBJECT, WEB_PUSH_PUBLIC_KEY, WEB_PUSH_PRIVATE_KEY);
 }
 
-function toDateOnly(date: Date) {
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
-}
+type Subscription = {
+  id: string;
+  app_user_email: string;
+  endpoint: string;
+  expiration_time: string | null;
+  p256dh: string;
+  auth: string;
+};
 
-function diffDays(a: Date, b: Date) {
-  const utcA = toDateOnly(a).getTime();
-  const utcB = toDateOnly(b).getTime();
-  return Math.floor((utcB - utcA) / (1000 * 60 * 60 * 24));
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
 async function postSlack(text: string) {
@@ -41,110 +59,83 @@ async function postSlack(text: string) {
   });
 }
 
-function formatDate(date: Date) {
-  return date.toISOString().slice(0, 10);
+/**
+ * Réserve le rappel (concert, membre, échéance) AVANT l'envoi : la mise à jour
+ * conditionnelle « colonne encore vide » est atomique côté Postgres, donc deux
+ * exécutions simultanées ou successives ne peuvent pas envoyer deux fois.
+ */
+async function claimReminder(concertId: string, memberEmail: string, offsetDays: ReminderOffsetDays): Promise<boolean> {
+  const column = REMINDER_COLUMNS[offsetDays];
+  const { error: insertError } = await supabase
+    .from("concert_preparation_member_statuses")
+    .upsert({ concert_id: concertId, member_email: memberEmail }, {
+      onConflict: "concert_id,member_email",
+      ignoreDuplicates: true,
+    });
+  if (insertError) throw insertError;
+
+  const { data, error } = await supabase
+    .from("concert_preparation_member_statuses")
+    .update({ [column]: new Date().toISOString() })
+    .eq("concert_id", concertId)
+    .eq("member_email", memberEmail)
+    .is(column, null)
+    .is("completed_at", null)
+    .select("id");
+  if (error) throw error;
+  return (data ?? []).length === 1;
 }
 
-function getReminderOffsetDays(daysToConcert: number) {
-  return REMINDER_OFFSETS_DAYS.includes(daysToConcert as (typeof REMINDER_OFFSETS_DAYS)[number])
-    ? (daysToConcert as (typeof REMINDER_OFFSETS_DAYS)[number])
-    : null;
+/** Aucun appareil n'a reçu le rappel : on libère la réservation pour le prochain passage. */
+async function releaseReminder(concertId: string, memberEmail: string, offsetDays: ReminderOffsetDays) {
+  const { error } = await supabase
+    .from("concert_preparation_member_statuses")
+    .update({ [REMINDER_COLUMNS[offsetDays]]: null })
+    .eq("concert_id", concertId)
+    .eq("member_email", memberEmail);
+  // Sans libération, ce rappel ne sera pas retenté. Pas d'e-mail dans les journaux.
+  if (error) console.error("releaseReminder failed", { concertId, offsetDays, code: error.code, message: error.message });
 }
 
-function reminderColumnName(offsetDays: 14 | 7 | 1) {
-  switch (offsetDays) {
-    case 14:
-      return "reminder_sent_14_days_at";
-    case 7:
-      return "reminder_sent_7_days_at";
-    default:
-      return "reminder_sent_1_day_at";
-  }
-}
-
-function buildReminderPayload(params: { concertId: string; concertDate: Date; offsetDays: 14 | 7 | 1 }) {
-  const { concertId, concertDate, offsetDays } = params;
-  const whenLabel = offsetDays === 14 ? "dans 2 semaines" : offsetDays === 7 ? "dans 1 semaine" : "demain";
-  const body =
-    offsetDays === 1
-      ? `Concert ${whenLabel}. Pense a valider ta checklist de preparation avant le depart.`
-      : `Concert ${whenLabel}. Pense a remplir ta checklist de preparation.`;
-
-  return {
-    title: "Checklist de preparation a completer",
-    body,
-    tag: `concert-preparation-${concertId}-${offsetDays}`,
-    data: {
-      concertId,
-      url: `/concerts/${concertId}/preparation`,
-      concertDate: formatDate(concertDate),
-      reminderOffsetDays: offsetDays,
-    },
-  };
-}
-
-async function markSubscriptionSuccess(subscriptionId: string) {
-  await supabase
-    .from("push_subscriptions")
-    .update({
-      last_success_at: new Date().toISOString(),
-      last_failure_at: null,
-      last_failure_reason: null,
-    })
-    .eq("id", subscriptionId);
-}
-
-async function markSubscriptionFailure(subscriptionId: string, errorMessage: string) {
-  await supabase
-    .from("push_subscriptions")
-    .update({
-      last_failure_at: new Date().toISOString(),
-      last_failure_reason: errorMessage.slice(0, 500),
-    })
-    .eq("id", subscriptionId);
-}
-
-async function deleteSubscription(subscriptionId: string) {
-  await supabase.from("push_subscriptions").delete().eq("id", subscriptionId);
-}
-
-async function markReminderSent(params: { concertId: string; memberEmail: string; offsetDays: 14 | 7 | 1 }) {
-  const columnName = reminderColumnName(params.offsetDays);
-  await supabase.from("concert_preparation_member_statuses").upsert(
-    {
-      concert_id: params.concertId,
-      member_email: params.memberEmail,
-      [columnName]: new Date().toISOString(),
-    },
-    { onConflict: "concert_id,member_email" },
-  );
-}
-
-async function sendPushNotification(subscription: {
-  endpoint: string;
-  expiration_time: string | null;
-  p256dh: string;
-  auth: string;
-}, payload: Record<string, unknown>) {
-  await webpush.sendNotification(
-    {
-      endpoint: subscription.endpoint,
-      expirationTime: subscription.expiration_time ? new Date(subscription.expiration_time).getTime() : null,
-      keys: {
-        p256dh: subscription.p256dh,
-        auth: subscription.auth,
+async function sendToSubscription(subscription: Subscription, payload: Record<string, unknown>): Promise<boolean> {
+  try {
+    await webpush.sendNotification(
+      {
+        endpoint: subscription.endpoint,
+        expirationTime: subscription.expiration_time ? new Date(subscription.expiration_time).getTime() : null,
+        keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       },
-    },
-    JSON.stringify(payload),
-  );
+      JSON.stringify(payload),
+    );
+    await supabase
+      .from("push_subscriptions")
+      .update({ last_success_at: new Date().toISOString(), last_failure_at: null, last_failure_reason: null })
+      .eq("id", subscription.id);
+    return true;
+  } catch (error) {
+    const statusCode = (error as { statusCode?: number }).statusCode;
+    if (statusCode === 404 || statusCode === 410) {
+      // Abonnement expiré ou révoqué par le navigateur.
+      await supabase.from("push_subscriptions").delete().eq("id", subscription.id);
+    } else {
+      await supabase
+        .from("push_subscriptions")
+        .update({
+          last_failure_at: new Date().toISOString(),
+          last_failure_reason: String((error as Error).message ?? error).slice(0, 500),
+        })
+        .eq("id", subscription.id);
+    }
+    return false;
+  }
 }
 
 Deno.serve(async (req: Request) => {
   if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-    return new Response(JSON.stringify({ error: "Missing Supabase env" }), { status: 500 });
+    return json({ error: "Missing Supabase env" }, 500);
   }
 
-  // BAR-6 : la clé publique (anon) ne suffit plus. Seule la tâche planifiée
+  // BAR-6 : la clé publique (anon) ne suffit pas. Seule la tâche planifiée
   // (x-cron-secret) ou un appel avec la clé service-role est accepté.
   const authorized = isAuthorizedSchedulerCall({
     cronSecretHeader: req.headers.get("x-cron-secret"),
@@ -153,148 +144,122 @@ Deno.serve(async (req: Request) => {
     serviceRoleKey: SUPABASE_SERVICE_ROLE_KEY,
   });
   if (!authorized) {
-    return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 });
+    return json({ error: "Unauthorized" }, 401);
   }
 
   if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
-    return new Response(JSON.stringify({ error: "Missing web push env" }), { status: 500 });
+    return json({ error: "Missing web push env" }, 500);
   }
 
   const now = new Date();
-  const windowStart = new Date(now);
-  windowStart.setUTCDate(windowStart.getUTCDate() - 1);
-  const windowEnd = new Date(now);
-  windowEnd.setUTCDate(windowEnd.getUTCDate() + 14);
+  // Fenêtre large (UTC) : le filtrage fin se fait en jours calendaires de Paris.
+  const windowStart = new Date(now.getTime() - 2 * 86_400_000);
+  const windowEnd = new Date(now.getTime() + 16 * 86_400_000);
 
   const { data: concerts, error } = await supabase
     .from("concerts")
-    .select("id,date_start")
+    .select("id,date_start,status,venues(name,city)")
     .gte("date_start", windowStart.toISOString())
     .lte("date_start", windowEnd.toISOString());
 
   if (error) {
-    return new Response(JSON.stringify({ error: error.message }), { status: 500 });
+    return json({ error: error.message }, 500);
   }
 
-  for (const concert of concerts ?? []) {
-    const concertDate = new Date(concert.date_start);
-    const daysToConcert = diffDays(now, concertDate);
-    const reminderOffsetDays = getReminderOffsetDays(daysToConcert);
+  const summary = { today: parisDateKey(now), concerts: 0, notifiedMembers: 0, devices: 0 };
 
-    const { data: preparation } = await supabase
-      .from("concert_preparation")
-      .select("*")
-      .eq("concert_id", concert.id)
-      .maybeSingle();
+  try {
+    for (const concert of concerts ?? []) {
+      if (!isRemindableConcertStatus(concert.status)) continue;
 
-    if (!preparation) {
-      await supabase.from("concert_preparation").insert({
-        concert_id: concert.id,
-        status: "not_started",
-      });
-    }
+      const concertDate = new Date(concert.date_start);
+      const daysToConcert = parisCalendarDaysBetween(now, concertDate);
+      if (daysToConcert < 0 || daysToConcert > 14) continue;
+      summary.concerts += 1;
 
-    if (reminderOffsetDays) {
-      const [{ data: members, error: membersError }, { data: memberStatuses, error: statusesError }] = await Promise.all([
-        supabase
-          .from("app_users")
-          .select("email,name")
-          .eq("is_active", true),
-        supabase
-          .from("concert_preparation_member_statuses")
-          .select("member_email,completed_at,reminder_sent_14_days_at,reminder_sent_7_days_at,reminder_sent_1_day_at")
-          .eq("concert_id", concert.id),
-      ]);
+      const { data: preparation } = await supabase
+        .from("concert_preparation")
+        .select("status")
+        .eq("concert_id", concert.id)
+        .maybeSingle();
 
-      if (membersError || statusesError) {
-        const message = membersError?.message ?? statusesError?.message ?? "Failed to load reminder targets";
-        return new Response(JSON.stringify({ error: message }), { status: 500 });
+      if (!preparation) {
+        await supabase.from("concert_preparation").upsert(
+          { concert_id: concert.id, status: "not_started" },
+          { onConflict: "concert_id", ignoreDuplicates: true },
+        );
       }
 
-      const statusesByEmail = new Map((memberStatuses ?? []).map((row) => [row.member_email, row]));
-      const reminderColumn = reminderColumnName(reminderOffsetDays);
-      const pendingMembers = (members ?? []).filter((member) => {
-        const memberStatus = statusesByEmail.get(member.email);
-        return !memberStatus?.completed_at && !memberStatus?.[reminderColumn];
-      });
+      const offsetDays = reminderOffsetFor(daysToConcert);
+      if (offsetDays) {
+        const [membersRes, statusesRes, subscriptionsRes] = await Promise.all([
+          supabase.from("app_users").select("email").eq("is_active", true),
+          supabase
+            .from("concert_preparation_member_statuses")
+            .select("member_email,completed_at,reminder_sent_14_days_at,reminder_sent_7_days_at,reminder_sent_1_day_at")
+            .eq("concert_id", concert.id),
+          supabase.from("push_subscriptions").select("id,app_user_email,endpoint,expiration_time,p256dh,auth"),
+        ]);
+        const loadError = membersRes.error ?? statusesRes.error ?? subscriptionsRes.error;
+        if (loadError) throw loadError;
 
-      if (pendingMembers.length > 0) {
-        const targetEmails = pendingMembers.map((member) => member.email);
-        const { data: subscriptions, error: subscriptionsError } = await supabase
-          .from("push_subscriptions")
-          .select("id,app_user_email,endpoint,expiration_time,p256dh,auth")
-          .in("app_user_email", targetEmails);
-
-        if (subscriptionsError) {
-          return new Response(JSON.stringify({ error: subscriptionsError.message }), { status: 500 });
-        }
-
-        const subscriptionsByEmail = new Map<string, typeof subscriptions>();
-        for (const subscription of subscriptions ?? []) {
+        const subscriptionsByEmail = new Map<string, Subscription[]>();
+        for (const subscription of (subscriptionsRes.data ?? []) as Subscription[]) {
           const list = subscriptionsByEmail.get(subscription.app_user_email) ?? [];
           list.push(subscription);
           subscriptionsByEmail.set(subscription.app_user_email, list);
         }
 
+        const targets = selectMembersToRemind({
+          activeMemberEmails: (membersRes.data ?? []).map((m) => m.email as string),
+          subscribedEmails: new Set(subscriptionsByEmail.keys()),
+          statuses: (statusesRes.data ?? []) as MemberReminderStatus[],
+          offsetDays,
+        });
+
+        const payload = buildReminderPayload({
+          concertId: concert.id,
+          concertDate,
+          offsetDays,
+          // Relation plusieurs-à-un : objet (ou tableau selon l'inférence du client).
+          venue: Array.isArray(concert.venues) ? concert.venues[0] : concert.venues,
+        });
         let deliveredMembers = 0;
-        for (const member of pendingMembers) {
-          const memberSubscriptions = subscriptionsByEmail.get(member.email) ?? [];
-          if (memberSubscriptions.length === 0) {
-            continue;
+        for (const email of targets) {
+          if (!(await claimReminder(concert.id, email, offsetDays))) continue;
+
+          let delivered = 0;
+          for (const subscription of subscriptionsByEmail.get(email) ?? []) {
+            if (await sendToSubscription(subscription, payload)) delivered += 1;
           }
 
-          const payload = buildReminderPayload({
-            concertId: concert.id,
-            concertDate,
-            offsetDays: reminderOffsetDays,
-          });
-
-          let delivered = false;
-          for (const subscription of memberSubscriptions) {
-            try {
-              await sendPushNotification(subscription, payload);
-              delivered = true;
-              await markSubscriptionSuccess(subscription.id);
-            } catch (error) {
-              const statusCode = (error as { statusCode?: number }).statusCode;
-              const message = (error as Error).message;
-
-              if (statusCode === 404 || statusCode === 410) {
-                await deleteSubscription(subscription.id);
-              } else {
-                await markSubscriptionFailure(subscription.id, message);
-              }
-            }
-          }
-
-          if (delivered) {
+          if (delivered > 0) {
             deliveredMembers += 1;
-            await markReminderSent({
-              concertId: concert.id,
-              memberEmail: member.email,
-              offsetDays: reminderOffsetDays,
-            });
+            summary.devices += delivered;
+          } else {
+            await releaseReminder(concert.id, email, offsetDays);
           }
         }
 
+        summary.notifiedMembers += deliveredMembers;
         if (deliveredMembers > 0) {
-          const label = reminderOffsetDays === 14 ? "J-14" : reminderOffsetDays === 7 ? "J-7" : "J-1";
           await postSlack(
-            `🎸 Rappel checklist ${label}: ${deliveredMembers} membre(s) notifié(s) pour le concert du ${formatDate(concertDate)}.`,
+            `🎸 Rappel checklist ${reminderLabel(offsetDays)}: ${deliveredMembers} membre(s) notifié(s) pour le concert du ${parisDateKey(concertDate)}.`,
           );
         }
       }
-    }
 
-    if (daysToConcert <= 1 && preparation?.status !== "completed") {
-      await supabase
-        .from("concert_preparation")
-        .upsert({
-          concert_id: concert.id,
-          status: "overdue",
-        }, { onConflict: "concert_id" });
+      if (daysToConcert <= 1 && preparation?.status !== "completed") {
+        await supabase
+          .from("concert_preparation")
+          .upsert({ concert_id: concert.id, status: "overdue" }, { onConflict: "concert_id" });
+      }
     }
+  } catch (err) {
+    console.error("[concert-preparation-reminders]", (err as Error).message ?? err);
+    return json({ error: "Internal error" }, 500);
   }
 
-  return new Response(JSON.stringify({ ok: true }), { status: 200 });
+  // Pas d'e-mail ni d'identifiant de membre dans la réponse (journal pg_net).
+  return json({ ok: true, ...summary });
 });

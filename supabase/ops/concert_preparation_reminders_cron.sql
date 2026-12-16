@@ -42,9 +42,10 @@ begin
     perform cron.unschedule('concert-preparation-reminders');
   end if;
 
-  -- Tous les jours à 07:00 UTC (08:00 / 09:00 heure de Paris). La fonction
-  -- calcule J-14 / J-7 / J-1 en dates UTC et ne renvoie pas deux fois le
-  -- même rappel (colonnes reminder_sent_*), un seul passage par jour suffit.
+  -- Tous les jours à 07:00 UTC (08:00 heure d'hiver / 09:00 heure d'été à
+  -- Paris). La fonction calcule J-14 / J-7 / J-1 en jours calendaires de Paris
+  -- (BAR-335) et réserve chaque rappel en base avant l'envoi (colonnes
+  -- reminder_sent_*) : un second passage le même jour n'envoie rien.
   perform cron.schedule(
     'concert-preparation-reminders',
     '0 7 * * *',

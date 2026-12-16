@@ -6,6 +6,7 @@ import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
 import { NAVIGATION_DENYLIST } from './lib/sw-navigation'
+import { resolveNotificationTargetUrl } from './lib/sw-notification-url'
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<unknown>
@@ -69,14 +70,23 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const targetUrl = event.notification.data?.url ?? '/'
+  // BAR-335 : uniquement une URL de la même origine que l'app (comparaison d'origine,
+  // pas de simple `startsWith('/')` qui laisserait passer `//evil.example`).
+  const targetUrl = resolveNotificationTargetUrl(event.notification.data?.url, self.location.origin)
 
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
-      const existingClient = clients.find((client) => 'focus' in client)
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {
+      const existingClient = clients.find((client) => 'focus' in client) as WindowClient | undefined
       if (existingClient) {
-        existingClient.postMessage({ type: 'notification-click', url: targetUrl })
-        return existingClient.focus()
+        // L'app est déjà ouverte : on la ramène au premier plan PUIS on l'envoie sur la fiche.
+        const focused = await existingClient.focus()
+        try {
+          const navigated = await focused.navigate(targetUrl)
+          if (navigated) return navigated
+        } catch {
+          // Client non contrôlé par ce service worker : on ouvre une nouvelle fenêtre.
+        }
+        return self.clients.openWindow(targetUrl)
       }
 
       return self.clients.openWindow(targetUrl)
