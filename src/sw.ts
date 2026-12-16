@@ -6,6 +6,7 @@ import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
 import { NAVIGATION_DENYLIST } from './lib/sw-navigation'
+import { resolveNotificationTargetUrl } from './lib/sw-notification-url'
 
 declare let self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<unknown>
@@ -69,9 +70,9 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const rawUrl = event.notification.data?.url ?? '/'
-  // BAR-335 : uniquement un chemin de l'app (pas d'URL externe dans un payload).
-  const targetUrl = new URL(typeof rawUrl === 'string' && rawUrl.startsWith('/') ? rawUrl : '/', self.location.origin).href
+  // BAR-335 : uniquement une URL de la même origine que l'app (comparaison d'origine,
+  // pas de simple `startsWith('/')` qui laisserait passer `//evil.example`).
+  const targetUrl = resolveNotificationTargetUrl(event.notification.data?.url, self.location.origin)
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clients) => {

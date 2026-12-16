@@ -88,11 +88,13 @@ async function claimReminder(concertId: string, memberEmail: string, offsetDays:
 
 /** Aucun appareil n'a reçu le rappel : on libère la réservation pour le prochain passage. */
 async function releaseReminder(concertId: string, memberEmail: string, offsetDays: ReminderOffsetDays) {
-  await supabase
+  const { error } = await supabase
     .from("concert_preparation_member_statuses")
     .update({ [REMINDER_COLUMNS[offsetDays]]: null })
     .eq("concert_id", concertId)
     .eq("member_email", memberEmail);
+  // Sans libération, ce rappel ne sera pas retenté. Pas d'e-mail dans les journaux.
+  if (error) console.error("releaseReminder failed", { concertId, offsetDays, code: error.code, message: error.message });
 }
 
 async function sendToSubscription(subscription: Subscription, payload: Record<string, unknown>): Promise<boolean> {
