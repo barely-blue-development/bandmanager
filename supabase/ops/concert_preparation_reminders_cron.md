@@ -90,19 +90,27 @@ Ce ne sont **pas** des migrations : rien ne s'applique automatiquement.
    select vault.create_secret('<même valeur que CRON_SECRET>', 'bandmanager_cron_secret');
    ```
 5. Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`.
-   Puis vérifier que `anon` et `authenticated` n'ont **aucun** droit de lecture
-   sur les tables de `pg_net` : les en-têtes des requêtes, dont
-   `x-cron-secret`, y transitent le temps de l'envoi.
+   Puis vérifier que le schéma `net` n'est **pas exposé** par l'API. Les
+   en-têtes des requêtes, dont `x-cron-secret`, transitent quelques secondes
+   par `net.http_request_queue`.
+   > Constat BAR-335 (base de test, 16/12/2026) : sur Supabase, `pg_net`
+   > appartient à `supabase_admin`, qui accorde ses tables et ses fonctions à
+   > **PUBLIC**. Le rôle `postgres` ne peut pas retirer ces droits : un
+   > `revoke` passe sans erreur mais ne fait rien. La protection repose donc
+   > sur l'API : `net` ne doit jamais figurer dans *Settings → API → Exposed
+   > schemas* (ni dans l'`extra_search_path`).
+   ```sh
+   # attendu : 406 « Invalid schema: net » pour les deux appels
+   curl -s "$URL/rest/v1/http_request_queue?select=id&limit=1" \
+     -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H "Accept-Profile: net"
+   curl -s -X POST "$URL/rest/v1/rpc/http_get" -H "Content-Profile: net" \
+     -H "apikey: $ANON" -H "Authorization: Bearer $ANON" \
+     -H "Content-Type: application/json" -d '{"url":"https://example.invalid"}'
+   ```
    ```sql
-   select grantee, table_name, privilege_type
-   from information_schema.role_table_grants
-   where table_schema = 'net'
-     and table_name in ('http_request_queue', '_http_response')
-     and grantee in ('anon', 'authenticated', 'public');
-   -- attendu : aucune ligne
-   select has_schema_privilege('anon', 'net', 'usage') as anon_usage,
-          has_schema_privilege('authenticated', 'net', 'usage') as auth_usage;
-   -- attendu : false / false
+   -- attendu : 0 (la file se vide dès l'envoi ; _http_response ne garde pas
+   -- les en-têtes de la requête)
+   select count(*) from net.http_request_queue;
    ```
 6. Déclencher immédiatement une fois (sans attendre 07:00 UTC). **Sur la
    branche uniquement** : cette commande envoie un vrai rappel.
@@ -121,22 +129,55 @@ Ce ne sont **pas** des migrations : rien ne s'applique automatiquement.
 
 ## Étape 2 — activation en prod **[PROD]**
 
-Après validation de l'étape 1, relecture de Samir et feu vert humain via Tom :
+Préalables : PR #110 relue (Victor → Rached → Charles) et fusionnée dans
+`dev`, puis feu vert humain explicite (Hugo, via Tom) sur BAR-335. Chaque
+étape ci-dessous est une écriture en prod.
 
-1. Déployer `push-notifications` (une fois son CORS restreint).
-2. Définir `CRON_SECRET` (nouvelle valeur, différente de la branche) et
-   vérifier `WEB_PUSH_*` dans les secrets des fonctions.
-3. Créer les trois secrets Vault (étape 1.4, valeurs de prod).
-4. Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`, puis refaire
-   le contrôle des droits sur `net.*` (étape 1.5).
-   **Ne pas** déclencher la commande à la main (étape 1.6) : laisser le premier
-   passage se faire à 07:00 UTC.
-5. Contrôler le lendemain : `net._http_response`, journaux de la fonction,
-   `cron.job_run_details`.
+1. **Déployer `concert-preparation-reminders`** depuis `dev` après la fusion :
+   `supabase functions deploy concert-preparation-reminders --project-ref vxjavwfqbtmaqayukaan`.
+   La v9 en prod calcule les échéances en UTC et n'a pas l'anti-doublon
+   atomique : ne **jamais** planifier la tâche avant ce déploiement.
+   `push-notifications` et `concert-preparation-members` sont déjà déployées
+   avec un CORS restreint (constat du 15/12) : rien à faire.
+2. **Secrets des fonctions** (tableau de bord, saisis par un humain) :
+   `CRON_SECRET` = nouvelle valeur (`openssl rand -hex 32`), différente du
+   test. `WEB_PUSH_PUBLIC_KEY` / `WEB_PUSH_PRIVATE_KEY` / `WEB_PUSH_SUBJECT`
+   déjà présents en prod : la clé publique doit être celle de
+   `VITE_WEB_PUSH_PUBLIC_KEY` (Production) sur Vercel, sinon le service push
+   refuse l'envoi (403).
+3. **Secrets Vault** (éditeur SQL de la prod, saisis par un humain) :
+   ```sql
+   select vault.create_secret('https://vxjavwfqbtmaqayukaan.supabase.co', 'bandmanager_project_url');
+   select vault.create_secret('<clé anon legacy de la prod, eyJ…>', 'bandmanager_anon_jwt');
+   select vault.create_secret('<même valeur que CRON_SECRET>', 'bandmanager_cron_secret');
+   ```
+4. **Exécuter `supabase/ops/concert_preparation_reminders_cron.sql`** (installe
+   `pg_net`, vérifie les 3 secrets, planifie à 07:00 UTC). Puis le contrôle
+   de l'étape 1.5 avec l'URL et la clé anon de prod.
+5. **Contrôle immédiat sans envoi** : la prod n'a aucun concert à venir
+   (15/12). Un déclenchement manuel (étape 1.6) ne peut donc rien envoyer,
+   et il valide les secrets : attendu `200` avec `concerts: 0`. S'il y a un
+   concert dans les 14 jours, **ne pas** déclencher : attendre 07:00 UTC.
+6. **Le lendemain** : `cron.job_run_details` (statut `succeeded`),
+   `net._http_response` (200), journaux de la fonction,
+   `push_subscriptions.last_failure_reason` vide.
+7. Le clic sur une notification avec l'app ouverte n'ouvre la checklist
+   qu'avec le service worker de la PR #110 : il faut donc une mise en prod
+   du front (`dev` → `main`). Sans elle, les rappels partent quand même, mais
+   le clic ramène seulement l'app au premier plan.
 
-## Retour arrière
+## Retour arrière (testé sur la base de test le 16/12/2026)
 
-- Exécuter `supabase/ops/concert_preparation_reminders_cron_rollback.sql`
-  (sans effet si `pg_cron` est absent).
-- Pour couper immédiatement sans toucher à la base : changer `CRON_SECRET`
-  côté fonction (les appels planifiés reçoivent alors `401`).
+- **Arrêt de la tâche** : exécuter
+  `supabase/ops/concert_preparation_reminders_cron_rollback.sql`. Testé : la
+  tâche disparaît, `activity-log-purge` et `decisions-cloture-auto` restent
+  intactes, une deuxième exécution ne fait rien (sans erreur), et le script
+  d'activation la recrée à l'identique.
+- **Coupure immédiate sans toucher à la base** : changer `CRON_SECRET` côté
+  fonction. Testé : un appel avec un mauvais secret reçoit `401`.
+- **Retour au code précédent de la fonction** : redéployer depuis le commit
+  antérieur. À éviter tant que la tâche est planifiée (calcul UTC, sans
+  anti-doublon atomique) : arrêter la tâche d'abord.
+- `pg_net` et les secrets Vault peuvent rester en place. Les retirer
+  (`drop extension pg_net;`, `delete from vault.secrets where name like
+  'bandmanager_%';`) seulement si aucune autre tâche ne s'en sert.
