@@ -79,6 +79,7 @@ function row(decisionId: string, versionId: string, e: Partial<PublicationElemen
     kind: 'caption',
     position: 1,
     drive_file_id: null,
+    drive_revision: null,
     file_name: null,
     mime_type: null,
     media_type: null,

@@ -11,6 +11,7 @@ const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
 const state = vi.hoisted(() => ({
   users: {} as Record<string, { id: string; email: string; email_confirmed_at: string | null }>,
   appUsers: [] as { email: string; role: string; is_active: boolean; name: string }[],
+  rpc: [] as { fn: string; args: unknown }[],
 }))
 
 vi.mock('jsr:@supabase/functions-js/edge-runtime.d.ts', () => ({}))
@@ -20,8 +21,14 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.47.0', () => ({
     auth: {
       getUser: async (token: string) => {
         const user = state.users[token]
-        return user ? { data: { user }, error: null } : { data: { user: null }, error: new Error('invalid JWT') }
+        return user
+          ? { data: { user }, error: null }
+          : { data: { user: null }, error: new Error('invalid JWT') }
       },
+    },
+    rpc: async (fn: string, args: unknown) => {
+      state.rpc.push({ fn, args })
+      return { data: 1, error: null }
     },
     from: () => {
       let email: unknown
@@ -31,7 +38,10 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.47.0', () => ({
           email = v
           return q
         },
-        maybeSingle: async () => ({ data: state.appUsers.find((u) => u.email === email) ?? null, error: null }),
+        maybeSingle: async () => ({
+          data: state.appUsers.find((u) => u.email === email) ?? null,
+          error: null,
+        }),
       }
       return q
     },
@@ -68,6 +78,7 @@ function get(token: string | null) {
 
 beforeEach(() => {
   fetchSpy.mockClear()
+  state.rpc = []
   vi.spyOn(console, 'log').mockImplementation(() => {})
   state.users = {
     'tok-membre': { id: 'u1', email: 'membre@groupe.test', email_confirmed_at: '2026-01-01T00:00:00Z' },
@@ -95,10 +106,15 @@ describe('drive-media/index.ts', () => {
     ['tok-inactif', 403],
     ['tok-externe', 403],
   ])('appelant %s → %s, aucun appel Google', async (token, status) => {
-    await load({ ...BASE_ENV, GOOGLE_DRIVE_SA_KEY: '{"client_email":"x@y.test","private_key":"-----BEGIN PRIVATE KEY-----"}' })
+    await load({
+      ...BASE_ENV,
+      GOOGLE_DRIVE_SA_KEY: '{"client_email":"x@y.test","private_key":"-----BEGIN PRIVATE KEY-----"}',
+    })
     const res = await handler(get(token))
     expect(res.status).toBe(status)
     expect(fetchSpy).not.toHaveBeenCalled()
+    // BAR-224 : aucune écriture en base (clé service-role) pour un appelant refusé.
+    expect(state.rpc).toEqual([])
   })
 
   it('membre actif, secret absent → 503 drive_not_configured, aucun appel Google', async () => {
@@ -112,12 +128,23 @@ describe('drive-media/index.ts', () => {
   it('secret illisible → 503 générique, sans extrait de la clé', async () => {
     const log = vi.mocked(console.log)
     const err = vi.spyOn(console, 'error').mockImplementation(() => {})
-    await load({ ...BASE_ENV, GOOGLE_DRIVE_SA_KEY: '{"private_key":"-----BEGIN PRIVATE KEY-----\nFRAGMENT-SECRET' })
+    await load({
+      ...BASE_ENV,
+      GOOGLE_DRIVE_SA_KEY: '{"private_key":"-----BEGIN PRIVATE KEY-----\nFRAGMENT-SECRET',
+    })
     const res = await handler(get('tok-membre'))
     expect(res.status).toBe(503)
     expect(await res.text()).not.toContain('FRAGMENT')
     const logged = JSON.stringify([...log.mock.calls, ...err.mock.calls])
     expect(logged).not.toContain('FRAGMENT')
     expect(fetchSpy).not.toHaveBeenCalled()
+  })
+
+  it('BAR-224 : enregistrement branché sur drive_media_record_revisions, jamais sans membre vérifié', async () => {
+    const src = (await import('../drive-media/index.ts?raw')).default as string
+    expect(src).toMatch(/rpc\('drive_media_record_revisions', \{ p_items: items \}\)/)
+    expect(src).toMatch(/recordRevisions,\n\s*\}\)/)
+    // Le client service-role n'est créé qu'au premier enregistrement (après authenticate).
+    expect(src).not.toMatch(/^const service = createClient/m)
   })
 })

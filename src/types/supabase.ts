@@ -1039,6 +1039,7 @@ export type Database = {
           created_at: string
           decision_id: string
           drive_file_id: string | null
+          drive_revision: string | null
           file_name: string | null
           fingerprint: string
           format: Database["public"]["Enums"]["publication_format"] | null
@@ -1062,6 +1063,7 @@ export type Database = {
           created_at?: string
           decision_id: string
           drive_file_id?: string | null
+          drive_revision?: string | null
           file_name?: string | null
           fingerprint: string
           format?: Database["public"]["Enums"]["publication_format"] | null
@@ -1083,6 +1085,7 @@ export type Database = {
           created_at?: string
           decision_id?: string
           drive_file_id?: string | null
+          drive_revision?: string | null
           file_name?: string | null
           fingerprint?: string
           format?: Database["public"]["Enums"]["publication_format"] | null
@@ -1544,6 +1547,28 @@ export type Database = {
           title?: string
           updated_at?: string
           vote_system?: Database["public"]["Enums"]["decision_vote_system"]
+        }
+        Relationships: []
+      }
+      drive_file_revisions: {
+        Row: {
+          changed_at: string | null
+          drive_file_id: string
+          observed_at: string
+          revision: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string | null
+          drive_file_id: string
+          observed_at?: string
+          revision?: string | null
+        }
+        Update: {
+          changed_at?: string | null
+          drive_file_id?: string
+          observed_at?: string
+          revision?: string | null
         }
         Relationships: []
       }
@@ -2337,6 +2362,7 @@ export type Database = {
           blocked_count: number | null
           changes_count: number | null
           closed_at: string | null
+          content_changed_count: number | null
           created_by: string | null
           deadline: string | null
           deadline_passed: boolean | null
@@ -2610,6 +2636,14 @@ export type Database = {
         }
         Returns: Record<string, unknown>
       }
+      decision_element_content_changed: {
+        Args: {
+          p_created_at: string
+          p_drive_file_id: string
+          p_drive_revision: string
+        }
+        Returns: boolean
+      }
       decision_element_fingerprint: {
         Args: {
           e: Omit<
@@ -2734,6 +2768,7 @@ export type Database = {
         Returns: boolean
       }
       decisions_close_due: { Args: Record<PropertyKey, never>; Returns: number }
+      drive_media_record_revisions: { Args: { p_items: Json }; Returns: number }
       get_activity_log: {
         Args: {
           p_actor_emails?: string[]

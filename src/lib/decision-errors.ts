@@ -4,11 +4,12 @@
 // affichés tels quels. Tout cas inconnu reçoit un message générique.
 
 export const MESSAGE_DROITS_DECISION =
-  "Seul le créateur de la décision ou un administrateur peut faire cette action."
+  'Seul le créateur de la décision ou un administrateur peut faire cette action.'
 export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes sont fermés.'
 export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
 /** Parcours de Zoé (BAR-138 §3) : vote envoyé pendant la publication d'une nouvelle version. */
-export const MESSAGE_NOUVELLE_VERSION = 'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
+export const MESSAGE_NOUVELLE_VERSION =
+  'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
 /** Lot 3 : les options du bulletin ne sont plus celles de la version (écran périmé). */
 export const MESSAGE_OPTIONS_CHANGEES = 'Les options ont changé entre-temps. Recharge la page puis revote.'
 export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
@@ -73,6 +74,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_publication_forbidden', 'Seul l’auteur modifie ou envoie sa publication.'],
   ['decision_publication_invalid', 'Cette décision n’est pas une publication.'],
   ['publication_not_ready', 'La publication n’est pas prête : chaque élément doit être validé par tous.'],
+  [
+    'publication_media_changed',
+    'Un média a changé dans Drive depuis son envoi au vote : envoie une nouvelle version.',
+  ],
   ['publication_url_invalid', 'Le lien de la publication doit commencer par https://.'],
   ['publication_media_required', 'Ajoute au moins un média.'],
   ['publication_media_too_many', '10 médias au maximum.'],
@@ -80,7 +85,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['publication_media_url_forbidden', 'Un média se choisit dans le Drive du groupe, pas par un lien.'],
   ['publication_media_invalid', 'Un média est invalide : choisis-le à nouveau dans le Drive.'],
   ['publication_format_mixed', 'Tous les médias d’une publication ont le même format.'],
-  ['publication_reel_single_video', 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'],
+  [
+    'publication_reel_single_video',
+    'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.',
+  ],
   ['publication_caption_too_long', 'La légende fait 2 200 caractères au plus.'],
   ['publication_tags_invalid', 'Chaque tag est un mot sans espace (100 caractères au plus).'],
   ['publication_tags_too_many', '30 hashtags et 60 tags au maximum.'],
@@ -103,14 +111,17 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
   ['decision_options_too_many', '30 dates ou options au maximum.'],
   ['decision_options_duplicate', 'Deux dates ou options sont identiques : corrige-les.'],
-  ['decision_vote_system_locked', 'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.'],
-  ['decision_allow_multiple_invalid', '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».'],
+  [
+    'decision_vote_system_locked',
+    'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.',
+  ],
+  [
+    'decision_allow_multiple_invalid',
+    '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».',
+  ],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).
-  [
-    'decision_version_outdated',
-    MESSAGE_NOUVELLE_VERSION,
-  ],
+  ['decision_version_outdated', MESSAGE_NOUVELLE_VERSION],
   ['decision_closed_final', 'Une décision close ne peut pas être rouverte : son résultat est figé.'],
   ['decision_result_frozen', 'Le résultat de cette décision est figé.'],
   ['decision_close_forbidden', MESSAGE_DROITS_DECISION],
@@ -170,11 +181,13 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
     return 'Une valeur saisie est invalide (une date, par exemple). Vérifiez le formulaire.'
   }
   // Doublon (vote ou numéro de version déjà pris).
-  if (code === '23505') return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
+  if (code === '23505')
+    return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
   // Élément supprimé entre-temps.
   if (code === '23503' || code === 'PGRST116') return "Cette décision n'existe plus ou n'est plus accessible."
   // Session.
-  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired|invalid jwt/i.test(message)) return MESSAGE_SESSION
+  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired|invalid jwt/i.test(message))
+    return MESSAGE_SESSION
   // Réseau : fetch qui échoue (Chrome, Firefox, Safari) ou délai dépassé.
   if (/failed to fetch|networkerror|network request failed|load failed|timeout|aborterror/i.test(message)) {
     return MESSAGE_RESEAU
