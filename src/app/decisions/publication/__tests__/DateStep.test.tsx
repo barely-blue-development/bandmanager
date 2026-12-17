@@ -50,6 +50,17 @@ describe('DateStep — échéance de validation (BAR-406)', () => {
     expect(onChange).toHaveBeenCalledWith({ deadline: '' })
   })
 
+  it('sans date de publication : rien à rétablir, l’échéance saisie reste affichée (BAR-432)', () => {
+    renderStep({ date: '', deadline: '2099-06-18T20:00' })
+    expect(screen.getByTestId('publication-deadline-suggestion')).toHaveTextContent(
+      'Le groupe a jusqu’au jeudi 18 juin à 20h00 pour valider.'
+    )
+    // « Rétablir » seul ne faisait que vider le champ : aucune échéance n'est proposée.
+    expect(screen.queryByTestId('publication-deadline-proposed')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('publication-deadline-reset')).not.toBeInTheDocument()
+    expect(screen.getByTestId('decision-new-deadline')).toHaveValue('2099-06-18T20:00')
+  })
+
   it('heure d’hiver : la veille à 18h00 heure de Paris', () => {
     renderStep({ date: '2099-12-20', time: '10:00' })
     expect(screen.getByTestId('publication-deadline-suggestion')).toHaveTextContent(

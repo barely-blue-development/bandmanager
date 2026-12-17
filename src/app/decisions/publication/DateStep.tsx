@@ -103,14 +103,14 @@ export function DateStep({ content, onChange }: DateStepProps) {
             className="h-11 w-full min-w-0 text-base"
             data-testid="decision-new-deadline"
           />
-          {/* Sans modification, la phrase ci-dessus donne déjà l'échéance proposée. */}
-          {content.deadline && (
+          {/* Sans modification, la phrase ci-dessus donne déjà l'échéance proposée. Sans date de
+              publication, rien n'est proposé : « Rétablir » ne ferait que vider le champ (R2 de
+              Rached, BAR-432). Il revient avec « Proposée : … » dès que la date est saisie. */}
+          {content.deadline && suggested && (
             <div className="flex items-center gap-2">
-              {suggested && (
-                <p className="min-w-0 text-xs text-muted-foreground" data-testid="publication-deadline-proposed">
-                  Proposée : {publicationDateLabel(suggested)}
-                </p>
-              )}
+              <p className="min-w-0 text-xs text-muted-foreground" data-testid="publication-deadline-proposed">
+                Proposée : {publicationDateLabel(suggested)}
+              </p>
               <Button
                 variant="ghost"
                 className="ml-auto min-h-11 shrink-0"
