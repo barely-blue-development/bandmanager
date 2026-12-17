@@ -9,6 +9,7 @@
 -- d'activité « decision_participations » restent (historique).
 -- La valeur withheld reste dans decision_verdict (voir
 -- 20261217120000_decisions_lot5_types_rollback.sql).
+-- Puis : delete from supabase_migrations.schema_migrations where version = '20261217120100';
 
 begin;
 

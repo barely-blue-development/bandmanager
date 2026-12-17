@@ -878,7 +878,7 @@ describe('BAR-410 C6 : résultat après clôture, seuil de 3', () => {
       for (const who of ordre) await voter(db, who, d, bulletins[who])
       await fermer(db, U_AUTEUR, d)
       const t = await val<string>(db, `select tally::text as v from public.decision_results where decision_id = $1`, [d.id])
-      tallies.push(t!.replaceAll(a, 'A').replaceAll(b, 'B').replaceAll(c, 'C').replace(/"date_at": "[^"]+"/g, ''))
+      tallies.push(t!.split(a).join('A').split(b).join('B').split(c).join('C').replace(/"date_at": "[^"]+"/g, ''))
     }
     expect(tallies[0]).toBe(tallies[1])
   })
