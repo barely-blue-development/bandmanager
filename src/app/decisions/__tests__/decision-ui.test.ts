@@ -8,6 +8,7 @@ import {
   ANONYMOUS_NOTICE_LEAD,
   ANONYMOUS_OFFLINE_MESSAGE,
   AVAILABILITY_STYLES,
+  CLOSING_LABELS,
   PRIVACY_STYLES,
   TEMPLATE_ICON_COLOR,
   VERDICT_STYLES,
@@ -195,6 +196,20 @@ describe('vote anonyme : textes imposés (C10, BAR-413)', () => {
     expect(ANONYMOUS_OFFLINE_MESSAGE).not.toMatch(/[^\u00a0]:/)
   })
 
+  it('clôture automatique en retard : texte validé par Charles (BAR-479 §3.2), fixe, insécables compris', () => {
+    expect(CLOSING_LABELS.autoCloseFailed).toBe(
+      "La clôture automatique n'a pas abouti\u00a0: clôture à la main dans le menu\u00a0⋯"
+    )
+    // Mot pour mot le texte validé, aux espaces insécables près (ni « : » ni « ⋯ » seul en début de ligne).
+    expect(CLOSING_LABELS.autoCloseFailed.replace(/\u00a0/g, ' ')).toBe(
+      "La clôture automatique n'a pas abouti : clôture à la main dans le menu ⋯"
+    )
+    // Pour tous, « résultat en cours de calcul » (validé en C10) ; jamais « Échéance » quand tous ont voté.
+    expect(CLOSING_LABELS.deadline).toBe('Échéance atteinte — résultat en cours de calcul')
+    expect(CLOSING_LABELS.allVoted).toMatch(/— résultat en cours de calcul$/)
+    expect(CLOSING_LABELS.allVoted).not.toMatch(/Échéance/)
+  })
+
   it('aucune expression proscrite dans les textes, libellés et messages du vote anonyme', () => {
     // Le filtre lui-même attrape bien les deux expressions, quelle que soit la casse.
     expect('Vote TOTALEMENT anonyme').toMatch(PROSCRITS)
@@ -204,6 +219,7 @@ describe('vote anonyme : textes imposés (C10, BAR-413)', () => {
       ANONYMOUS_NOTICE,
       ANONYMOUS_OFFLINE_MESSAGE,
       ...Object.values(ANONYMOUS_LABELS),
+      ...Object.values(CLOSING_LABELS),
       withheldSummary(2, 5),
       closeWithheldDescription(1, 5),
       withheldVerdict({ voters_count: 2, active_members_count: 5 }).headline,

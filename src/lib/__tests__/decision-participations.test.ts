@@ -23,6 +23,7 @@ import {
   emptyAnonymousDraft,
   encodeAnonymousBallot,
   hasParticipated,
+  lastParticipationAt,
   listAllDecisionParticipations,
   listDecisionParticipations,
   participationsAsVotes,
@@ -213,5 +214,25 @@ describe('bulletin anonyme en cours de saisie (BAR-413)', () => {
     expect(encodeAnonymousBallot({ system: 'availability', answers: { o1: 'maybe' } })).toEqual({ availability: { o1: 'maybe' } })
     expect(encodeAnonymousBallot({ system: 'choice', selected: ['o1'] })).toEqual({ options: ['o1'] })
     expect(encodeAnonymousBallot({ system: 'rating', ratings: { o1: 2 } })).toEqual({ ratings: { o1: 2 } })
+  })
+})
+
+describe('lastParticipationAt (BAR-478)', () => {
+  const row = (voter_email: string, created_at: string) => ({ voter_email, created_at })
+
+  it('heure de la dernière participation d’un membre actif', () => {
+    const rows = [
+      row('leo@x.fr', '2026-12-18T09:00:00Z'),
+      row('max@x.fr', '2026-12-18T09:30:00+01:00'),
+      row('nina@x.fr', '2026-12-18T08:45:00Z'),
+    ]
+    expect(lastParticipationAt(rows, ['leo@x.fr', 'max@x.fr', 'nina@x.fr'])).toBe(Date.parse('2026-12-18T09:00:00Z'))
+  })
+
+  it('ignore les anciens membres et les dates illisibles ; `null` sans participation datée', () => {
+    const rows = [row('leo@x.fr', '2026-12-18T09:00:00Z'), row('ancien@x.fr', '2026-12-19T09:00:00Z'), row('max@x.fr', '')]
+    expect(lastParticipationAt(rows, ['leo@x.fr', 'max@x.fr'])).toBe(Date.parse('2026-12-18T09:00:00Z'))
+    expect(lastParticipationAt(rows, ['max@x.fr'])).toBeNull()
+    expect(lastParticipationAt([], ['leo@x.fr'])).toBeNull()
   })
 })

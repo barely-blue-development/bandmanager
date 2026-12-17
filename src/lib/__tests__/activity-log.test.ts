@@ -1,15 +1,30 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const rpcMock = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc: rpcMock } }))
+// Lecture des titres de décisions (BAR-478) : from().select().in(), qu'on peut attendre.
+const titles = vi.hoisted(() => ({ current: { data: null as unknown, error: null as unknown } }))
+const fromMock = vi.hoisted(() =>
+  vi.fn(() => {
+    const query = {
+      select: vi.fn(() => query),
+      in: vi.fn(() => query),
+      then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
+        Promise.resolve(titles.current).then(resolve, reject),
+    }
+    return query
+  })
+)
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: rpcMock, from: fromMock } }))
 
 import {
+  activityHistoryTarget,
   ActivityLogAccessDeniedError,
   buildActivityLogArgs,
   countActivityLog,
   dayHeading,
   DEFAULT_ACTIVITY_FILTERS,
   describeActivity,
+  fetchActivityDecisionTitles,
   fetchActivityLog,
   filtersFromSearchParams,
   filtersToSearchParams,
@@ -18,6 +33,7 @@ import {
   groupByParisDay,
   parisStartOfDayIso,
   parisYmd,
+  participationDecisionIds,
   periodBounds,
   type ActivityFilters,
   type ActivityLogEntry,
@@ -199,5 +215,75 @@ describe('phrases', () => {
     expect(describeActivity(entry({ event_type: 'login', actor_name: null, actor_email: null }))).toBe(
       'Compte supprimé s’est connecté·e'
     )
+  })
+})
+
+describe('participation à un vote anonyme (BAR-478, phrase validée par Charles, BAR-479 §3.1)', () => {
+  // Ligne telle que l'écrit `activity_log_capture` : `entity_id` = la décision, ni libellé ni champ.
+  const participation = (patch: Partial<ActivityLogEntry> = {}) =>
+    entry({
+      event_type: 'create',
+      module: 'decisions',
+      entity_type: 'decision_participations',
+      entity_id: 'd1',
+      label: null,
+      changed_fields: null,
+      actor_name: 'Léo',
+      actor_email: 'leo@example.com',
+      ...patch,
+    })
+  const TITRES = new Map([['d1', 'On change de batteur ?']])
+
+  it('l’auteur et le titre de la décision, résolu depuis `entity_id`', () => {
+    expect(describeActivity(participation(), TITRES)).toBe('Léo a participé au vote anonyme « On change de batteur ? »')
+  })
+
+  it('sans titre lisible (décision supprimée, lecture en échec) : la phrase s’affiche sans titre', () => {
+    expect(describeActivity(participation())).toBe('Léo a participé au vote anonyme')
+    expect(describeActivity(participation({ entity_id: 'autre' }), TITRES)).toBe('Léo a participé au vote anonyme')
+    expect(describeActivity(participation({ entity_id: null }), TITRES)).toBe('Léo a participé au vote anonyme')
+  })
+
+  it('rien d’autre que l’auteur et le titre : ni libellé, ni champ, jamais « a voté »', () => {
+    const phrase = describeActivity(participation({ label: 'Pour', changed_fields: ['vote'] }), TITRES)
+    expect(phrase).toBe('Léo a participé au vote anonyme « On change de batteur ? »')
+    expect(phrase).not.toMatch(/a voté|Pour/)
+  })
+
+  it('décisions à lire : une fois chacune, seulement pour les participations', () => {
+    const rows = [
+      participation({ id: 1 }),
+      participation({ id: 2, entity_id: 'd2' }),
+      participation({ id: 3 }),
+      entry({ id: 4, entity_type: 'decisions', entity_id: 'd3' }),
+      participation({ id: 5, entity_id: null }),
+    ]
+    expect(participationDecisionIds(rows)).toEqual(['d1', 'd2'])
+  })
+
+  it('« Voir l’historique de cet objet » : la décision pour une participation, l’objet lui-même sinon', () => {
+    expect(activityHistoryTarget(participation())).toEqual({ entityType: 'decisions', entityId: 'd1' })
+    expect(activityHistoryTarget(entry())).toEqual({ entityType: 'venues', entityId: 'v1' })
+    expect(activityHistoryTarget(participation({ entity_id: null }))).toBeNull()
+    expect(activityHistoryTarget(entry({ entity_type: null }))).toBeNull()
+  })
+
+  it('lit seulement l’identifiant et le titre des décisions demandées', async () => {
+    fromMock.mockClear()
+    titles.current = { data: [{ id: 'd1', title: 'On change de batteur ?' }], error: null }
+    const map = await fetchActivityDecisionTitles(['d1', 'd2'])
+    expect(map).toEqual(new Map([['d1', 'On change de batteur ?']]))
+    expect(fromMock).toHaveBeenCalledWith('decisions')
+    const query = fromMock.mock.results[0].value as { select: ReturnType<typeof vi.fn>; in: ReturnType<typeof vi.fn> }
+    expect(query.select).toHaveBeenCalledWith('id, title')
+    expect(query.in).toHaveBeenCalledWith('id', ['d1', 'd2'])
+  })
+
+  it('aucune lecture sans décision à résoudre ; une erreur remonte à l’appelant', async () => {
+    fromMock.mockClear()
+    await expect(fetchActivityDecisionTitles([])).resolves.toEqual(new Map())
+    expect(fromMock).not.toHaveBeenCalled()
+    titles.current = { data: null, error: { code: '42501', message: 'denied' } }
+    await expect(fetchActivityDecisionTitles(['d1'])).rejects.toMatchObject({ code: '42501' })
   })
 })

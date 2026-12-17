@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import type { Decision, DecisionResult, DecisionVersion } from '@/lib/decisions'
 import type { DecisionOption } from '@/lib/decision-systems'
-import { ANONYMOUS_NOTICE, ANONYMOUS_OFFLINE_MESSAGE } from '@/app/decisions/decision-ui'
+import { ANONYMOUS_NOTICE, ANONYMOUS_OFFLINE_MESSAGE, CLOSING_LABELS } from '@/app/decisions/decision-ui'
 
 /**
  * Lot 5 (BAR-413) : fiche d'une décision anonyme, de bout en bout dans l'écran. Seules les
@@ -663,5 +663,116 @@ describe('Vote anonyme — clôture et résultat (BAR-413, spec Susan §7)', () 
     expect(screen.queryByTestId('anonymous-result-pending')).toBeNull()
     expect(screen.queryByTestId('ballot-submit')).toBeNull()
     expect(document.body.textContent).not.toMatch(FORBIDDEN)
+  })
+})
+
+describe('Vote anonyme — consigne Oui / Non de la version (BAR-478)', () => {
+  it('affichée tant que « Ton vote » attend une réponse, retirée dès l’envoi', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    expect(screen.getByTestId('version-vote-hint')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    await user.click(submit())
+    const dialog = await screen.findByRole('alertdialog')
+    rpcMock.mockImplementation(async () => {
+      db.participations.push(participation(ME))
+      return { data: null, error: null }
+    })
+    await user.click(within(dialog).getByTestId('ballot-confirm-send'))
+    await screen.findByTestId('anonymous-vote-sent')
+    expect(screen.queryByTestId('version-vote-hint')).toBeNull()
+  })
+
+  it('déjà voté en arrivant sur la fiche : pas de consigne', async () => {
+    db.participations = [participation(ME)]
+    await renderPage(anonymousDecision())
+    expect(screen.getByTestId('anonymous-vote-sent')).toBeInTheDocument()
+    expect(screen.queryByTestId('version-vote-hint')).toBeNull()
+  })
+})
+
+describe('Vote anonyme — clôture automatique en retard (BAR-478, BAR-410 §5.4)', () => {
+  const NOW = new Date('2026-12-20T18:00:00Z')
+  /** Instant à `n` minutes de NOW (négatif : dans le passé). */
+  const at = (n: number) => new Date(NOW.getTime() + n * 60_000).toISOString()
+  const failed = () => screen.queryByTestId('decision-close-failed')
+  /** Texte validé par Charles (C10, BAR-479 §3.2), espaces insécables mis à part. */
+  const FAILED_TEXT = "La clôture automatique n'a pas abouti : clôture à la main dans le menu ⋯"
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.setSystemTime(NOW)
+    db.participations = ['leo@example.com', 'max@example.com', 'nina@example.com'].map(participation)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('rien avant 5 min ; ensuite le créateur voit le signal, sans recharger la fiche', async () => {
+    auth.user = { id: 'uid-paul' }
+    await renderPage(anonymousDecision({ deadline: at(-4) }))
+    expect(screen.getByTestId('decision-closing')).toHaveTextContent(CLOSING_LABELS.deadline)
+    expect(failed()).toBeNull()
+
+    // L'heure avance à chaque relecture (toutes les 15 s) : 75 s plus tard, les 5 min sont dépassées.
+    await act(async () => {
+      vi.advanceTimersByTime(75_000)
+    })
+    const line = await screen.findByTestId('decision-close-failed')
+    expect(line.textContent).toBe(CLOSING_LABELS.autoCloseFailed)
+    expect(line.textContent?.replace(/\u00a0/g, ' ')).toBe(FAILED_TEXT)
+    // Pour tous, l'état reste « résultat en cours de calcul » ; la ligne est dans la même annonce.
+    const closing = screen.getByTestId('decision-closing')
+    expect(closing).toHaveAttribute('role', 'status')
+    expect(closing).toContainElement(line)
+    expect(closing).toHaveTextContent(CLOSING_LABELS.deadline)
+    // Texte fixe : aucun code d'erreur, rien dans la console (condition C10).
+    for (const spy of consoleSpies) expect(spy).not.toHaveBeenCalled()
+    expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('membre qui ne gère pas la décision : « résultat en cours de calcul » seulement', async () => {
+    await renderPage(anonymousDecision({ deadline: at(-30) }))
+    expect(screen.getByTestId('decision-closing')).toHaveTextContent(CLOSING_LABELS.deadline)
+    expect(failed()).toBeNull()
+  })
+
+  it('admin qui n’a pas créé la décision : signal affiché', async () => {
+    auth.isAdmin = true
+    await renderPage(anonymousDecision({ deadline: at(-30) }))
+    expect(failed()?.textContent).toBe(CLOSING_LABELS.autoCloseFailed)
+  })
+
+  it('décision close : ni attente ni signal, même longtemps après l’échéance', async () => {
+    auth.user = { id: 'uid-paul' }
+    getDecisionResult.mockResolvedValue(closedResult({}))
+    await renderPage(anonymousDecision({ deadline: at(-30), status: 'closed' }))
+    expect(screen.queryByTestId('decision-closing')).toBeNull()
+    expect(failed()).toBeNull()
+  })
+
+  it('tous ont voté : en-tête sans « Échéance atteinte », signal 5 min après le dernier vote', async () => {
+    auth.user = { id: 'uid-paul' }
+    // Dernier vote il y a 2 min (Sam) ; pas d'échéance.
+    db.participations = MEMBERS.map((m, i) => ({ decision_id: 'd1', voter_email: m.email, created_at: at(-10 + 2 * i) }))
+    await renderPage(anonymousDecision({ auto_close_when_all_voted: true }))
+    const closing = screen.getByTestId('decision-closing')
+    expect(closing).toHaveTextContent(CLOSING_LABELS.allVoted)
+    expect(closing).not.toHaveTextContent('Échéance')
+    expect(screen.queryByText(/Pas d'échéance/)).toBeNull()
+    expect(failed()).toBeNull()
+
+    await act(async () => {
+      vi.advanceTimersByTime(3 * 60_000 + 15_000)
+    })
+    expect((await screen.findByTestId('decision-close-failed')).textContent).toBe(CLOSING_LABELS.autoCloseFailed)
+  })
+
+  it('tous ont voté, clôture automatique désactivée : aucun état d’attente ni signal', async () => {
+    auth.user = { id: 'uid-paul' }
+    db.participations = MEMBERS.map((m) => ({ decision_id: 'd1', voter_email: m.email, created_at: at(-30) }))
+    await renderPage(anonymousDecision({ auto_close_when_all_voted: false }))
+    expect(screen.queryByTestId('decision-closing')).toBeNull()
+    expect(failed()).toBeNull()
   })
 })

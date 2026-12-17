@@ -86,9 +86,10 @@ function isOffline(): boolean {
  * (`cast_anonymous_ballot`). Rien n'est envoyé au tap et rien n'est mis en file hors ligne.
  *
  * C9 : la saisie n'existe que dans l'état de ce hook. Elle est effacée dès que le serveur a
- * répondu (vote reçu, « déjà voté », vote clos, décision changée, refus définitif) ; elle
- * n'est gardée en mémoire que pour « Réessayer » : hors ligne, réponse inconnue sans
- * participation retrouvée, refus passager. Aucun toast, aucun `console.*`.
+ * répondu (vote reçu, « déjà voté », vote clos, décision changée, refus définitif) ou que la
+ * participation du membre est relue en base ; elle n'est gardée en mémoire que pour
+ * « Réessayer » : hors ligne, réponse inconnue sans participation retrouvée, refus passager.
+ * Aucun toast, aucun `console.*`.
  */
 export function useAnonymousBallot({
   decisionId,
@@ -133,6 +134,16 @@ export function useAnonymousBallot({
     setStoredDraft(emptyAnonymousDraft(currentSystem))
     setSheetOpen(false)
   }, [versionId, currentSystem])
+
+  // Participation connue (relue en base, par exemple après un vote depuis un autre appareil) :
+  // la saisie ne servira plus, elle est effacée comme après une réponse du serveur (C9, BAR-478).
+  // Un message d'échec précédent (hors ligne, refus) ne vaut plus non plus : le vote est arrivé.
+  useEffect(() => {
+    if (!hasVoted) return
+    setStoredDraft(emptyAnonymousDraft(currentSystem))
+    setSheetOpen(false)
+    setError(null)
+  }, [hasVoted, currentSystem])
 
   const setDraft = useCallback((next: AnonymousDraft) => {
     if (sendingRef.current) return

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
 import { buildActiveMembers, type ActiveMember } from '@/lib/app-users'
-import { computeParticipation, groupDecisionsForUser, isOwnVote, type Decision } from '@/lib/decisions'
+import {
+  AUTO_CLOSE_GRACE_MS,
+  computeParticipation,
+  groupDecisionsForUser,
+  isAutoCloseOverdue,
+  isOwnVote,
+  type Decision,
+} from '@/lib/decisions'
 
 const paul: ActiveMember = { email: 'paul@x.fr', name: 'Paul', authUids: ['uid-paul'] }
 const lea: ActiveMember = { email: 'lea@x.fr', name: 'Léa', authUids: ['uid-lea'] }
@@ -206,5 +213,38 @@ describe('BAR-185 : bulletin rattaché au membre par voter_email', () => {
       })
       expect(g.toVote.map((d) => d.id)).toEqual(['x'])
     })
+  })
+})
+
+describe('isAutoCloseOverdue (BAR-410 §5.4, BAR-478)', () => {
+  const DEADLINE = '2026-12-20T18:00:00Z'
+  const at = (iso: string, deltaMs: number) => new Date(new Date(iso).getTime() + deltaMs)
+  const MIN = 60 * 1000
+  const anonyme = (patch: Partial<Decision> = {}) =>
+    ({ status: 'open', privacy: 'anonymous', deadline: DEADLINE, ...patch }) as Pick<Decision, 'status' | 'privacy' | 'deadline'>
+
+  it('délai de 5 min : rien avant, ni à 5 min pile ; signal au-delà', () => {
+    expect(AUTO_CLOSE_GRACE_MS).toBe(5 * MIN)
+    expect(isAutoCloseOverdue(anonyme(), null, at(DEADLINE, -MIN))).toBe(false)
+    expect(isAutoCloseOverdue(anonyme(), null, at(DEADLINE, MIN))).toBe(false)
+    expect(isAutoCloseOverdue(anonyme(), null, at(DEADLINE, 5 * MIN))).toBe(false)
+    expect(isAutoCloseOverdue(anonyme(), null, at(DEADLINE, 5 * MIN + 1000))).toBe(true)
+  })
+
+  it('tous ont voté : 5 min après la dernière participation, même sans échéance ou avant elle', () => {
+    const last = new Date('2026-12-18T09:00:00Z').getTime()
+    const now = (deltaMs: number) => new Date(last + deltaMs)
+    expect(isAutoCloseOverdue(anonyme({ deadline: null }), last, now(4 * MIN))).toBe(false)
+    expect(isAutoCloseOverdue(anonyme({ deadline: null }), last, now(6 * MIN))).toBe(true)
+    // Échéance encore loin : c'est le dernier vote qui compte.
+    expect(isAutoCloseOverdue(anonyme(), last, now(6 * MIN))).toBe(true)
+  })
+
+  it('aucun signal en nominatif, ni une fois la décision close, ni sans clôture attendue', () => {
+    const late = at(DEADLINE, 60 * MIN)
+    expect(isAutoCloseOverdue(anonyme({ privacy: 'nominative' }), null, late)).toBe(false)
+    expect(isAutoCloseOverdue(anonyme({ status: 'closed' }), null, late)).toBe(false)
+    expect(isAutoCloseOverdue(anonyme({ deadline: null }), null, late)).toBe(false)
+    expect(isAutoCloseOverdue(anonyme({ deadline: 'pas une date' }), null, late)).toBe(false)
   })
 })

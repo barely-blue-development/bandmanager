@@ -3,7 +3,7 @@ import { AlertTriangle, Calendar, Hourglass, Lock } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import type { Decision } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
-import { decisionKindBadge } from '../decision-ui'
+import { CLOSING_LABELS, decisionKindBadge } from '../decision-ui'
 import { PrivacyBadge } from '../PrivacyBadge'
 
 interface DecisionHeaderProps {
@@ -16,6 +16,13 @@ interface DecisionHeaderProps {
   deadline: string | null
   /** Lot 4 (publication) : pas de clôture automatique, l'échéance ferme seulement les votes. */
   reviewDeadline?: boolean
+  /** Vote anonyme : tous les membres actifs ont voté, la base clôt dans la minute (BAR-410 §5.3). */
+  allVoted?: boolean
+  /**
+   * Clôture automatique en retard de plus de 5 min (BAR-410 §5.4). La fiche ne le passe qu'au
+   * créateur et à l'admin, seuls à pouvoir clôturer depuis le menu ⋯.
+   */
+  autoCloseFailed?: boolean
 }
 
 /** Badges (type, nominatif/anonyme, clôturée), titre et état de l'échéance. */
@@ -26,6 +33,8 @@ export function DecisionHeader({
   deadlineSoon,
   deadline,
   reviewDeadline = false,
+  allVoted = false,
+  autoCloseFailed = false,
 }: DecisionHeaderProps) {
   const kind = decisionKindBadge(decision)
 
@@ -49,15 +58,28 @@ export function DecisionHeader({
       </div>
       <h1 className="text-xl font-bold leading-tight sm:text-2xl">{decision.title}</h1>
       {!isClosed &&
-        (deadlineReached ? (
-          <p
+        (deadlineReached || allVoted ? (
+          <div
             role="status"
             data-testid="decision-closing"
-            className="flex items-center gap-1.5 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400"
+            className="space-y-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium text-amber-800 dark:bg-amber-500/10 dark:text-amber-400"
           >
-            <Hourglass className="h-3.5 w-3.5" aria-hidden="true" />
-            {reviewDeadline ? 'Échéance dépassée — votes fermés' : 'Échéance atteinte — résultat en cours de calcul'}
-          </p>
+            <p className="flex items-center gap-1.5">
+              <Hourglass className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {deadlineReached
+                ? reviewDeadline
+                  ? 'Échéance dépassée — votes fermés'
+                  : CLOSING_LABELS.deadline
+                : CLOSING_LABELS.allVoted}
+            </p>
+            {/* Texte fixe (C10) : aucun code d'erreur ni extrait de journal, rien dans la console. */}
+            {autoCloseFailed && (
+              <p data-testid="decision-close-failed" className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                {CLOSING_LABELS.autoCloseFailed}
+              </p>
+            )}
+          </div>
         ) : !deadline ? (
           <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
             <Calendar className="h-3.5 w-3.5" aria-hidden="true" />

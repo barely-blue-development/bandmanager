@@ -174,9 +174,19 @@ export const E2E_ANONYMOUS_IDS = {
   /** Recette de Susan : ouvertes, 2 puis 3 participations (sans le membre connecté). */
   twoVotes: 'e2e-anon-2votes',
   threeVotes: 'e2e-anon-3votes',
+  /**
+   * Clôture automatique en retard (BAR-410 §5.4, BAR-478) : échéance dépassée depuis longtemps,
+   * décision toujours ouverte. Le membre connecté (admin) voit le signal d'échec.
+   */
+  overdueDeadline: 'e2e-anon-retard',
+  /** Clôture « tous ont voté » en retard (BAR-478) : les 5 membres ont voté, décision toujours ouverte. */
+  overdueAllVoted: 'e2e-anon-tous-retard',
 } as const
 
-const [LEO, MAX, NINA] = E2E_OTHER_MEMBERS.map((m) => m.email)
+/** Échéance fixe, toujours dépassée quel que soit le jour où la spec tourne (BAR-215). */
+export const E2E_OVERDUE_DEADLINE = '2026-12-10T18:00:00.000Z'
+
+const [LEO, MAX, NINA, SAM] = E2E_OTHER_MEMBERS.map((m) => m.email)
 
 function participations(decisionId: string, emails: readonly string[]): DecisionParticipationRow[] {
   return emails.map((voter_email, i) => ({
@@ -221,6 +231,11 @@ function seedAnonymous(add: (d: Decision, o: DecisionOption[], r?: DecisionResul
   parts.push(...participations(ids.twoVotes, [LEO, NINA]))
   add(anon(ids.threeVotes, 'On enregistre un live ?', 'approve_reject'), [])
   parts.push(...participations(ids.threeVotes, [LEO, MAX, NINA]))
+  // Clôture automatique en retard (BAR-478) : dates fixes et passées, la base n'a pas clos.
+  add(anon(ids.overdueDeadline, 'On passe à 300 € de cachet minimum ?', 'approve_reject', { deadline: E2E_OVERDUE_DEADLINE }), [])
+  parts.push(...participations(ids.overdueDeadline, [LEO, MAX, NINA]))
+  add(anon(ids.overdueAllVoted, 'On ouvre la tournée à Nantes ?', 'approve_reject', { auto_close_when_all_voted: true }), [])
+  parts.push(...participations(ids.overdueAllVoted, [me, LEO, MAX, NINA, SAM]))
 
   // Closes : résultat figé dans la forme publiée par la base (BAR-410 §6) — agrégat seul.
   const closedDates = options(ids.closed, [{ date_at: '2027-04-17T18:00:00.000Z' }, { date_at: '2027-04-24T18:00:00.000Z' }])

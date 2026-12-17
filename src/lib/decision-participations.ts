@@ -74,6 +74,25 @@ export function hasParticipated(
 }
 
 /**
+ * Heure (ms) de la dernière participation d'un membre actif. Quand tous ont voté, c'est
+ * l'instant à partir duquel la clôture « tous ont voté » est attendue (BAR-410 §5.3 et §5.4).
+ * `null` sans participation datée d'un membre actif.
+ */
+export function lastParticipationAt(
+  rows: readonly Pick<DecisionParticipationRow, 'voter_email' | 'created_at'>[],
+  memberEmails: readonly string[]
+): number | null {
+  const members = new Set(memberEmails)
+  let last: number | null = null
+  for (const row of rows) {
+    if (!members.has(row.voter_email)) continue
+    const time = new Date(row.created_at).getTime()
+    if (!Number.isNaN(time) && (last === null || time > last)) last = time
+  }
+  return last
+}
+
+/**
  * Participations → lignes au format attendu par `computeParticipation` : un membre « a voté »,
  * sans valeur (`vote: null`), rattaché par son e-mail de membre.
  */
