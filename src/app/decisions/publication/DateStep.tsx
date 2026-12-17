@@ -3,7 +3,7 @@ import { CalendarClock, TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { isoToParisInput } from '@/lib/paris-time'
+import { parisInputToIso } from '@/lib/paris-time'
 import { publicationDateIso, suggestedDeadlineIso, type PublicationContentDraft } from '@/lib/publications'
 import { ContentPreview } from './ContentPreview'
 import { publicationDateLabel } from './publication-ui'
@@ -13,13 +13,25 @@ interface DateStepProps {
   onChange: (patch: Partial<PublicationContentDraft>) => void
 }
 
+/** Échéance saisie (heure de Paris) → instant ISO ; null si vide ou illisible. */
+function customDeadlineIso(value: string): string | null {
+  try {
+    return parisInputToIso(value)
+  } catch {
+    return null
+  }
+}
+
 /**
  * Écran 3 : date de publication (date calendaire + heure de Paris, BAR-35) et
- * échéance de validation proposée la veille à 18:00, modifiable.
+ * échéance de validation proposée la veille à 18:00, modifiable. Les échéances
+ * s'affichent en toutes lettres à l'heure de Paris, jamais au format du champ (BAR-406).
  */
 export function DateStep({ content, onChange }: DateStepProps) {
   const pubIso = publicationDateIso(content)
   const suggested = suggestedDeadlineIso(pubIso)
+  // Échéance retenue : celle de l'auteur s'il l'a modifiée, sinon la proposée.
+  const deadline = content.deadline ? customDeadlineIso(content.deadline) : suggested
   const short = !!pubIso && !!suggested && new Date(pubIso).getTime() - Date.now() < 24 * 60 * 60 * 1000
   const notShared = content.media.filter((m) => m.shared === false).length
 
@@ -65,9 +77,10 @@ export function DateStep({ content, onChange }: DateStepProps) {
           <CalendarClock className="h-4 w-4" aria-hidden="true" />
           Échéance de validation
         </h2>
-        {suggested && !content.deadline && (
+        {deadline && (
+          // `data-testid` historique (contrat E2E BAR-216) : la phrase suit aussi une échéance modifiée.
           <p className="text-sm" data-testid="publication-deadline-suggestion">
-            Le groupe a jusqu’au {publicationDateLabel(suggested)} pour valider.
+            Le groupe a jusqu’au {publicationDateLabel(deadline)} pour valider.
           </p>
         )}
         {short && !content.deadline && (
@@ -80,25 +93,34 @@ export function DateStep({ content, onChange }: DateStepProps) {
           <Label htmlFor="decision-deadline" className="text-xs text-muted-foreground">
             Modifier l’échéance (facultatif)
           </Label>
-          <div className="flex gap-2">
-            <Input
-              id="decision-deadline"
-              type="datetime-local"
-              value={content.deadline}
-              onChange={(e) => onChange({ deadline: e.target.value })}
-              className="h-11 flex-1 text-base"
-              data-testid="decision-new-deadline"
-            />
-            {content.deadline && (
-              <Button variant="ghost" className="min-h-11" onClick={() => onChange({ deadline: '' })}>
-                Proposée
+          {/* Pleine largeur : un `datetime-local` ne rétrécit pas sous sa largeur de contenu et
+              poussait le bouton voisin hors du cadre à 375 px (comme « Décaler », BAR-406). */}
+          <Input
+            id="decision-deadline"
+            type="datetime-local"
+            value={content.deadline}
+            onChange={(e) => onChange({ deadline: e.target.value })}
+            className="h-11 w-full min-w-0 text-base"
+            data-testid="decision-new-deadline"
+          />
+          {/* Sans modification, la phrase ci-dessus donne déjà l'échéance proposée. */}
+          {content.deadline && (
+            <div className="flex items-center gap-2">
+              {suggested && (
+                <p className="min-w-0 text-xs text-muted-foreground" data-testid="publication-deadline-proposed">
+                  Proposée : {publicationDateLabel(suggested)}
+                </p>
+              )}
+              <Button
+                variant="ghost"
+                className="ml-auto min-h-11 shrink-0"
+                onClick={() => onChange({ deadline: '' })}
+                aria-label="Rétablir l’échéance proposée"
+                data-testid="publication-deadline-reset"
+              >
+                Rétablir
               </Button>
-            )}
-          </div>
-          {!content.deadline && suggested && (
-            <p className="text-xs text-muted-foreground">
-              Proposée : {isoToParisInput(suggested).replace('T', ' à ')}
-            </p>
+            </div>
           )}
         </div>
       </section>
