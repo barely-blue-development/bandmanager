@@ -8,22 +8,27 @@ import { VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
 
 const MAX_AVATARS = 6
 
+/**
+ * Pastille de statut, 14 px, décalée de 4 px hors de l'avatar : elle ne couvre plus la 2ᵉ initiale.
+ * `z-10` la garde au-dessus de l'avatar suivant dans la rangée empilée (Susan, BAR-461).
+ */
 function StatusDot({ status, isClosed }: { status: 'voted' | 'pending' | 'unknown'; isClosed: boolean }) {
   if (status === 'unknown') return null
   return (
     <span
       aria-hidden="true"
+      data-testid="participation-status-dot"
       className={cn(
-        'absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full ring-2 ring-background',
+        'absolute -bottom-1 -right-1 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-background',
         status === 'voted' ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
       )}
     >
       {status === 'voted' ? (
-        <Check className="h-3 w-3" />
+        <Check className="h-2.5 w-2.5" />
       ) : isClosed ? (
-        <Minus className="h-3 w-3" />
+        <Minus className="h-2.5 w-2.5" />
       ) : (
-        <Clock className="h-3 w-3" />
+        <Clock className="h-2.5 w-2.5" />
       )}
     </span>
   )
@@ -93,7 +98,9 @@ export function ParticipationSummary({
           onClick={() => setExpanded((v) => !v)}
           className="-mx-1 flex min-h-11 w-[calc(100%+0.5rem)] items-center gap-3 rounded-md px-1 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="flex -space-x-2" aria-hidden="true">
+          {/* Chevauchement de 2 px : à 8 px, l'avatar suivant mangeait la 2ᵉ initiale (« MW » lu « MV »).
+              `isolate` confine le `z-10` des pastilles à la rangée (Susan, BAR-461). */}
+          <span className="isolate flex -space-x-0.5" aria-hidden="true" data-testid="participation-avatars">
             {visible.map(({ member, status }) => (
               <span key={member.email} className="relative">
                 <Avatar className="h-8 w-8 ring-2 ring-background">

@@ -63,3 +63,61 @@ describe('ParticipationSummary — initiales des avatars', () => {
     expect(screen.queryByText('N')).not.toBeInTheDocument()
   })
 })
+
+// BAR-462 (avis de Susan, BAR-461) : avec deux initiales, la pastille de 16 px masquait le bas de la
+// 2ᵉ lettre ; dans la rangée empilée, l'avatar suivant coupait la pastille et mangeait la 2ᵉ lettre.
+describe('ParticipationSummary — pastille de statut et rangée empilée', () => {
+  // 8 membres : 6 avatars + « +2 ». « MW » et « WM » sont les paires que le chevauchement déformait.
+  const names = [
+    'Marie Weber',
+    'William Moreau',
+    'Nina Robert',
+    'Léo Martin',
+    'Sam Durand',
+    'Max Petit',
+    'Zoé Bernard',
+    'Paul Simon',
+  ]
+  const eight: DecisionParticipation = {
+    voted: 4,
+    total: 8,
+    members: names.map((name, i) => ({
+      member: { email: `m${i}@x.fr`, name, authUids: [`uid-${i}`] },
+      status: i < 4 ? 'pending' : 'voted',
+      vote: i < 4 ? null : 'approve',
+    })),
+    pendingNames: names.slice(0, 4),
+    complete: true,
+  }
+
+  it('pastille de 14 px, icône de 10 px, décalée de 4 px vers l’extérieur et au-dessus de l’avatar voisin', () => {
+    render(<ParticipationSummary participation={eight} />)
+    const dots = screen.getAllByTestId('participation-status-dot')
+    // 6 dans la rangée (6 avatars + « +2 ») et 8 dans la liste détaillée.
+    expect(dots).toHaveLength(14)
+    for (const dot of dots) {
+      expect(dot).toHaveClass('h-3.5', 'w-3.5', '-bottom-1', '-right-1', 'z-10', 'ring-2', 'ring-background')
+      // Une classe par assertion : `not.toHaveClass(a, b)` passerait dès qu'une seule manque.
+      for (const old of ['h-4', 'w-4', '-bottom-0.5', '-right-0.5']) expect(dot).not.toHaveClass(old)
+      expect(dot.querySelector('svg')).toHaveClass('h-2.5', 'w-2.5')
+    }
+  })
+
+  it('rangée empilée : chevauchement de 2 px et pastilles confinées à la rangée (isolate)', () => {
+    render(<ParticipationSummary participation={eight} />)
+    const row = screen.getByTestId('participation-avatars')
+    expect(row).toHaveClass('isolate', '-space-x-0.5')
+    expect(row).not.toHaveClass('-space-x-2')
+    expect(within(row).getAllByTestId('participation-status-dot')).toHaveLength(6)
+    expect(within(row).getByText('+2')).toBeInTheDocument()
+    expect(within(row).getByText('MW')).toBeInTheDocument()
+    expect(within(row).getByText('WM')).toBeInTheDocument()
+  })
+
+  it('décision close : même pastille, avec le tiret de « N’a pas voté »', () => {
+    render(<ParticipationSummary participation={eight} isClosed />)
+    const pending = within(screen.getByTestId('participation-avatars')).getAllByTestId('participation-status-dot')[0]
+    expect(pending).toHaveClass('h-3.5', 'w-3.5', 'bg-muted')
+    expect(pending.querySelector('svg')).toHaveClass('lucide-minus', 'h-2.5', 'w-2.5')
+  })
+})

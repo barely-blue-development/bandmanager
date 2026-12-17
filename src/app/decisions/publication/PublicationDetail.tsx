@@ -159,12 +159,7 @@ export function PublicationDetail({
       title: `${ids.size} élément${ids.size > 1 ? 's' : ''} mis en OK`,
       duration: ALL_OK_UNDO_MS,
       action: (
-        <ToastAction
-          altText="Annuler « Tout est OK »"
-          className="min-h-11"
-          onClick={undoAllOk}
-          data-testid="all-ok-undo"
-        >
+        <ToastAction altText="Annuler « Tout est OK »" onClick={undoAllOk} data-testid="all-ok-undo">
           Annuler
         </ToastAction>
       ),
