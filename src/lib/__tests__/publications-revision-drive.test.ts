@@ -1,5 +1,5 @@
 // BAR-465 : médias Drive relus (drive-media/check) juste avant « Marquer comme publié »,
-// au mieux, pour que la base voie un fichier modifié depuis la validation.
+// au mieux et dans un délai borné, pour que la base voie un fichier modifié depuis la validation.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -10,10 +10,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: mocks.rpc } }))
 vi.mock('@/lib/drive-media', () => ({ checkDriveFiles: mocks.checkDriveFiles }))
 
-import { markPublicationPublished, refreshDriveRevisions } from '@/lib/publications'
+import { DRIVE_CHECK_TIMEOUT_MS, markPublicationPublished, refreshDriveRevisions } from '@/lib/publications'
 
 const A = 'aaaaaaaaaaa'
 const B = 'bbbbbbbbbbb'
+const DELAI = { timeoutMs: DRIVE_CHECK_TIMEOUT_MS }
 
 beforeEach(() => {
   mocks.rpc.mockReset().mockResolvedValue({ data: null, error: null })
@@ -33,7 +34,7 @@ describe('refreshDriveRevisions', () => {
       { id: 'ddddddddddd', status: 'non_partage' },
     ])
     expect(await refreshDriveRevisions([A, B, 'ccccccccccc', 'ddddddddddd'])).toEqual([B])
-    expect(mocks.checkDriveFiles).toHaveBeenCalledWith([A, B, 'ccccccccccc', 'ddddddddddd'])
+    expect(mocks.checkDriveFiles).toHaveBeenCalledWith([A, B, 'ccccccccccc', 'ddddddddddd'], DELAI)
   })
 
   it('aucun média : aucun appel', async () => {
@@ -45,12 +46,17 @@ describe('refreshDriveRevisions', () => {
     mocks.checkDriveFiles.mockRejectedValueOnce(new Error('drive-media: unavailable'))
     await expect(refreshDriveRevisions([A])).resolves.toEqual([])
   })
+
+  it('attente bornée : le bouton n’attend pas le délai global des requêtes (20 s)', () => {
+    expect(DRIVE_CHECK_TIMEOUT_MS).toBeGreaterThan(0)
+    expect(DRIVE_CHECK_TIMEOUT_MS).toBeLessThanOrEqual(10_000)
+  })
 })
 
 describe('markPublicationPublished', () => {
   it('relit les médias de la version avant l’appel à la base', async () => {
     await markPublicationPublished('d1', ' https://instagram.com/p/x ', [A, B])
-    expect(mocks.checkDriveFiles).toHaveBeenCalledWith([A, B])
+    expect(mocks.checkDriveFiles).toHaveBeenCalledWith([A, B], DELAI)
     expect(mocks.rpc).toHaveBeenCalledWith('mark_publication_published', {
       p_decision_id: 'd1',
       p_published_url: 'https://instagram.com/p/x',
@@ -60,7 +66,8 @@ describe('markPublicationPublished', () => {
     )
   })
 
-  it('Drive ne répond pas : l’appel part quand même, la base tranche', async () => {
+  it('Drive ne répond pas, ou pas dans le délai : l’appel part quand même, la base tranche', async () => {
+    // checkDriveFiles échoue comme « indisponible » quand le délai est dépassé (requête abandonnée).
     mocks.checkDriveFiles.mockRejectedValueOnce(new Error('drive-media: unavailable'))
     await markPublicationPublished('d1', null, [A])
     expect(mocks.rpc).toHaveBeenCalledTimes(1)

@@ -88,6 +88,19 @@ describe('checkDriveFiles', () => {
     expect(mocks.invoke).toHaveBeenCalledWith('drive-media/check', { body: [ID] })
   })
 
+  it('délai maximal transmis seulement quand il est demandé (BAR-490)', async () => {
+    mocks.invoke.mockResolvedValue({ data: { results: [] }, error: null })
+    await checkDriveFiles([ID], { timeoutMs: 8000 })
+    expect(mocks.invoke).toHaveBeenLastCalledWith('drive-media/check', { body: [ID], timeout: 8000 })
+    await checkDriveFiles([ID])
+    expect(mocks.invoke).toHaveBeenLastCalledWith('drive-media/check', { body: [ID] })
+  })
+
+  it('délai dépassé : erreur « indisponible »', async () => {
+    mocks.invoke.mockResolvedValue({ data: null, error: new Error('FunctionsFetchError: aborted') })
+    await expect(checkDriveFiles([ID], { timeoutMs: 8000 })).rejects.toMatchObject({ kind: 'unavailable' })
+  })
+
   it('aucun id valide : aucun appel', async () => {
     expect(await checkDriveFiles(['../x'])).toEqual([])
     expect(mocks.invoke).not.toHaveBeenCalled()

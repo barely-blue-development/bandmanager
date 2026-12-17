@@ -229,17 +229,22 @@ export type DriveCheckResult = {
   revision?: 'enregistree' | 'indisponible' | 'non_enregistree'
 }
 
-/** État de partage de 1 à 25 fichiers (alerte à l'auteur, BAR-214). */
-export async function checkDriveFiles(fileIds: string[]): Promise<DriveCheckResult[]> {
+/**
+ * État de partage de 1 à 25 fichiers (alerte à l'auteur, BAR-214).
+ * `timeoutMs` : délai maximal de l'appel ; au-delà, la requête est abandonnée et
+ * la fonction échoue comme si Drive était indisponible (BAR-490).
+ */
+export async function checkDriveFiles(
+  fileIds: string[],
+  options: { timeoutMs?: number } = {}
+): Promise<DriveCheckResult[]> {
   const ids = [...new Set(fileIds)].filter(isValidDriveFileId)
   if (ids.length === 0) return []
   if (ids.length > 25) throw new Error('drive-media: 25 fichiers au maximum')
   if (isE2EMode()) return ids.map((id) => ({ id, status: isE2EPrivateFile(id) ? 'non_partage' : 'ok' }))
   const { data, error } = await supabase.functions.invoke<{ results: DriveCheckResult[] }>(
     'drive-media/check',
-    {
-      body: ids,
-    }
+    options.timeoutMs ? { body: ids, timeout: options.timeoutMs } : { body: ids }
   )
   if (error || !data) throw new DriveThumbnailError('unavailable')
   return data.results

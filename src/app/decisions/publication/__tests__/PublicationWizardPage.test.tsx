@@ -39,6 +39,7 @@ vi.mock('@/lib/publications', async (importOriginal) => ({
 }))
 
 import { PublicationWizardPage, SENT_WARNING_TOAST_MS } from '../PublicationWizardPage'
+import { DRIVE_CHECK_TIMEOUT_MS } from '@/lib/publications'
 
 const KEY = publicationDraftKey('uid-ines', 'new')
 
@@ -285,7 +286,7 @@ describe('PublicationWizardPage (BAR-214)', () => {
       fireEvent.click(screen.getByTestId('decision-publish'))
       await waitFor(() => expect(screen.getByText('fiche publication')).toBeInTheDocument())
       expect(checkDriveFiles).toHaveBeenCalledTimes(1)
-      expect(checkDriveFiles).toHaveBeenCalledWith(['photo1aaaaaa'])
+      expect(checkDriveFiles).toHaveBeenCalledWith(['photo1aaaaaa'], { timeoutMs: DRIVE_CHECK_TIMEOUT_MS })
       const checkedAt = checkDriveFiles.mock.invocationCallOrder[0]
       expect(checkedAt).toBeLessThan(savePublication.mock.invocationCallOrder[0])
       expect(checkedAt).toBeLessThan(submitPublication.mock.invocationCallOrder[0])

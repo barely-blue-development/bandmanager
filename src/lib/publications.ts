@@ -570,17 +570,25 @@ export async function approveRemainingElements(decisionId: string, versionId: st
 }
 
 /**
+ * Délai maximal de la relecture des médias Drive avant l'envoi au vote ou « Marquer publiée »
+ * (BAR-465, même valeur que BAR-490). Au-delà, la requête est abandonnée et l'action part
+ * quand même ; sans lui, le bouton attendrait jusqu'au délai global des requêtes (20 s).
+ */
+export const DRIVE_CHECK_TIMEOUT_MS = 8000
+
+/**
  * BAR-465 : relit les médias Drive (drive-media/check) juste avant l'envoi au vote ou le
  * marquage « publiée », pour que la base compare avec leur révision courante, enregistrée
- * par le serveur. Au mieux : si Drive ou la fonction ne répondent pas, rien n'est levé,
- * l'action part quand même et la base tranche avec ce qu'elle connaît.
+ * par le serveur. Au mieux : si Drive ou la fonction ne répondent pas, ou pas dans les
+ * `DRIVE_CHECK_TIMEOUT_MS`, rien n'est levé, l'action part quand même et la base tranche
+ * avec ce qu'elle connaît.
  * Rend les ids dont Google ne donne pas de révision (`revision: 'indisponible'`) : un
  * changement de ces fichiers ne pourra pas être détecté.
  */
 export async function refreshDriveRevisions(driveFileIds: readonly string[]): Promise<string[]> {
   if (driveFileIds.length === 0) return []
   try {
-    const results = await checkDriveFiles([...driveFileIds])
+    const results = await checkDriveFiles([...driveFileIds], { timeoutMs: DRIVE_CHECK_TIMEOUT_MS })
     return results.filter((r) => r.revision === 'indisponible').map((r) => r.id)
   } catch {
     return []
@@ -591,7 +599,7 @@ export async function refreshDriveRevisions(driveFileIds: readonly string[]): Pr
  * Marque la publication comme publiée. BAR-465 : les médias Drive de la version sont relus
  * juste avant (drive-media/check), pour qu'un fichier modifié depuis la validation soit vu
  * par la base, qui refuse alors avec `publication_media_changed`. Au mieux : si Drive ne
- * répond pas, l'appel part quand même et la base tranche.
+ * répond pas à temps, l'appel part quand même et la base tranche.
  */
 export async function markPublicationPublished(
   decisionId: string,
