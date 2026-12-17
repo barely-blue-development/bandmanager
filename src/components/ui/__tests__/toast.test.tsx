@@ -2,6 +2,7 @@
 // bouton retour. Elle s'affiche désormais en bas, au-dessus de la navigation basse, et au-dessus
 // d'une barre d'action fixée en bas quand il y en a une (--bottom-bar-h, revue B1).
 // BAR-432 : relief en thème sombre (Susan) et glissement quand la barre d'action bouge (S4).
+// BAR-462 : bouton d'action à 44 px de haut, quel que soit l'écran qui l'utilise (Susan, BAR-461).
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { Toast, ToastAction, ToastProvider, ToastTitle, ToastViewport } from '../toast'
@@ -59,6 +60,12 @@ describe('Toast — thème sombre (BAR-432)', () => {
     expect(toast).toHaveClass('bg-background', 'dark:bg-secondary', 'dark:border-muted-foreground/30')
     // Le bouton garde un contour visible sur ce fond (sa bordure par défaut est aussi `secondary`).
     expect(action).toHaveClass('dark:border-muted-foreground/30', 'dark:hover:bg-muted-foreground/20')
+  })
+
+  it('« Annuler » : cible tactile de 44 px dans toutes les notifications (Susan, BAR-461)', () => {
+    const { action } = renderToast('default')
+    expect(action).toHaveClass('min-h-11')
+    expect(action).not.toHaveClass('h-8')
   })
 
   it('variante destructive inchangée', () => {
