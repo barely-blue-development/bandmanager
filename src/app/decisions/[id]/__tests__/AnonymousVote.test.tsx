@@ -234,11 +234,28 @@ describe('Vote anonyme — fiche ouverte, avant le vote (BAR-413, S1)', () => {
     expect(document.body.textContent).not.toMatch(FORBIDDEN)
   })
 
-  it('la 2e ligne de l’encadré disparaît dès le 3e vote, sans compte à rebours', async () => {
+  /** Lignes de l'encadré « Résultat affiché après la clôture. », dans l'ordre, insécables lues comme des espaces. */
+  const pendingLines = () =>
+    Array.from(screen.getByTestId('anonymous-result-pending').querySelectorAll('p'), (p) => p.textContent?.replace(/\u00a0/g, ' '))
+
+  it('ligne d’aide sur l’unanimité juste sous « Résultat affiché après la clôture. », la ligne du seuil en dernier (BAR-497)', async () => {
+    await renderPage(anonymousDecision())
+    expect(pendingLines()).toEqual([
+      'Résultat affiché après la clôture.',
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.',
+      "Il faut au moins 3 votants pour qu'un résultat soit publié.",
+    ])
+  })
+
+  it('la ligne du seuil disparaît dès le 3e vote, sans compte à rebours ; la ligne d’aide reste', async () => {
     db.participations = ['leo@example.com', 'max@example.com', 'nina@example.com'].map(participation)
     await renderPage(anonymousDecision())
     expect(screen.getByTestId('participation-count')).toHaveTextContent('3/5 ont voté')
     expect(screen.getByTestId('anonymous-result-pending')).not.toHaveTextContent('Il faut au moins 3 votants')
+    expect(pendingLines()).toEqual([
+      'Résultat affiché après la clôture.',
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.',
+    ])
   })
 
   it('participation : « A voté » / « En attente », jamais la valeur', async () => {
