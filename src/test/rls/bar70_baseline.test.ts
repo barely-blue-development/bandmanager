@@ -85,24 +85,25 @@ const PROD_04_12 = {
 // Puis 20261212200150_decisions_lot4_brouillons_durcissement (BAR-222) : appliquée
 // sur la base de test le 12/12/2026 à la même version (après 200200, déjà en place) ;
 // total 5f4b05944d39c82bd73a0034cfaf9b0d, identique au rejeu PGlite composante par composante.
+// Puis 20261216120000_decisions_revision_drive (BAR-224) : appliquée sur la base de
+// test le 16/12/2026 à la même version ; total 9298b1bf1c63445419997967557182ef,
+// identique au rejeu PGlite composante par composante.
 // Puis 20261217120000 et 20261217120100 (BAR-410, lot 5 vote anonyme) ; la requête
 // d'empreinte couvre aussi le schéma private (les lignes du schéma public sont
-// inchangées : 5f4b0594… sans le lot 5). Valeurs ci-dessous = rejeu PGlite de ce
-// dossier. La base de test porte en plus 20261216120000 (BAR-224, pas encore sur
-// dev) : relevée le 17/12/2026 après application du lot 5 aux mêmes versions,
-// total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
-// « dossier + BAR-224 » composante par composante. La branche fusionnée en second
-// reprend les valeurs de la base de test.
+// inchangées : 5f4b0594… sans le lot 5). Valeurs ci-dessous = base de test relevée
+// le 17/12/2026 avec BAR-224 et le lot 5 aux mêmes versions (historique identique
+// au dossier) : total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
+// de ce dossier composante par composante.
 const BASE_TEST_08_12 = {
-  colonnes: '1fb878c6925bcbfb0dd94d361f7285a0',
-  contraintes: 'b291e22539f56b138c981e74c944453c',
-  fonctions: 'e9d6a0fc1714e15ed37331c563008f85',
-  index: '15fe75fdab8678a05af04562d51442a8',
+  colonnes: '46c53bc706a24e348bda8cf3ff5ecd61',
+  contraintes: '11681ce7365ea57109335e230a731ad4',
+  fonctions: '7625bf2f73954d599767710273f1fa62',
+  index: '94a12defe3106a195b0fe061df04d835',
   politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
-  'rls+droits tables': '2a691960f2916bf1311b8f7a0c6d2909',
+  'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
   triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: 'd0f6b1e2f538b945ef913580a198ea08',
+  total: 'c286a33d92d2a44351af950e7bdad1fc',
 }
 
 async function baseVierge() {

@@ -53,7 +53,13 @@ export type PublicationElement = Omit<
 export type ElementVote = Database['public']['Tables']['decision_element_votes']['Row']
 
 /** État serveur d'un élément (vue decision_element_states). */
-export type ServerElementStatus = 'pending' | 'changes_requested' | 'validated' | 'blocked'
+/** content_changed (BAR-224) : média modifié dans Drive depuis son envoi au vote. */
+export type ServerElementStatus =
+  | 'pending'
+  | 'changes_requested'
+  | 'validated'
+  | 'blocked'
+  | 'content_changed'
 
 export interface ElementState {
   element_id: string
@@ -75,6 +81,7 @@ export type PublicationStateValue =
   | 'draft'
   | 'in_review'
   | 'blocked'
+  | 'content_changed'
   | 'changes_requested'
   | 'ready'
   | 'deadline_passed'
@@ -152,6 +159,7 @@ export function elementDisplayState(
     case 'blocked':
       return 'blocked'
     case 'changes_requested':
+    case 'content_changed':
       return 'to_revise'
     case 'validated':
       return 'validated'
