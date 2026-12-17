@@ -39,6 +39,11 @@ insert into public.app_user_identities (auth_uid, email) values
   ('00000000-0000-0000-0000-000000213301', 'm3@bar213tap.test'),
   ('00000000-0000-0000-0000-000000213f01', 'x@bar213tap.test')
 on conflict (auth_uid) do nothing;
+-- BAR-224 : révisions déjà lues par drive-media (sinon aucun vote de média
+-- n'est reporté). Scénarios dédiés : src/test/rls/bar224.test.ts.
+insert into public.drive_file_revisions (drive_file_id, revision) values
+  ('drivePhoto1_AAAAAAAA', 'h:rev1'), ('drivePhoto2_BBBBBBBB', 'h:rev1')
+on conflict (drive_file_id) do nothing;
 
 create function pg_temp.login(p_uid uuid) returns void language sql as $$
   select set_config('request.jwt.claims',

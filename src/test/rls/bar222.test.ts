@@ -61,7 +61,7 @@ async function as<T>(db: PGlite, who: string, fn: () => Promise<T>) {
   }
 }
 
-const val = async <T,>(db: PGlite, sql: string, params: unknown[] = []) =>
+const val = async <T>(db: PGlite, sql: string, params: unknown[] = []) =>
   ((await db.query<{ v: T }>(sql, params)).rows[0]?.v ?? null) as T | null
 
 async function refus(p: Promise<unknown>, code: string | RegExp) {
@@ -82,30 +82,41 @@ interface Sauvee {
   title: string
 }
 const enregistrer = (db: PGlite, content: unknown, opts: { decision?: string; title?: string | null } = {}) =>
-  as(db, U_AUTEUR, async () =>
-    (
-      await db.query<{ v: Sauvee }>(`select public.save_publication($1, $2, $3::jsonb) as v`, [
-        opts.decision ?? null,
-        opts.title === undefined ? 'Post du concert' : opts.title,
-        JSON.stringify(content),
-      ])
-    ).rows[0].v,
+  as(
+    db,
+    U_AUTEUR,
+    async () =>
+      (
+        await db.query<{ v: Sauvee }>(`select public.save_publication($1, $2, $3::jsonb) as v`, [
+          opts.decision ?? null,
+          opts.title === undefined ? 'Post du concert' : opts.title,
+          JSON.stringify(content),
+        ])
+      ).rows[0].v
   )
 const envoyer = (db: PGlite, d: string, v: string) =>
   as(db, U_AUTEUR, () => db.query(`select public.submit_publication($1, $2)`, [d, v]))
 const el = (db: PGlite, version: string, kind: string) =>
-  val<string>(db, `select id as v from public.decision_elements where version_id = $1 and kind::text = $2`, [version, kind])
+  val<string>(db, `select id as v from public.decision_elements where version_id = $1 and kind::text = $2`, [
+    version,
+    kind,
+  ])
 const commenter = (db: PGlite, who: string, d: string, v: string | null, e: string | null, texte = 'Avis') =>
   as(db, who, () =>
     val<string>(
       db,
       `insert into public.decision_comments (decision_id, version_id, element_id, user_id, content)
        values ($1, $2, $3, $4, $5) returning id as v`,
-      [d, v, e, who, texte],
-    ),
+      [d, v, e, who, texte]
+    )
   )
 const lit = (db: PGlite, who: string, commentId: string) =>
-  as(db, who, async () => (await db.query(`select 1 from public.decision_comments where id = $1`, [commentId])).rows.length)
+  as(
+    db,
+    who,
+    async () =>
+      (await db.query(`select 1 from public.decision_comments where id = $1`, [commentId])).rows.length
+  )
 const titreDecision = (db: PGlite, who: string, d: string) =>
   as(db, who, () => val<string>(db, `select title as v from public.decisions where id = $1`, [d]))
 
@@ -114,6 +125,10 @@ async function base() {
   await db.exec(SHELL)
   for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
   await db.exec(MEMBRES)
+  // BAR-224 : révision déjà lue par drive-media, pour que le report s'applique.
+  await db.exec(
+    `insert into public.drive_file_revisions (drive_file_id, revision) values ('drivePhoto1_AAAAAAAA', 'h:rev1')`
+  )
   return db
 }
 
@@ -170,13 +185,21 @@ describe('BAR-222 : commentaires d’une version brouillon', () => {
     const c = (await commenter(db, U_M1, p.d, p.v1, e1))!
     await refus(
       as(db, U_M1, () =>
-        db.query(`update public.decision_comments set version_id = $2, element_id = $3 where id = $1`, [c, p.v2, e2]),
+        db.query(`update public.decision_comments set version_id = $2, element_id = $3 where id = $1`, [
+          c,
+          p.v2,
+          e2,
+        ])
       ),
-      /row-level security/,
+      /row-level security/
     )
     // Modifier son texte reste possible.
-    await as(db, U_M1, () => db.query(`update public.decision_comments set content = 'Corrigé' where id = $1`, [c]))
-    expect(await val<string>(db, `select content as v from public.decision_comments where id = $1`, [c])).toBe('Corrigé')
+    await as(db, U_M1, () =>
+      db.query(`update public.decision_comments set content = 'Corrigé' where id = $1`, [c])
+    )
+    expect(
+      await val<string>(db, `select content as v from public.decision_comments where id = $1`, [c])
+    ).toBe('Corrigé')
   })
 })
 
@@ -192,7 +215,9 @@ describe('BAR-222 : titre d’une nouvelle version', () => {
     expect(p.s2.title).toBe('Titre de la v2')
     expect(await titreDecision(db, U_M1, p.d)).toBe('Post du concert')
     expect(await titreDecision(db, U_AUTEUR, p.d)).toBe('Post du concert')
-    expect(await val<string>(db, `select title as v from public.decision_versions where id = $1`, [p.v2])).toBe('Titre de la v2')
+    expect(
+      await val<string>(db, `select title as v from public.decision_versions where id = $1`, [p.v2])
+    ).toBe('Titre de la v2')
 
     // Nouvel enregistrement sans titre : le titre du brouillon est gardé ; avec un titre, il change.
     const s3 = await enregistrer(db, contenu('Légende v2 bis'), { decision: p.d, title: null })
@@ -240,21 +265,21 @@ describe('BAR-222 : carried_from', () => {
     const report = await val<string>(
       db,
       `select carried_from::text as v from public.decision_element_votes where element_id = $1`,
-      [m2],
+      [m2]
     )
     expect(report).toBeTruthy()
     await refus(
       as(db, U_M1, () =>
-        db.query(`update public.decision_element_votes set carried_from = null where element_id = $1`, [m2]),
+        db.query(`update public.decision_element_votes set carried_from = null where element_id = $1`, [m2])
       ),
-      /permission denied/,
+      /permission denied/
     )
     await as(db, U_M1, () =>
-      db.query(`select public.cast_element_vote($1, $2, $3, 'change', 'Recadrer')`, [p.d, p.v2, m2]),
+      db.query(`select public.cast_element_vote($1, $2, $3, 'change', 'Recadrer')`, [p.d, p.v2, m2])
     )
     const r = await db.query<{ value: string; carried_from: string | null }>(
       `select value::text as value, carried_from from public.decision_element_votes where element_id = $1`,
-      [m2],
+      [m2]
     )
     expect(r.rows).toEqual([{ value: 'change', carried_from: null }])
   })

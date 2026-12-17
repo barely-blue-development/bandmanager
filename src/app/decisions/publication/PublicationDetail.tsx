@@ -37,7 +37,7 @@ import { publicationOutcome } from './publication-ui'
 /** Délai d'annulation de « Tout est OK » : la base ne retire pas un vote, on attend avant d'envoyer. */
 export const ALL_OK_UNDO_MS = 6000
 
-const OPEN_STATES = new Set(['in_review', 'blocked', 'changes_requested', 'ready'])
+const OPEN_STATES = new Set(['in_review', 'blocked', 'content_changed', 'changes_requested', 'ready'])
 
 function DetailSkeleton() {
   return (

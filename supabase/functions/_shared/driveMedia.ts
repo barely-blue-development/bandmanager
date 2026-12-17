@@ -19,20 +19,21 @@
 //   Seule exception (BAR-231) : le NOM D'HÔTE d'un thumbnailLink refusé par
 //   le motif strict, sans chemin ni requête, pour repérer un nouvel hôte Google.
 // - Jamais de files.list ni de recherche (§9, question 1).
+//
+// BAR-224 : révision du fichier (headRevisionId, à défaut md5Checksum) lue
+// ici, côté serveur, et enregistrée en base (drive_media_record_revisions,
+// service_role) après le contrôle du membre. Le client ne la fournit jamais ;
+// /check lui dit seulement si elle a été enregistrée (revision : enregistree,
+// indisponible, non_enregistree). Jamais journalisée (ni id ni révision).
 
 import { createRequestId } from './errors.ts'
 import { type TokenProvider } from './googleServiceAccount.ts'
-import {
-  buildCorsHeaders,
-  isSafeDriveFileId,
-  parseDriveThumbSize,
-  type DriveThumbSize,
-} from './security.ts'
+import { buildCorsHeaders, isSafeDriveFileId, parseDriveThumbSize, type DriveThumbSize } from './security.ts'
 
 export const DRIVE_FILES_ENDPOINT = 'https://www.googleapis.com/drive/v3/files/'
 /** Champs minimaux : ni owners, ni permissions, ni nom de fichier (B4). */
 export const DRIVE_FILE_FIELDS =
-  'id,mimeType,trashed,hasThumbnail,thumbnailLink,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height,durationMillis)'
+  'id,mimeType,trashed,hasThumbnail,thumbnailLink,headRevisionId,md5Checksum,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height,durationMillis)'
 /** Hôtes de miniature acceptés (BAR-231), comparés à `new URL(lien).hostname`. */
 export const THUMB_HOST_PATTERN = /^lh[0-9]{1,2}\.googleusercontent\.com$/
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -131,6 +132,8 @@ async function googleErrorReason(res: Response): Promise<string | null> {
 
 export type DriveFileMeta = {
   mimeType?: string
+  headRevisionId?: string
+  md5Checksum?: string
   trashed?: boolean
   hasThumbnail?: boolean
   thumbnailLink?: string
@@ -138,15 +141,42 @@ export type DriveFileMeta = {
   videoMediaMetadata?: { width?: number; height?: number; durationMillis?: string | number }
 }
 
+/**
+ * BAR-224 : état de la révision d'un fichier lu (statut ok ou
+ * traitement_en_cours). enregistree : connue et enregistrée en base ;
+ * indisponible : Google n'en donne pas (fichier Google Docs natif, raccourci…),
+ * l'observation est enregistrée sans révision ; non_enregistree : la base n'a
+ * pas pu l'enregistrer.
+ */
+export type DriveRevisionState = 'enregistree' | 'indisponible' | 'non_enregistree'
+
 export type DriveCheckResult = {
   id: string
   status: DriveCheckStatus
+  revision?: DriveRevisionState
   kind?: 'image' | 'video' | 'autre'
   mimeType?: string
   width?: number
   height?: number
   durationMs?: number
 }
+
+/** Révision enregistrée en base, comme la contrainte de drive_file_revisions. */
+export const REVISION_PATTERN = /^[hm]:[A-Za-z0-9._+/=-]{1,200}$/
+
+/**
+ * Révision lue chez Google, traitée comme non fiable : 'h:' + headRevisionId,
+ * à défaut 'm:' + md5Checksum (32 hex), sinon null (révision indisponible).
+ */
+export function driveRevision(file: DriveFileMeta): string | null {
+  const head = typeof file.headRevisionId === 'string' ? `h:${file.headRevisionId}` : null
+  if (head && REVISION_PATTERN.test(head)) return head
+  const md5 = typeof file.md5Checksum === 'string' ? file.md5Checksum.toLowerCase() : null
+  if (md5 && /^[0-9a-f]{32}$/.test(md5)) return `m:${md5}`
+  return null
+}
+
+export type DriveRevisionRecord = { id: string; revision: string | null }
 
 function positiveInt(v: unknown): number | undefined {
   const n = typeof v === 'string' ? Number(v) : v
@@ -156,7 +186,8 @@ function positiveInt(v: unknown): number | undefined {
 /** Métadonnées utiles à l'aperçu, sans thumbnailLink ni nom (B5). */
 export function toCheckResult(id: string, file: DriveFileMeta): DriveCheckResult {
   if (file.trashed === true) return { id, status: 'introuvable' }
-  const mimeType = typeof file.mimeType === 'string' && file.mimeType.length <= 255 ? file.mimeType : undefined
+  const mimeType =
+    typeof file.mimeType === 'string' && file.mimeType.length <= 255 ? file.mimeType : undefined
   const kind = mimeType?.startsWith('image/') ? 'image' : mimeType?.startsWith('video/') ? 'video' : 'autre'
   if (kind === 'video' && !file.thumbnailLink) return { id, status: 'traitement_en_cours', kind, mimeType }
 
@@ -229,7 +260,11 @@ export async function readLimited(
 }
 
 /** Exécute fn sur chaque élément avec au plus `limit` appels simultanés, ordre conservé. */
-export async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+export async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
   const results = new Array<R>(items.length)
   let next = 0
   async function worker() {
@@ -320,6 +355,8 @@ export type DriveMediaLogEntry = {
   error?: string
   /** Nom d'hôte seul d'un thumbnailLink refusé (BAR-231), jamais le chemin. */
   rejectedHost?: string
+  /** BAR-224 : la base n'a pas enregistré la révision (jamais l'id ni la révision). */
+  revisionRecord?: 'echec'
 }
 
 export type DriveMediaDeps = {
@@ -329,6 +366,11 @@ export type DriveMediaDeps = {
   /** null = secret absent ou illisible → 503. */
   tokens: TokenProvider | null
   fetchImpl: typeof fetch
+  /**
+   * BAR-224 : enregistre les révisions lues (service_role, appelé seulement
+   * après authenticate). Lève une erreur en cas d'échec. Absent → non_enregistree.
+   */
+  recordRevisions?: (items: DriveRevisionRecord[]) => Promise<void>
   log?: (entry: DriveMediaLogEntry) => void
   now?: () => number
 }
@@ -359,6 +401,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
     let route: DriveMediaLogEntry['route'] = 'other'
     let rejectedHost: string | null = null
+    let revisionFailed = false
     const finish = (res: Response, error?: string) => {
       log({
         requestId,
@@ -367,14 +410,33 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
         ms: now() - started,
         ...(error ? { error } : {}),
         ...(rejectedHost ? { rejectedHost } : {}),
+        ...(revisionFailed ? { revisionRecord: 'echec' as const } : {}),
       })
       return res
+    }
+
+    /** Enregistre les révisions lues ; false (et journal) si la base refuse. */
+    async function record(items: DriveRevisionRecord[]): Promise<boolean> {
+      if (items.length === 0) return true
+      if (!deps.recordRevisions) {
+        revisionFailed = true
+        return false
+      }
+      try {
+        await deps.recordRevisions(items)
+        return true
+      } catch {
+        revisionFailed = true
+        return false
+      }
     }
 
     try {
       if (req.method === 'OPTIONS') {
         route = 'preflight'
-        return finish(new Response(null, { status: 204, headers: { ...common, 'Access-Control-Max-Age': '600' } }))
+        return finish(
+          new Response(null, { status: 204, headers: { ...common, 'Access-Control-Max-Age': '600' } })
+        )
       }
 
       const url = new URL(req.url)
@@ -417,9 +479,14 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
       const meta = await getFileMeta(deps.fetchImpl, tokens, token, fileId)
       if (!meta.ok) {
-        return meta.state === 'non_partage' ? json({ error: 'not_shared' }, 404) : json({ error: 'unavailable' }, 503)
+        return meta.state === 'non_partage'
+          ? json({ error: 'not_shared' }, 404)
+          : json({ error: 'unavailable' }, 503)
       }
       if (meta.file.trashed === true) return json({ error: 'not_found' }, 404)
+      // BAR-224 : chaque affichage d'une miniature fait voir à la base une
+      // éventuelle nouvelle révision. Au mieux : un échec n'empêche pas l'image.
+      await record([{ id: fileId, revision: driveRevision(meta.file) }])
       if (!meta.file.thumbnailLink) return json({ error: 'no_thumbnail' }, 404)
 
       const thumbUrl = buildThumbnailUrl(meta.file.thumbnailLink, size)
@@ -487,7 +554,8 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
     async function check(request: Request): Promise<Response> {
       const declared = Number(request.headers.get('Content-Length') ?? '')
-      if (Number.isFinite(declared) && declared > MAX_CHECK_BODY_BYTES) return json({ error: 'invalid_body' }, 400)
+      if (Number.isFinite(declared) && declared > MAX_CHECK_BODY_BYTES)
+        return json({ error: 'invalid_body' }, 400)
       const raw = await readLimited(request.body, MAX_CHECK_BODY_BYTES)
       if (!raw) return json({ error: 'invalid_body' }, 400)
       let parsed: unknown
@@ -508,11 +576,26 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
       const deadline = timeoutSignal(CHECK_DEADLINE_MS)
       try {
-        const results = await mapWithConcurrency(ids, CHECK_CONCURRENCY, async (id): Promise<DriveCheckResult> => {
-          if (deadline.signal.aborted) return { id, status: 'indisponible' }
-          const meta = await getFileMeta(deps.fetchImpl, tokens, token, id, deadline.signal)
-          return meta.ok ? toCheckResult(id, meta.file) : { id, status: meta.state }
-        })
+        const revisions = new Map<string, string | null>()
+        const results = await mapWithConcurrency(
+          ids,
+          CHECK_CONCURRENCY,
+          async (id): Promise<DriveCheckResult> => {
+            if (deadline.signal.aborted) return { id, status: 'indisponible' }
+            const meta = await getFileMeta(deps.fetchImpl, tokens, token, id, deadline.signal)
+            if (!meta.ok) return { id, status: meta.state }
+            const result = toCheckResult(id, meta.file)
+            if (result.status === 'ok' || result.status === 'traitement_en_cours')
+              revisions.set(id, driveRevision(meta.file))
+            return result
+          }
+        )
+        // BAR-224 : un seul appel à la base pour tous les fichiers lus.
+        const recorded = await record([...revisions].map(([id, revision]) => ({ id, revision })))
+        for (const r of results) {
+          if (!revisions.has(r.id)) continue
+          r.revision = !recorded ? 'non_enregistree' : revisions.get(r.id) ? 'enregistree' : 'indisponible'
+        }
         return json({ results }, 200)
       } finally {
         deadline.done()

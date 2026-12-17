@@ -1,11 +1,9 @@
-import { Check, Loader2 } from 'lucide-react'
-
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { DecisionVoteState } from '@/hooks/useDecisionVote'
 import { VOTE_CONFIG } from '@/lib/decisions'
-import { cn } from '@/lib/utils'
-import { VOTE_ICONS, VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
+import { PrivacyBadge } from '../PrivacyBadge'
+import { ApproveRejectBallot } from './ballots/BallotInputs'
 
 interface VoteCardProps {
   state: DecisionVoteState
@@ -27,38 +25,21 @@ export function VoteCard({ state, isClosed, versionNumber = null }: VoteCardProp
 
   return (
     <Card>
-      <CardHeader className="p-4 pb-3">
+      {/* Le bulletin rappelle le mode, nominatif compris : les autres verront ce choix (spec Susan BAR-409 §4.1). */}
+      <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0 p-4 pb-3">
         <CardTitle className="text-base font-semibold">
           Ton vote{versionNumber !== null && <span className="font-normal text-muted-foreground"> · V{versionNumber}</span>}
         </CardTitle>
+        <PrivacyBadge privacy="nominative" className="shrink-0" />
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0">
         {!isClosed && (
-          <div role="group" aria-label="Ton vote" className="grid grid-cols-3 gap-2">
-            {VOTE_ORDER.map((value) => {
-              const selected = vote === value
-              const sending = pending === value
-              const Icon = sending ? Loader2 : selected ? Check : VOTE_ICONS[value]
-              return (
-                <Button
-                  key={value}
-                  type="button"
-                  variant="outline"
-                  aria-pressed={selected}
-                  aria-busy={sending || undefined}
-                  disabled={isBusy}
-                  onClick={() => void cast(value)}
-                  className={cn(
-                    'h-auto min-h-11 flex-col gap-1 px-1 py-2 text-sm font-semibold sm:flex-row sm:gap-2',
-                    selected && VOTE_STYLES[value].selected
-                  )}
-                >
-                  <Icon className={cn('h-4 w-4 shrink-0', sending && 'animate-spin')} aria-hidden="true" />
-                  <span>{VOTE_CONFIG[value].label}</span>
-                </Button>
-              )
-            })}
-          </div>
+          <ApproveRejectBallot
+            value={vote}
+            sendingValue={pending === 'remove' ? null : pending}
+            disabled={isBusy}
+            onSelect={(value) => void cast(value)}
+          />
         )}
 
         <p aria-live="polite" className="text-sm text-muted-foreground" data-testid="my-vote-status">

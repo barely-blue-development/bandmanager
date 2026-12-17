@@ -4,13 +4,21 @@
 // affichés tels quels. Tout cas inconnu reçoit un message générique.
 
 export const MESSAGE_DROITS_DECISION =
-  "Seul le créateur de la décision ou un administrateur peut faire cette action."
+  'Seul le créateur de la décision ou un administrateur peut faire cette action.'
 export const MESSAGE_DECISION_CLOSE = 'Cette décision est close : les votes sont fermés.'
 export const MESSAGE_ECHEANCE_PASSEE = "L'échéance de cette décision est passée : les votes sont fermés."
 /** Parcours de Zoé (BAR-138 §3) : vote envoyé pendant la publication d'une nouvelle version. */
-export const MESSAGE_NOUVELLE_VERSION = 'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
+export const MESSAGE_NOUVELLE_VERSION =
+  'Une nouvelle version vient d’être publiée : les votes sont remis à zéro. Relis-la puis revote.'
 /** Lot 3 : les options du bulletin ne sont plus celles de la version (écran périmé). */
 export const MESSAGE_OPTIONS_CHANGEES = 'Les options ont changé entre-temps. Recharge la page puis revote.'
+/**
+ * Lot 5, vote anonyme : une version publiée avant le 1er vote rend le bulletin périmé. Pas de
+ * « revote » : en anonyme, une nouvelle version n'est possible qu'avant tout vote (A10).
+ */
+export const MESSAGE_NOUVELLE_VERSION_ANONYME = 'Une nouvelle version vient d’être publiée : relis-la avant de voter.'
+/** Lot 5 : bulletin refusé par la base (`decision_ballot_invalid`), message générique sans aucune valeur. */
+export const MESSAGE_BULLETIN_REFUSE = 'Ton vote ne correspond plus à la décision, qui a changé entre-temps. Recharge la page puis vote.'
 export const MESSAGE_RESEAU = 'Connexion au serveur impossible. Vérifiez votre accès à Internet et réessayez.'
 export const MESSAGE_SESSION = 'Votre session a expiré. Reconnectez-vous puis réessayez.'
 export const MESSAGE_INCONNU = 'Une erreur est survenue. Réessayez dans un instant.'
@@ -42,6 +50,22 @@ export const DECISION_VOTE_REFUS = [
 ] as const
 export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
+/**
+ * Lot 5 (BAR-410 §3.1) : codes de `cast_anonymous_ballot`, liste fermée. Le message de
+ * l'erreur est le code seul, jamais une valeur du bulletin. `decision_already_voted` n'est
+ * pas une erreur pour l'écran : il mène à « Tu as voté. ».
+ */
+export const DECISION_ANONYMOUS_VOTE_REFUS = [
+  'decision_vote_not_member', // 42501
+  'decision_not_found', // P0002
+  'decision_not_anonymous', // 22023
+  'decision_closed', // P0001
+  'decision_deadline_passed', // P0001
+  'decision_version_outdated', // P0001
+  'decision_ballot_invalid', // 22023
+  'decision_already_voted', // P0001
+] as const
+
 interface ErreurDecouverte {
   code: string
   message: string
@@ -63,6 +87,20 @@ function decouvrir(err: unknown): ErreurDecouverte {
 // 20261210100000_decisions_versions_votes_durcissement : le message Postgres
 // est l'identifiant ci-dessous.
 const PAR_IDENTIFIANT: Array<[string, string]> = [
+  // Lot 5 (BAR-410 §3.1 et §7) : vote anonyme. Messages génériques, sans valeur de bulletin.
+  ['decision_already_voted', 'Tu as déjà voté sur cette décision.'],
+  ['decision_not_anonymous', "Cette décision n'est pas en vote anonyme. Recharge la page."],
+  ['decision_ballot_invalid', MESSAGE_BULLETIN_REFUSE],
+  ['decision_anonymous_ballot_required', 'Cette décision est en vote anonyme. Recharge la page pour voter.'],
+  [
+    'decision_anonymous_version_locked',
+    'Vote anonyme en cours : pour changer le contenu, clôture cette décision et crée-en une nouvelle.',
+  ],
+  ['decision_privacy_locked', 'Une décision anonyme ne peut pas repasser en nominatif.'],
+  ['decision_privacy_system_unavailable', 'Ce système de vote est toujours nominatif.'],
+  ['decision_privacy_busy', 'Un vote est en cours d’envoi : réessaie dans un instant.'],
+  ['decision_participation_immutable', 'Une participation ne peut être ni modifiée ni supprimée.'],
+  ['decision_result_before_close', 'Le résultat n’est publié qu’à la clôture.'],
   // Lot 4 (BAR-213 / BAR-222) : publication validée élément par élément.
   ['decision_vote_author', 'Tu es l’auteur de cette publication : tu ne votes pas dessus.'],
   ['decision_element_comment_required', 'Un commentaire est obligatoire pour « À modifier » et « Veto ».'],
@@ -73,6 +111,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_publication_forbidden', 'Seul l’auteur modifie ou envoie sa publication.'],
   ['decision_publication_invalid', 'Cette décision n’est pas une publication.'],
   ['publication_not_ready', 'La publication n’est pas prête : chaque élément doit être validé par tous.'],
+  [
+    'publication_media_changed',
+    'Un média a changé dans Drive depuis son envoi au vote : envoie une nouvelle version.',
+  ],
   ['publication_url_invalid', 'Le lien de la publication doit commencer par https://.'],
   ['publication_media_required', 'Ajoute au moins un média.'],
   ['publication_media_too_many', '10 médias au maximum.'],
@@ -80,7 +122,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['publication_media_url_forbidden', 'Un média se choisit dans le Drive du groupe, pas par un lien.'],
   ['publication_media_invalid', 'Un média est invalide : choisis-le à nouveau dans le Drive.'],
   ['publication_format_mixed', 'Tous les médias d’une publication ont le même format.'],
-  ['publication_reel_single_video', 'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.'],
+  [
+    'publication_reel_single_video',
+    'Un Reel contient une seule vidéo : garde une vidéo ou choisis Post/Story.',
+  ],
   ['publication_caption_too_long', 'La légende fait 2 200 caractères au plus.'],
   ['publication_tags_invalid', 'Chaque tag est un mot sans espace (100 caractères au plus).'],
   ['publication_tags_too_many', '30 hashtags et 60 tags au maximum.'],
@@ -103,14 +148,17 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
   ['decision_options_too_many', '30 dates ou options au maximum.'],
   ['decision_options_duplicate', 'Deux dates ou options sont identiques : corrige-les.'],
-  ['decision_vote_system_locked', 'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.'],
-  ['decision_allow_multiple_invalid', '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».'],
+  [
+    'decision_vote_system_locked',
+    'Le système de vote est fixé à la création : crée une nouvelle décision pour en changer.',
+  ],
+  [
+    'decision_allow_multiple_invalid',
+    '« Plusieurs réponses possibles » ne concerne que « Choisir une option ».',
+  ],
   // BAR-140 (20261211120000_decisions_moteur_vote). Textes provisoires : les
   // libellés définitifs viennent du parcours de Zoé (BAR-138).
-  [
-    'decision_version_outdated',
-    MESSAGE_NOUVELLE_VERSION,
-  ],
+  ['decision_version_outdated', MESSAGE_NOUVELLE_VERSION],
   ['decision_closed_final', 'Une décision close ne peut pas être rouverte : son résultat est figé.'],
   ['decision_result_frozen', 'Le résultat de cette décision est figé.'],
   ['decision_close_forbidden', MESSAGE_DROITS_DECISION],
@@ -170,11 +218,13 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
     return 'Une valeur saisie est invalide (une date, par exemple). Vérifiez le formulaire.'
   }
   // Doublon (vote ou numéro de version déjà pris).
-  if (code === '23505') return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
+  if (code === '23505')
+    return 'Cette opération entre en conflit avec une modification récente. Rechargez la page.'
   // Élément supprimé entre-temps.
   if (code === '23503' || code === 'PGRST116') return "Cette décision n'existe plus ou n'est plus accessible."
   // Session.
-  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired|invalid jwt/i.test(message)) return MESSAGE_SESSION
+  if (code === 'PGRST301' || code === 'PGRST303' || /jwt expired|invalid jwt/i.test(message))
+    return MESSAGE_SESSION
   // Réseau : fetch qui échoue (Chrome, Firefox, Safari) ou délai dépassé.
   if (/failed to fetch|networkerror|network request failed|load failed|timeout|aborterror/i.test(message)) {
     return MESSAGE_RESEAU
@@ -190,4 +240,42 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
 export function refusDecision(err: unknown): string | null {
   const message = messageErreurDecision(err)
   return message === MESSAGE_RESEAU || message === MESSAGE_INCONNU ? null : message
+}
+
+/**
+ * Lot 5 : suite à donner à l'échec d'un envoi anonyme (parcours de Zoé §2.3, spec de Susan §4.5).
+ * - `already_voted` : la participation existe déjà → « Tu as voté. », jamais une erreur ;
+ * - `closed` : décision close ou échéance passée entre-temps → pas de « Réessayer » ;
+ * - `outdated` : la décision a changé (nouvelle version, options) → relire la fiche ;
+ * - `refused` : autre refus de la base, avec son message. `retry` : « Réessayer » n'est proposé
+ *   que si un nouvel essai peut aboutir (pas pour un non-membre ou une décision disparue) ;
+ * - `unknown` : on ne sait pas si le vote est arrivé (réseau, réponse illisible) → relire la
+ *   participation avant d'afficher quoi que ce soit (A10 §2.3).
+ */
+export type AnonymousSendOutcome =
+  | { kind: 'already_voted' }
+  | { kind: 'closed' }
+  | { kind: 'outdated'; message: string }
+  | { kind: 'refused'; message: string; retry: boolean }
+  | { kind: 'unknown'; network: boolean }
+
+/** Refus définitifs d'un envoi anonyme : renvoyer le même bulletin échouerait toujours. */
+const REFUS_ANONYMES_DEFINITIFS = [
+  'decision_vote_not_member',
+  'decision_not_found',
+  'decision_not_anonymous',
+  'decision_anonymous_ballot_required',
+  'decision_privacy_system_unavailable',
+] as const
+
+export function anonymousSendOutcome(err: unknown): AnonymousSendOutcome {
+  const { code, message } = decouvrir(err)
+  const is = (id: string) => code === id || new RegExp(`\\b${id}\\b`).test(message)
+  if (is('decision_already_voted')) return { kind: 'already_voted' }
+  if (is('decision_closed') || is('decision_deadline_passed')) return { kind: 'closed' }
+  if (is('decision_version_outdated')) return { kind: 'outdated', message: MESSAGE_NOUVELLE_VERSION_ANONYME }
+  if (is('decision_ballot_invalid')) return { kind: 'outdated', message: MESSAGE_BULLETIN_REFUSE }
+  const refusal = refusDecision(err)
+  if (refusal) return { kind: 'refused', message: refusal, retry: !REFUS_ANONYMES_DEFINITIFS.some(is) }
+  return { kind: 'unknown', network: messageErreurDecision(err) === MESSAGE_RESEAU }
 }
