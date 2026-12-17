@@ -190,6 +190,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'published')
       await expect(page.getByTestId('mark-published')).toHaveCount(0)
       await expect(page.getByTestId('mark-published-error')).toHaveCount(0)
+
+      // BAR-406 : la notification s'affiche au-dessus de la barre du bas, sans masquer l'en-tête.
+      const notice = page.getByTestId('toast').filter({ hasText: 'Marquée comme publiée' })
+      await expect(notice).toBeVisible()
+      await expect(async () => {
+        const box = (await notice.boundingBox())!
+        const back = (await page.getByRole('button', { name: 'Retour aux décisions' }).boundingBox())!
+        const nav = (await page.getByRole('navigation', { name: 'Navigation mobile' }).boundingBox())!
+        expect(box.y).toBeGreaterThanOrEqual(back.y + back.height)
+        expect(box.y + box.height).toBeLessThanOrEqual(nav.y + 1)
+      }).toPass()
     })
 
     test('[N2] version 2 : seuls les éléments modifiés repartent à zéro', async ({ page }) => {
