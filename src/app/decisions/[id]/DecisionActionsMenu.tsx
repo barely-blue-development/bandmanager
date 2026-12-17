@@ -14,13 +14,20 @@ interface DecisionActionsMenuProps {
   isClosed: boolean
   onClose: () => void
   onDelete: () => void
+  /** Libellé de la clôture : « Retirer la publication » pour une publication (lot 4, BAR-406). */
+  closeLabel?: string
 }
 
 /**
  * Menu ⋯ de l'en-tête du détail : Clôturer, puis Supprimer (parcours §6).
  * La clôture est définitive depuis le lot 2 (BAR-141) : plus de « Rouvrir ».
  */
-export function DecisionActionsMenu({ isClosed, onClose, onDelete }: DecisionActionsMenuProps) {
+export function DecisionActionsMenu({
+  isClosed,
+  onClose,
+  onDelete,
+  closeLabel = 'Clôturer',
+}: DecisionActionsMenuProps) {
   return (
     // `modal={false}` : le menu se ferme proprement avant l'ouverture d'un AlertDialog.
     <DropdownMenu modal={false}>
@@ -34,7 +41,7 @@ export function DecisionActionsMenu({ isClosed, onClose, onDelete }: DecisionAct
           <>
             <DropdownMenuItem onSelect={onClose}>
               <Lock aria-hidden="true" />
-              Clôturer
+              {closeLabel}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>

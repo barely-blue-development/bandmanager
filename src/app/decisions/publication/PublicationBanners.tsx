@@ -19,7 +19,7 @@ export function ElementStatusBanner({
   const parts = [
     `${state.validated_count} validé${state.validated_count > 1 ? 's' : ''} sur ${total}`,
     state.blocked_count > 0 && `${state.blocked_count} bloqué${state.blocked_count > 1 ? 's' : ''}`,
-    state.changes_count > 0 && `${state.changes_count} à revoir`,
+    state.changes_count > 0 && `${state.changes_count} à modifier`,
     remaining > 0 && `${remaining} en attente`,
     state.my_remaining_count
       ? `il te reste ${state.my_remaining_count} élément${state.my_remaining_count > 1 ? 's' : ''} à voter`

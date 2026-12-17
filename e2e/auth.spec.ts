@@ -36,4 +36,50 @@ test.describe('Authentication (E2E mode)', () => {
     await expect(mobileNav).toBeVisible()
     await expect(mobileNav.getByRole('link', { name: 'Concerts' })).toBeVisible()
   })
+
+  test('bottom navigation: no tab is cut at 360 and 390 px (BAR-406)', async ({ page }) => {
+    for (const width of [360, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      await page.goto('/concerts?__e2e')
+      const mobileNav = page.getByRole('navigation', { name: 'Navigation mobile' })
+      await expect(mobileNav).toBeVisible()
+      // Zone visible des onglets : le conteneur défilant, entre les deux flèches.
+      const area = (await page.getByTestId('mobile-nav-scroller').boundingBox())!
+      const links = mobileNav.getByRole('link')
+      const count = await links.count()
+      let whole = 0
+      for (let i = 0; i < count; i++) {
+        const box = (await links.nth(i).boundingBox())!
+        const shown = Math.max(0, Math.min(box.x + box.width, area.x + area.width) - Math.max(box.x, area.x))
+        // Chaque onglet est soit entier, soit entièrement masqué : jamais coupé.
+        // Tolérance de 1 px : largeurs fractionnaires (20 % de 328 px = 65,6 px à 360 px).
+        const hidden = shown < 1
+        expect(hidden || Math.abs(shown - box.width) < 1, `onglet ${i + 1} à ${width} px (${shown.toFixed(2)} px visibles)`).toBe(true)
+        if (!hidden) whole++
+      }
+      expect(whole, `onglets visibles à ${width} px`).toBe(5)
+      await expect(page.getByTestId('mobile-nav-more-after')).toHaveAttribute('data-visible', 'true')
+    }
+  })
+
+  test('bottom navigation: active tab is scrolled into view on direct open (BAR-432)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    for (const [route, label] of [['/map', 'Carte'], ['/settings', 'Paramètres']] as const) {
+      await page.goto(`${route}?__e2e`)
+      const mobileNav = page.getByRole('navigation', { name: 'Navigation mobile' })
+      const active = mobileNav.getByRole('link', { name: label })
+      await expect(active).toHaveAttribute('aria-current', 'page')
+      // Onglet actif entièrement dans la zone visible (1 px de tolérance, largeurs fractionnaires).
+      await expect
+        .poll(async () => {
+          const area = (await page.getByTestId('mobile-nav-scroller').boundingBox())!
+          const box = (await active.boundingBox())!
+          return box.x >= area.x - 1 && box.x + box.width <= area.x + area.width + 1
+        }, { message: `onglet « ${label} » visible sur ${route}` })
+        .toBe(true)
+      // Deuxième écran : des onglets sont masqués à gauche, aucun à droite.
+      await expect(page.getByTestId('mobile-nav-more-before')).toHaveAttribute('data-visible', 'true')
+      await expect(page.getByTestId('mobile-nav-more-after')).toHaveAttribute('data-visible', 'false')
+    }
+  })
 })

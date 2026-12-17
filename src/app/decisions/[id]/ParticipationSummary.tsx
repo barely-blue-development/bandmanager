@@ -3,8 +3,8 @@ import { Check, ChevronDown, Clock, Minus } from 'lucide-react'
 
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { VOTE_CONFIG, type DecisionParticipation, type DecisionVoteValue } from '@/lib/decisions'
-import { cn } from '@/lib/utils'
-import { initials, VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
+import { cn, nameInitials } from '@/lib/utils'
+import { VOTE_ORDER, VOTE_STYLES } from '../decision-ui'
 
 const MAX_AVATARS = 6
 
@@ -97,7 +97,7 @@ export function ParticipationSummary({
             {visible.map(({ member, status }) => (
               <span key={member.email} className="relative">
                 <Avatar className="h-8 w-8 ring-2 ring-background">
-                  <AvatarFallback className="text-xs font-semibold">{initials(member.name)}</AvatarFallback>
+                  <AvatarFallback className="text-xs font-semibold">{nameInitials(member.name)}</AvatarFallback>
                 </Avatar>
                 <StatusDot status={status} isClosed={isClosed} />
               </span>
@@ -125,7 +125,7 @@ export function ParticipationSummary({
           <li key={member.email} className="flex min-h-11 items-center gap-3">
             <span className="relative">
               <Avatar className="h-8 w-8">
-                <AvatarFallback className="text-xs font-semibold">{initials(member.name)}</AvatarFallback>
+                <AvatarFallback className="text-xs font-semibold">{nameInitials(member.name)}</AvatarFallback>
               </Avatar>
               <StatusDot status={status} isClosed={isClosed} />
             </span>

@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Check, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -14,6 +13,8 @@ import {
   type OptionSystem,
 } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
+import { PrivacyBadge } from '../../PrivacyBadge'
+import { BallotActionBar } from './BallotActionBar'
 import { AvailabilityBallot, ChoiceBallot, RatingBallot } from './BallotInputs'
 
 interface OptionBallotCardProps {
@@ -67,21 +68,6 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
   const showActionBar = canEdit && !instant
   const rowFailure = instant && failure?.action === 'vote' && !failure.refusal && failure.optionId ? failure : null
 
-  // La barre fixe ne doit pas masquer le champ focalisé (WCAG 2.4.11).
-  useEffect(() => {
-    if (!showActionBar) return
-    const root = document.documentElement
-    const previous = root.style.scrollPaddingBottom
-    const previousPadding = document.body.style.paddingBottom
-    root.style.scrollPaddingBottom = '12rem'
-    // Réserve la hauteur de la barre fixe en bas de page (rien de masqué sous elle).
-    document.body.style.paddingBottom = '8rem'
-    return () => {
-      root.style.scrollPaddingBottom = previous
-      document.body.style.paddingBottom = previousPadding
-    }
-  }, [showActionBar])
-
   let statusText: string
   if (isClosed) statusText = hasVote ? `Vote clos — ton vote : ${summary}` : "Vote clos — tu n'as pas voté"
   else if (removing) statusText = 'Retrait du vote…'
@@ -113,9 +99,13 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
     <>
       <Card data-testid="option-ballot">
         <CardHeader className="p-4 pb-2">
-          <CardTitle className="text-base font-semibold">
-            Ton vote{versionNumber !== null && <span className="font-normal text-muted-foreground"> · V{versionNumber}</span>}
-          </CardTitle>
+          {/* Le bulletin rappelle le mode, nominatif compris (spec Susan BAR-409 §4.1). */}
+          <div className="flex items-start justify-between gap-2">
+            <CardTitle className="text-base font-semibold">
+              Ton vote{versionNumber !== null && <span className="font-normal text-muted-foreground"> · V{versionNumber}</span>}
+            </CardTitle>
+            <PrivacyBadge privacy="nominative" className="shrink-0" />
+          </div>
           {!isClosed && <p className="text-sm text-muted-foreground">{instruction(system, allowMultiple)}</p>}
           {!isClosed && instant && (
             <p className="text-xs text-muted-foreground" data-testid="ballot-progress">
@@ -221,31 +211,26 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
       </Card>
 
       {showActionBar && (
-        <div
-          className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
-          data-testid="ballot-action-bar"
-        >
-          <div className="mx-auto max-w-2xl space-y-2 md:flex md:flex-col md:items-end">
-            <p id="ballot-progress" className="text-sm text-muted-foreground" data-testid="ballot-progress">
-              {progress.label}
-            </p>
-            <Button
-              size="lg"
-              className={cn('h-12 w-full md:w-auto', incomplete && 'opacity-50')}
-              // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes §3).
-              aria-disabled={incomplete || sending || undefined}
-              aria-describedby="ballot-progress"
-              aria-busy={pending === 'vote' || undefined}
-              onClick={() => {
-                if (!sending) void state.submit()
-              }}
-              data-testid="ballot-submit"
-            >
-              {pending === 'vote' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-              {pending === 'vote' ? 'Envoi en cours…' : hasVote ? 'Valider ma modification' : 'Valider mon vote'}
-            </Button>
-          </div>
-        </div>
+        <BallotActionBar>
+          <p id="ballot-progress" className="text-sm text-muted-foreground" data-testid="ballot-progress">
+            {progress.label}
+          </p>
+          <Button
+            size="lg"
+            className={cn('h-12 w-full md:w-auto', incomplete && 'opacity-50')}
+            // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes §3).
+            aria-disabled={incomplete || sending || undefined}
+            aria-describedby="ballot-progress"
+            aria-busy={pending === 'vote' || undefined}
+            onClick={() => {
+              if (!sending) void state.submit()
+            }}
+            data-testid="ballot-submit"
+          >
+            {pending === 'vote' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {pending === 'vote' ? 'Envoi en cours…' : hasVote ? 'Valider ma modification' : 'Valider mon vote'}
+          </Button>
+        </BallotActionBar>
       )}
     </>
   )

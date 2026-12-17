@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { EyeOff, Hourglass, Lock, RotateCcw } from 'lucide-react'
+import { Hourglass, Lock, RotateCcw } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import {
@@ -12,12 +12,15 @@ import {
 import { isOptionSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { cardVerdict } from './decision-results-ui'
-import { decisionKindBadge, formatDeadline, VERDICT_STYLES } from './decision-ui'
+import { ANONYMOUS_LABELS, decisionKindBadge, formatDeadline, VERDICT_STYLES } from './decision-ui'
+import { PrivacyBadge } from './PrivacyBadge'
 
 interface DecisionCardProps {
   decision: Decision
   /** Vote de l'utilisateur courant, `null` s'il n'a pas voté. */
   myVote: DecisionVoteValue | null
+  /** Vote anonyme (lot 5) : l'utilisateur a voté — on ne sait jamais quoi. */
+  participated?: boolean
   voted: number
   total: number
   /** Carte de la section « À toi de voter » : liseré primaire. */
@@ -33,6 +36,7 @@ interface DecisionCardProps {
 export function DecisionCard({
   decision,
   myVote,
+  participated = false,
   voted,
   total,
   highlight = false,
@@ -42,7 +46,11 @@ export function DecisionCard({
 }: DecisionCardProps) {
   const kind = decisionKindBadge(decision)
   const isClosed = decision.status === 'closed'
-  const closing = !isClosed && isDecisionDeadlineReached(decision.deadline, now)
+  const anonymous = decision.privacy === 'anonymous'
+  // Vote anonyme où tous ont voté : la base clôt dans la minute (BAR-410 §5.3), comme à l'échéance.
+  const allVoted = anonymous && decision.auto_close_when_all_voted && total > 0 && voted >= total
+  const closing = !isClosed && (isDecisionDeadlineReached(decision.deadline, now) || allVoted)
+  const hasVoted = anonymous ? participated : myVote !== null
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
   const verdict = result ? cardVerdict(result) : null
   const optionSystem = isOptionSystem(decision.vote_system)
@@ -69,17 +77,15 @@ export function DecisionCard({
             variant="outline"
             className={cn('gap-1 font-medium', verdict && VERDICT_STYLES[verdict.outcome].text)}
             data-testid="decision-card-verdict"
+            data-outcome={verdict?.outcome}
           >
-            <VerdictIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            {/* « Sans résultat » : icône neutre, aucune couleur d'issue (spec Susan BAR-409 §2). */}
+            <VerdictIcon className={cn('h-3.5 w-3.5', verdict?.outcome === 'withheld' && 'text-muted-foreground')} aria-hidden="true" />
             {verdict ? verdict.headline : 'Clôturée'}
           </Badge>
         )}
-        {decision.privacy === 'anonymous' && (
-          <Badge variant="outline" className="gap-1 font-medium">
-            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-            Anonyme
-          </Badge>
-        )}
+        {/* Nominatif : pas de badge dans la liste, c'est le mode par défaut (spec Susan §2). */}
+        {anonymous && <PrivacyBadge privacy="anonymous" />}
         {closing ? (
           <Badge variant="outline" className="ml-auto gap-1 font-medium">
             <Hourglass className="h-3.5 w-3.5" aria-hidden="true" />
@@ -87,11 +93,12 @@ export function DecisionCard({
           </Badge>
         ) : (
           !isClosed &&
-          (myVote ? (
+          (hasVoted ? (
             <Badge variant="secondary" className="ml-auto">
-              {optionSystem ? 'Tu as voté' : `Ton vote : ${VOTE_CONFIG[myVote].label}`}
+              {/* Anonyme : jamais « Ton vote : Pour », pour les 4 systèmes. */}
+              {anonymous || optionSystem || !myVote ? ANONYMOUS_LABELS.votedBadge : `Ton vote : ${VOTE_CONFIG[myVote].label}`}
             </Badge>
-          ) : revote ? (
+          ) : revote && !anonymous ? (
             <Badge
               variant="outline"
               className="ml-auto gap-1 font-medium text-amber-800 dark:text-amber-400"

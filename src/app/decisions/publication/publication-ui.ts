@@ -47,7 +47,8 @@ export const STATE_STYLES: Record<ElementDisplayState, { border: string; badge: 
   to_revise: {
     border: 'border-l-amber-500',
     badge: 'border-transparent bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
-    label: 'À revoir',
+    // Même terme que le bouton de vote et le parcours (§0) : « À modifier » (BAR-406).
+    label: 'À modifier',
   },
   blocked: {
     border: 'border-l-red-600 dark:border-l-red-500',
@@ -63,18 +64,6 @@ export const COMMENT_PROMPT: Record<Exclude<ElementVoteValue, 'ok'>, string> = {
 }
 
 export const VOTE_WORD: Record<ElementVoteValue, string> = { ok: 'OK', change: 'À modifier', veto: 'Veto' }
-
-/** Initiales pour l'avatar d'un commentaire. */
-export function initials(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase())
-      .join('') || '?'
-  )
-}
 
 /** « Publication prévue samedi 19 déc. à 18:00 » (heure de Paris). */
 export function publicationDateLabel(iso: string): string {

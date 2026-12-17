@@ -88,16 +88,22 @@ const PROD_04_12 = {
 // Puis 20261216120000_decisions_revision_drive (BAR-224) : appliquée sur la base de
 // test le 16/12/2026 à la même version ; total 9298b1bf1c63445419997967557182ef,
 // identique au rejeu PGlite composante par composante.
+// Puis 20261217120000 et 20261217120100 (BAR-410, lot 5 vote anonyme) ; la requête
+// d'empreinte couvre aussi le schéma private (les lignes du schéma public sont
+// inchangées : 5f4b0594… sans le lot 5). Valeurs ci-dessous = base de test relevée
+// le 17/12/2026 avec BAR-224 et le lot 5 aux mêmes versions (historique identique
+// au dossier) : total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
+// de ce dossier composante par composante.
 const BASE_TEST_08_12 = {
-  colonnes: '6b9b32ca40683f9071b5d5be718a87ec',
-  contraintes: 'e4ca4945c844e182573e83226627a798',
-  fonctions: 'b7adadd719c5a0d08d34d48d128c82d2',
-  index: '364466c95ae484cab43454d6f2f983f3',
-  politiques: 'a65fd2946f84de99804512558049b385',
-  'rls+droits tables': '8de9cad203648f4087ccd5163828d7d1',
-  triggers: 'd4b1baaa733891fea2be0afc0ec002f7',
-  types: '0f2c48f0176ee8d4145b48b43ddf60e2',
-  total: '9298b1bf1c63445419997967557182ef',
+  colonnes: '46c53bc706a24e348bda8cf3ff5ecd61',
+  contraintes: '11681ce7365ea57109335e230a731ad4',
+  fonctions: '7625bf2f73954d599767710273f1fa62',
+  index: '94a12defe3106a195b0fe061df04d835',
+  politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
+  'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
+  triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
+  types: '3a94e311e0476b707d75bcc1103dab9d',
+  total: 'c286a33d92d2a44351af950e7bdad1fc',
 }
 
 async function baseVierge() {

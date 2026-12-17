@@ -190,6 +190,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'published')
       await expect(page.getByTestId('mark-published')).toHaveCount(0)
       await expect(page.getByTestId('mark-published-error')).toHaveCount(0)
+
+      // BAR-406 : la notification s'affiche au-dessus de la barre du bas, sans masquer l'en-tête.
+      const notice = page.getByTestId('toast').filter({ hasText: 'Marquée comme publiée' })
+      await expect(notice).toBeVisible()
+      await expect(async () => {
+        const box = (await notice.boundingBox())!
+        const back = (await page.getByRole('button', { name: 'Retour aux décisions' }).boundingBox())!
+        const nav = (await page.getByRole('navigation', { name: 'Navigation mobile' }).boundingBox())!
+        expect(box.y).toBeGreaterThanOrEqual(back.y + back.height)
+        expect(box.y + box.height).toBeLessThanOrEqual(nav.y + 1)
+      }).toPass()
     })
 
     test('[N2] version 2 : seuls les éléments modifiés repartent à zéro', async ({ page }) => {
@@ -248,6 +259,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
       const keptTally = await page.getByTestId('element-caption-tally').innerText()
       await page.getByTestId('decision-new-deadline').fill('2099-01-01T18:00')
       await expect(page.getByTestId('element-caption-tally')).toHaveText(keptTally)
+    })
+
+    test('[E2] échéance dépassée : « Décaler » et « Retirer la publication » entiers, retrait confirmé (BAR-406)', async ({ page }) => {
+      await openDecision(page, 'e2e-pub-expired')
+      const card = (await page.getByTestId('publication-deadline-passed').boundingBox())!
+      for (const id of ['decision-new-deadline', 'decision-postpone-submit', 'publication-withdraw']) {
+        const box = (await page.getByTestId(id).boundingBox())!
+        expect(box.x + box.width, id).toBeLessThanOrEqual(card.x + card.width)
+      }
+      await expectTouchTarget(page, 'decision-postpone-submit')
+      await expectTouchTarget(page, 'publication-withdraw')
+
+      await page.getByTestId('publication-withdraw').click()
+      await page.getByRole('alertdialog').getByRole('button', { name: 'Retirer', exact: true }).click()
+      await expect(page.getByTestId('publication-deadline-passed')).toHaveCount(0)
+      await expect(page.getByTestId('decision-new-deadline')).toHaveCount(0)
     })
   })
 }

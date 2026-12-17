@@ -1165,6 +1165,40 @@ export type Database = {
           },
         ]
       }
+      decision_participations: {
+        Row: {
+          created_at: string
+          decision_id: string
+          voter_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decision_id: string
+          voter_email: string
+        }
+        Update: {
+          created_at?: string
+          decision_id?: string
+          voter_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_participations_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_participations_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       decision_reprise_dates_lot3: {
         Row: {
           action: string
@@ -1267,6 +1301,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -1284,6 +1319,7 @@ export type Database = {
           decision_id: string
           migrated?: boolean
           non_voters_count: number
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id?: string | null
@@ -1300,6 +1336,7 @@ export type Database = {
           decision_id?: string
           migrated?: boolean
           non_voters_count?: number
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           tally?: NonNullable<Json>
           verdict?: Database["public"]["Enums"]["decision_verdict"]
           version_id?: string | null
@@ -2452,6 +2489,10 @@ export type Database = {
         Args: { p_decision_id: string; p_version_id: string }
         Returns: number
       }
+      cast_anonymous_ballot: {
+        Args: { p_ballot: Json; p_decision_id: string; p_version_id: string }
+        Returns: undefined
+      }
       cast_decision_ballot: {
         Args: { p_choice: Json; p_decision_id: string; p_version_id: string }
         Returns: {
@@ -2536,6 +2577,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2705,6 +2747,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2736,6 +2779,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2822,6 +2866,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2922,6 +2967,7 @@ export type Database = {
         | "no_result"
         | "published"
         | "withdrawn"
+        | "withheld"
       decision_vote_system:
         | "approve_reject"
         | "availability"
@@ -3149,6 +3195,7 @@ export const Constants = {
         "no_result",
         "published",
         "withdrawn",
+        "withheld",
       ],
       decision_vote_system: [
         "approve_reject",

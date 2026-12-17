@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
 
@@ -11,6 +12,7 @@ const toast = vi.fn()
 const approveRemainingElements = vi.fn()
 const reload = vi.fn()
 const updateDecision = vi.fn()
+const closeDecision = vi.fn()
 let auth = { user: { id: 'uid-voter' }, isAdmin: false }
 let data: PublicationData
 
@@ -25,6 +27,7 @@ vi.mock('@/components/features/drive/DriveThumbnail', () => ({
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   updateDecision: (...a: unknown[]) => updateDecision(...a),
+  closeDecision: (...a: unknown[]) => closeDecision(...a),
 }))
 vi.mock('@/lib/publications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/publications')>()),
@@ -160,6 +163,7 @@ beforeEach(() => {
   reload.mockReset().mockResolvedValue(undefined)
   approveRemainingElements.mockReset().mockResolvedValue(2)
   updateDecision.mockReset().mockResolvedValue(undefined)
+  closeDecision.mockReset().mockResolvedValue(undefined)
   setData()
 })
 afterEach(() => {
@@ -172,6 +176,25 @@ describe('PublicationDetail (BAR-214)', () => {
     for (const key of ['media-1', 'caption', 'tags'])
       expect(screen.getByTestId(`element-${key}`)).toHaveAttribute('data-state', 'to_vote')
     expect(screen.getByTestId('all-ok')).toHaveAttribute('data-remaining', '3')
+  })
+
+  it('barre « Tout est OK » : sa hauteur est publiée, une notification passe au-dessus de son bouton (BAR-406)', () => {
+    // jsdom n'applique pas Tailwind : la position fixe de la barre (téléphone) est posée ici.
+    const css = document.head.appendChild(document.createElement('style'))
+    css.textContent = '[data-testid="all-ok-bar"] { position: fixed }'
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 69 } as DOMRect)
+    const published = () => document.documentElement.style.getPropertyValue('--bottom-bar-h')
+    try {
+      renderDetail()
+      expect(published()).toBe('69px')
+      // « Tout est OK » masque la barre : la notification d'annulation reprend sa place.
+      fireEvent.click(screen.getByTestId('all-ok'))
+      expect(screen.queryByTestId('all-ok-bar')).not.toBeInTheDocument()
+      expect(published()).toBe('')
+    } finally {
+      rect.mockRestore()
+      css.remove()
+    }
   })
 
   it('« Tout est OK » ne touche pas un élément déjà voté ; annulable avant l’envoi', async () => {
@@ -238,6 +261,28 @@ describe('PublicationDetail (BAR-214)', () => {
     expect(screen.getByTestId('mark-published')).toBeInTheDocument()
   })
 
+  it('verdict « Prête à publier » : l’icône seule, pas d’emoji ✅ en double (BAR-406)', () => {
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { state: 'ready', validated_count: 3 })
+    renderDetail()
+    const headline = screen.getByTestId('verdict-headline')
+    expect(headline.textContent).toBe('Prête à publier')
+    expect(headline.querySelector('svg')).not.toBeNull()
+  })
+
+  it('un seul terme : badge et bandeau disent « À modifier », comme le bouton de vote (BAR-406)', () => {
+    setData(
+      { caption: { status: 'changes_requested', change: 1, pending: 3 } },
+      { state: 'changes_requested', changes_count: 1 }
+    )
+    renderDetail()
+    expect(screen.getByTestId('element-caption')).toHaveAttribute('data-state', 'to_revise')
+    expect(screen.getByTestId('element-caption-badge')).toHaveTextContent('À modifier')
+    const banner = screen.getByTestId('element-status-banner')
+    expect(banner).toHaveTextContent('1 à modifier')
+    expect(document.body).not.toHaveTextContent(/revoir/i)
+  })
+
   it('« Marquer comme publié » réservé à l’auteur et aux admins', () => {
     setData({}, { state: 'ready', validated_count: 3 })
     renderDetail()
@@ -277,6 +322,43 @@ describe('PublicationDetail (BAR-214)', () => {
         fireEvent.click(screen.getByTestId('decision-postpone-submit'))
       })
       expect(updateDecision).toHaveBeenCalledWith('d1', { deadline: '2026-12-15T17:00:00.000Z' })
+    })
+
+    it('champ en pleine largeur, actions dessous : rien ne déborde à 360 px (BAR-406)', () => {
+      renderDetail()
+      const input = screen.getByTestId('decision-new-deadline')
+      expect(input).toHaveClass('w-full', 'min-w-0')
+      // Le bouton n'est plus sur la ligne du champ (un datetime-local ne rétrécit pas).
+      expect(screen.getByTestId('decision-postpone-submit').parentElement).not.toContainElement(input)
+      expect(screen.getByTestId('decision-postpone-submit')).toHaveTextContent('Décaler l’échéance')
+      expect(screen.getByTestId('publication-withdraw')).toHaveTextContent('Retirer la publication')
+    })
+
+    it('« Retirer la publication » à côté de « Décaler » : confirmation, puis retrait (BAR-406)', async () => {
+      renderDetail()
+      fireEvent.click(screen.getByTestId('publication-withdraw'))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Retirer la publication ?' })
+      expect(closeDecision).not.toHaveBeenCalled()
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Retirer' }))
+      })
+      expect(closeDecision).toHaveBeenCalledWith('d1')
+      expect(toast).toHaveBeenCalledWith({ title: 'Publication retirée' })
+    })
+
+    it('menu ⋯ : l’entrée s’appelle « Retirer la publication », pas « Clôturer » (BAR-406)', async () => {
+      renderDetail()
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      await user.click(screen.getByRole('button', { name: "Plus d'actions" }))
+      expect(await screen.findByRole('menuitem', { name: 'Retirer la publication' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Clôturer' })).not.toBeInTheDocument()
+    })
+
+    it('votant (ni auteur ni admin) : pas de carte de gestion de l’échéance', () => {
+      auth = { user: { id: 'uid-voter' }, isAdmin: false }
+      renderDetail()
+      expect(screen.queryByTestId('publication-deadline-passed')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('publication-withdraw')).not.toBeInTheDocument()
     })
 
     it('date passée : message et bouton désactivé, rien n’est envoyé', () => {

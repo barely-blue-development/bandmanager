@@ -25,6 +25,12 @@ vi.mock('@/lib/app-users', async (importOriginal) => ({
   listActiveMembers: () => listActiveMembers(),
 }))
 vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ openPicker: vi.fn(), isLoading: false }) }))
+// Lot 5 (BAR-413) : participations aux votes anonymes, lues en une seule requête pour la liste.
+const listAllDecisionParticipations = vi.fn()
+vi.mock('@/lib/decision-participations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/decision-participations')>()),
+  listAllDecisionParticipations: () => listAllDecisionParticipations(),
+}))
 
 import DecisionsPage from '@/app/decisions/DecisionsPage'
 
@@ -195,5 +201,127 @@ describe('DecisionsPage — badge des décisions sans gabarit (BAR-198)', () => 
     const titre = await screen.findByText('Date du concert de Lyon')
     expect(titre.closest('a')).toHaveTextContent('Date')
     expect(screen.getByTestId('decision-kind')).toHaveTextContent(/^Date$/)
+  })
+})
+
+describe('DecisionsPage — vote anonyme (BAR-413)', () => {
+  const anonyme = (id: string, title: string, status: Decision['status'] = 'open'): Decision => ({
+    ...decision(id, title, status),
+    privacy: 'anonymous',
+  })
+
+  beforeEach(() => {
+    listAllDecisionParticipations.mockReset().mockResolvedValue([])
+  })
+
+  it('ouverte, j’ai voté : « Tu as voté », jamais « Ton vote : … », et badge « Anonyme »', async () => {
+    listDecisions.mockResolvedValue([anonyme('x', 'On change de batteur ?')])
+    listAllDecisionParticipations.mockResolvedValue([{ decision_id: 'x', voter_email: 'ines@x.fr' }])
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    const card = within(inProgress).getByRole('link', { name: /On change de batteur/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(card).not.toHaveTextContent(/Ton vote/)
+    expect(card).toHaveTextContent('1/2 ont voté')
+    const badge = within(card).getByTestId('decision-privacy')
+    expect(badge).toHaveAttribute('data-privacy', 'anonymous')
+    expect(badge).toHaveTextContent('Anonyme')
+    // Qui a voté vient de la table des participations, en une seule requête pour toute la liste.
+    expect(listAllDecisionParticipations).toHaveBeenCalledTimes(1)
+  })
+
+  it('ouverte, je n’ai pas voté : « À voter » dans « À toi de voter », la participation des autres est comptée', async () => {
+    listDecisions.mockResolvedValue([anonyme('x', 'On change de batteur ?')])
+    listAllDecisionParticipations.mockResolvedValue([{ decision_id: 'x', voter_email: 'paul@x.fr' }])
+    renderPage()
+    const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
+    const card = within(toVote).getByRole('link', { name: /On change de batteur/ })
+    expect(card).toHaveTextContent('À voter')
+    expect(card).not.toHaveTextContent('Tu as voté')
+    expect(card).toHaveTextContent('1/2 ont voté')
+  })
+
+  it('tous les membres ont voté : « Résultat en cours de calcul » (la base clôt dans la minute)', async () => {
+    listDecisions.mockResolvedValue([anonyme('x', 'On change de batteur ?')])
+    listAllDecisionParticipations.mockResolvedValue([
+      { decision_id: 'x', voter_email: 'ines@x.fr' },
+      { decision_id: 'x', voter_email: 'paul@x.fr' },
+    ])
+    renderPage()
+    const card = await screen.findByRole('link', { name: /On change de batteur/ })
+    expect(card).toHaveTextContent('Résultat en cours de calcul')
+    expect(card).toHaveTextContent('2/2 ont voté')
+  })
+
+  it('nominative : aucun badge de mode, et aucune lecture des participations', async () => {
+    renderPage()
+    await screen.findByRole('region', { name: /À toi de voter/ })
+    expect(screen.queryByTestId('decision-privacy')).toBeNull()
+    expect(listAllDecisionParticipations).not.toHaveBeenCalled()
+  })
+
+  it('close sous le seuil : badge « Sans résultat » (withheld), jamais « Rejetée »', async () => {
+    listDecisions.mockResolvedValue([anonyme('s4', 'On joue au festival de juin ?', 'closed')])
+    listDecisionResults.mockResolvedValue([
+      {
+        decision_id: 's4',
+        vote_system: 'approve_reject',
+        verdict: 'withheld',
+        tally: { system: 'approve_reject', voters: 2 },
+        voters_count: 2,
+        active_members_count: 5,
+        non_voters_count: 3,
+        privacy: 'anonymous',
+      },
+    ])
+    renderPage()
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Clôturées/ }))
+    const card = screen.getByRole('link', { name: /festival de juin/ })
+    const verdict = within(card).getByTestId('decision-card-verdict')
+    expect(verdict).toHaveAttribute('data-outcome', 'withheld')
+    expect(verdict).toHaveTextContent('Sans résultat')
+    expect(card).not.toHaveTextContent(/Rejet/)
+    expect(card).toHaveTextContent('2/5 ont voté')
+    expect(within(card).getByTestId('decision-privacy')).toHaveAttribute('data-privacy', 'anonymous')
+  })
+
+  it('close à 3 votants ou plus : verdict publié, comme en nominatif', async () => {
+    listDecisions.mockResolvedValue([
+      { ...anonyme('s3', 'Date du concert de printemps', 'closed'), vote_system: 'availability', subject: 'date', template_type: null },
+    ])
+    listDecisionResults.mockResolvedValue([
+      {
+        decision_id: 's3',
+        vote_system: 'availability',
+        verdict: 'selected',
+        tally: { system: 'availability', voters: 3, options: [], top_option_ids: [] },
+        voters_count: 3,
+        active_members_count: 5,
+        non_voters_count: 2,
+        privacy: 'anonymous',
+      },
+    ])
+    renderPage()
+    await userEvent.setup().click(await screen.findByRole('button', { name: /Clôturées/ }))
+    const card = screen.getByRole('link', { name: /concert de printemps/ })
+    const verdict = within(card).getByTestId('decision-card-verdict')
+    expect(verdict).toHaveAttribute('data-outcome', 'selected')
+    expect(verdict).toHaveTextContent('Date retenue')
+    expect(card).toHaveTextContent('3/5 ont voté')
+  })
+
+  it('participations illisibles : « Réessayer », comme pour les votes — jamais « À voter » sur une décision déjà votée', async () => {
+    listDecisions.mockResolvedValue([anonyme('x', 'On change de batteur ?')])
+    listAllDecisionParticipations
+      .mockRejectedValueOnce(new Error('Failed to fetch'))
+      .mockResolvedValue([{ decision_id: 'x', voter_email: 'ines@x.fr' }])
+    renderPage()
+    expect(await screen.findByText('Impossible de charger les décisions.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /On change de batteur/ })).toBeNull()
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Réessayer' }))
+    const card = await screen.findByRole('link', { name: /On change de batteur/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(card).not.toHaveTextContent('À voter')
   })
 })

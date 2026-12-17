@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowLeft, CalendarClock, Check, FilePen, RefreshCw } from 'lucide-react'
+import { ArrowLeft, Check, FilePen, RefreshCw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToastAction } from '@/components/ui/toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
+import { useBottomBarHeight } from '@/hooks/useBottomBarHeight'
 import { usePublication } from '@/hooks/usePublication'
 import { closeDecision, deleteDecision, updateDecision, type Decision } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
-import { isDraftDeadlinePast, suggestedDeadlineInput } from '@/lib/decision-draft'
 import { parisInputToIso } from '@/lib/paris-time'
 import {
   approveRemainingElements,
@@ -31,6 +29,7 @@ import { DecisionActionsMenu } from '../[id]/DecisionActionsMenu'
 import { DecisionHeader } from '../[id]/DecisionHeader'
 import { ContentItemBallot, RemovedElement, type ElementComment } from './ContentItemBallot'
 import { ContentPreview } from './ContentPreview'
+import { DeadlinePassedCard } from './DeadlinePassedCard'
 import { ElementStatusBanner, VersionBanner } from './PublicationBanners'
 import { PublicationVerdict } from './PublicationVerdict'
 import { publicationOutcome } from './publication-ui'
@@ -74,10 +73,8 @@ export function PublicationDetail({
   const allOkTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const allOkCommit = useRef<(() => void) | null>(null)
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
-  // Pré-rempli « demain même heure » et sans `min` : sur Android, un `min` à l'heure courante
-  // bloquait le sélecteur d'heure même après avoir choisi un autre jour (BAR-271).
-  const [newDeadline, setNewDeadline] = useState(() => suggestedDeadlineInput())
-  const [savingDeadline, setSavingDeadline] = useState(false)
+  // Les notifications s'affichent au-dessus de la barre « Tout est OK », pas sur son bouton (BAR-406).
+  const allOkBarRef = useBottomBarHeight()
 
   const isAuthor = !!user && decision.created_by === user.id
   const canManage = isAuthor || isAdmin
@@ -196,21 +193,14 @@ export function PublicationDetail({
     onDecisionChanged()
   }
 
-  const newDeadlinePast = isDraftDeadlinePast(newDeadline)
-
-  const postponeDeadline = async () => {
-    if (!newDeadline || newDeadlinePast || savingDeadline) return
-    setSavingDeadline(true)
+  const postponeDeadline = async (parisInput: string) => {
     try {
-      await updateDecision(decision.id, { deadline: parisInputToIso(newDeadline) })
+      await updateDecision(decision.id, { deadline: parisInputToIso(parisInput) })
       toast({ title: 'Échéance décalée', description: 'Les votes sont rouverts.' })
-      setNewDeadline(suggestedDeadlineInput())
       onDecisionChanged()
       await reload()
     } catch (e) {
       toast({ variant: 'destructive', title: 'Erreur', description: messageErreurDecision(e) })
-    } finally {
-      setSavingDeadline(false)
     }
   }
 
@@ -273,6 +263,7 @@ export function PublicationDetail({
             isClosed={isClosed}
             onClose={() => setConfirm('withdraw')}
             onDelete={() => setConfirm('delete')}
+            closeLabel="Retirer la publication"
           />
         )}
       </div>
@@ -352,46 +343,7 @@ export function PublicationDetail({
           )}
 
           {state.deadline_passed && !isClosed && canManage && (
-            <Card>
-              <CardContent className="space-y-2 p-4">
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  <CalendarClock className="h-4 w-4" aria-hidden="true" />
-                  Échéance dépassée : les votes sont fermés.
-                </p>
-                <Label htmlFor="publication-postpone" className="text-xs text-muted-foreground">
-                  Décaler l’échéance (heure de Paris)
-                </Label>
-                <div className="flex gap-2">
-                  <Input
-                    id="publication-postpone"
-                    type="datetime-local"
-                    value={newDeadline}
-                    onChange={(e) => setNewDeadline(e.target.value)}
-                    aria-invalid={newDeadlinePast || undefined}
-                    aria-describedby={newDeadlinePast ? 'publication-postpone-error' : undefined}
-                    className="h-11 flex-1 text-base"
-                    data-testid="decision-new-deadline"
-                  />
-                  <Button
-                    className="min-h-11"
-                    onClick={() => void postponeDeadline()}
-                    disabled={!newDeadline || newDeadlinePast || savingDeadline}
-                    data-testid="decision-postpone-submit"
-                  >
-                    Décaler
-                  </Button>
-                </div>
-                {newDeadlinePast && (
-                  <p
-                    id="publication-postpone-error"
-                    className="text-xs text-destructive"
-                    data-testid="decision-postpone-error"
-                  >
-                    Cette échéance est passée : choisis une date et une heure à venir.
-                  </p>
-                )}
-              </CardContent>
-            </Card>
+            <DeadlinePassedCard onPostpone={postponeDeadline} onWithdraw={() => setConfirm('withdraw')} />
           )}
         </div>
 
@@ -461,6 +413,7 @@ export function PublicationDetail({
 
           {remaining.length > 0 && (
             <div
+              ref={allOkBarRef}
               // Au-dessus de la navigation basse (MobileNav : 4rem + zone sûre, masquée à partir de md).
               className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 p-3 backdrop-blur md:bottom-0 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:p-0"
               data-testid="all-ok-bar"

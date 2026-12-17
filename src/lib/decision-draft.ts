@@ -7,8 +7,15 @@
  * format `datetime-local`) : la conversion en instant UTC ne se fait qu'à la publication
  * (BAR-35).
  */
-import type { DecisionTemplateType } from '@/lib/decisions'
-import { isOptionSystem, MIN_OPTIONS, parisDateToIso, type DecisionOptionDraft, type VoteSystem } from '@/lib/decision-systems'
+import type { DecisionPrivacy, DecisionTemplateType } from '@/lib/decisions'
+import {
+  isAnonymousSystem,
+  isOptionSystem,
+  MIN_OPTIONS,
+  parisDateToIso,
+  type DecisionOptionDraft,
+  type VoteSystem,
+} from '@/lib/decision-systems'
 import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
 
 export const DECISION_DRAFT_PREFIX = 'bm:decision-draft:'
@@ -66,6 +73,11 @@ export interface DecisionDraft {
   options: string[]
   /** Disponibilités : dates saisies. */
   dates: DraftDateOption[]
+  /**
+   * Lot 5 (BAR-413) : « Qui voit les votes ? ». C'est un réglage, pas un vote : il se garde
+   * dans le brouillon comme les autres champs. Absent d'un brouillon plus ancien : nominatif.
+   */
+  privacy: DecisionPrivacy
   /** Instant ISO de la dernière modification. */
   updatedAt: string
 }
@@ -127,6 +139,7 @@ export function emptyDraft(now: Date = new Date()): DecisionDraft {
       { date: '', time: '' },
       { date: '', time: '' },
     ],
+    privacy: 'nominative',
     updatedAt: now.toISOString(),
   }
 }
@@ -205,6 +218,7 @@ export function parseDraft(raw: string | null): DecisionDraft | null {
     allowMultiple: d.allowMultiple === true,
     options: draftOptions(d.options),
     dates: draftDates(d.dates),
+    privacy: d.privacy === 'anonymous' ? 'anonymous' : 'nominative',
     updatedAt: str(d.updatedAt) || new Date(0).toISOString(),
   }
 }
@@ -280,6 +294,15 @@ export function draftSystem(draft: Pick<DecisionDraft, 'system' | 'template'>, o
   return !optionSystems && isOptionSystem(system) ? 'approve_reject' : system
 }
 
+/**
+ * Mode de vote envoyé à la création (lot 5) : anonyme seulement pour un système qui l'accepte
+ * (Pour / Contre, Disponibilités, Choisir une option, Noter), jamais sinon (parcours de Zoé
+ * §1.1). La base le refuse aussi (`decision_privacy_system_unavailable`).
+ */
+export function draftPrivacy(draft: Pick<DecisionDraft, 'privacy'>, system: VoteSystem): DecisionPrivacy {
+  return draft.privacy === 'anonymous' && isAnonymousSystem(system) ? 'anonymous' : 'nominative'
+}
+
 /** Options (ou dates) remplies du brouillon, au format de create_decision. */
 export function draftOptionInputs(draft: DecisionDraft, system: VoteSystem): DecisionOptionDraft[] {
   if (system === 'availability') {
@@ -322,6 +345,9 @@ export function draftToCreateInput(draft: DecisionDraft, optionSystems = true) {
   const withOptions = isOptionSystem(system)
   // Pour / Contre : rien de nouveau n'est envoyé (base avec ou sans la migration du lot 3).
   const lot3 = withOptions ? { vote_system: system, allow_multiple: system === 'choice' && draft.allowMultiple } : {}
+  // Nominatif : rien de nouveau n'est envoyé, la base applique son défaut (comme avant le lot 5).
+  // Base sans le lot 3 : elle n'a pas non plus le lot 5, le choix n'est pas proposé.
+  const lot5 = optionSystems && draftPrivacy(draft, system) === 'anonymous' ? { privacy: 'anonymous' as const } : {}
   const trimOrNull = (s: string) => s.trim() || null
   return {
     decision: {
@@ -332,6 +358,7 @@ export function draftToCreateInput(draft: DecisionDraft, optionSystems = true) {
       // Clé d'idempotence (BAR-140) : un renvoi du même brouillon ne crée pas de doublon.
       client_request_id: draft.clientRequestId,
       ...lot3,
+      ...lot5,
     },
     version: {
       title: trimOrNull(v.title),

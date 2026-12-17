@@ -32,6 +32,16 @@ export function isOptionSystem(system: string | null | undefined): system is Opt
   return OPTION_SYSTEMS.includes(system as OptionSystem)
 }
 
+/**
+ * Systèmes qui acceptent le vote anonyme (lot 5, contrainte `decisions_anonymous_systems` de
+ * BAR-410) : la publication (`element_review`) et les systèmes du lot 6 restent nominatifs.
+ */
+export const ANONYMOUS_SYSTEMS: readonly VoteSystem[] = ['approve_reject', 'availability', 'choice', 'rating']
+
+export function isAnonymousSystem(system: string | null | undefined): system is VoteSystem {
+  return ANONYMOUS_SYSTEMS.includes(system as VoteSystem)
+}
+
 /** Nombre d'options (ou de dates) autorisé à la création (maquettes BAR-167 §1.1). */
 export const MIN_OPTIONS = 2
 export const MAX_OPTIONS = 10
@@ -96,8 +106,8 @@ export function optionLabel(option: Pick<DecisionOption, 'label' | 'date_at' | '
   return option.label?.trim() || `Option ${option.position}`
 }
 
-/** Base sans la migration du lot 3 : la table ou la colonne n'existe pas encore. */
-function isMissingSchema(error: { code?: string; message?: string } | null): boolean {
+/** Base sans la migration d'un lot (3, 5…) : la table ou la colonne n'existe pas encore. */
+export function isMissingSchema(error: { code?: string; message?: string } | null): boolean {
   if (!error) return false
   return (
     error.code === '42P01' || // relation inexistante (Postgres)

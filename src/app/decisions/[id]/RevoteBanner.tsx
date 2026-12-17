@@ -1,7 +1,7 @@
 import { RotateCcw } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
-import { VOTE_CONFIG, type DecisionVoteValue } from '@/lib/decisions'
+import { VOTE_CONFIG, type DecisionPrivacy, type DecisionVoteValue } from '@/lib/decisions'
 
 interface RevoteBannerProps {
   /** Numéro de la version en cours (celle sur laquelle on revote). */
@@ -11,14 +11,18 @@ interface RevoteBannerProps {
   previousVersion: number
   /** Affiche la version précédente (« Voir ce qui a changé »). */
   onShowPrevious: () => void
+  /** Mode de la décision : jamais de bandeau en anonyme (un seul tour, A10). */
+  privacy?: DecisionPrivacy
 }
 
 /**
  * Bandeau « Nouvelle version — revote » (spec Susan BAR-139 §3.2, parcours Zoé §3) :
- * visible tant que le membre n'a pas revoté sur la dernière version. Le rappel du vote
- * précédent n'apparaîtra jamais en mode Anonyme (lot 5).
+ * visible tant que le membre n'a pas revoté sur la dernière version. Il n'existe pas en
+ * vote anonyme (spec Susan BAR-409 §3.3) : il citerait le vote précédent, et une décision
+ * anonyme n'a qu'un tour.
  */
-export function RevoteBanner({ currentVersion, previousVote, previousVersion, onShowPrevious }: RevoteBannerProps) {
+export function RevoteBanner({ currentVersion, previousVote, previousVersion, onShowPrevious, privacy }: RevoteBannerProps) {
+  if (privacy === 'anonymous') return null
   return (
     <div
       role="status"

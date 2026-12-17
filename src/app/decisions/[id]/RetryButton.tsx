@@ -14,3 +14,23 @@ export function RetryButton({ retrying, onRetry }: RetryButtonProps) {
     </Button>
   )
 }
+
+/** Options de vote illisibles : on le dit plutôt que d'afficher un bulletin vide (BAR-169, BAR-174). */
+export function OptionsLoadError(props: RetryButtonProps) {
+  return (
+    <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-options-error">
+      <p className="text-sm text-muted-foreground">Impossible d&apos;afficher les options de vote.</p>
+      <RetryButton {...props} />
+    </div>
+  )
+}
+
+/** Décision close dont le résultat figé n'a pas pu être lu : jamais de verdict par défaut (BAR-174). */
+export function VerdictLoadError(props: RetryButtonProps) {
+  return (
+    <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-verdict-error">
+      <p className="text-sm text-muted-foreground">Impossible d&apos;afficher le résultat.</p>
+      <RetryButton {...props} />
+    </div>
+  )
+}

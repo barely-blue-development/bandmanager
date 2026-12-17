@@ -26,12 +26,11 @@ import {
   type ElementVoteValue,
   type PublicationElement,
 } from '@/lib/publications'
-import { cn } from '@/lib/utils'
+import { cn, nameInitials } from '@/lib/utils'
 import { CaptionDiff } from './CaptionDiff'
 import {
   CHOICES,
   COMMENT_PROMPT,
-  initials,
   publicationDateLabel,
   STATE_STYLES,
   VOTE_WORD,
@@ -388,7 +387,7 @@ export function ContentItemBallot({
                       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold"
                       aria-hidden="true"
                     >
-                      {initials(c.name)}
+                      {nameInitials(c.name)}
                     </span>
                     <span className="min-w-0">
                       <span className="font-medium">{c.name}</span>{' '}
