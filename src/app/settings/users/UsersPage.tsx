@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import type { AppUser } from '@/lib/app-users'
+import { nameInitials } from '@/lib/utils'
 
 type UserRole = 'admin' | 'member'
 
@@ -219,12 +220,7 @@ export function UsersPage() {
     }
   }
 
-  const getInitials = (user: AppUser) => {
-    if (user.name) {
-      return user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-    }
-    return user.email[0].toUpperCase()
-  }
+  const getInitials = (user: AppUser) => nameInitials(user.name, user.email[0]?.toUpperCase() || '?')
 
   if (isLoading) {
     return (

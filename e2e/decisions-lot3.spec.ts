@@ -73,6 +73,28 @@ test.describe('Décisions lot 3 (E2E mode)', () => {
     await expect(page.getByTestId('my-vote-status')).toContainText('Néons')
   })
 
+  test('Choisir une option : après « Retirer mon vote », la notification ne masque pas « Valider mon vote » (BAR-406)', async ({ page }) => {
+    // Téléphone : la barre « Valider mon vote » et les notifications sont toutes deux en bas.
+    await page.setViewportSize({ width: 375, height: 812 })
+    await openDecision(page, 'e2e-choix', 'Morceau d’ouverture')
+    await page.getByTestId('ballot-option-0').click()
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('ballot-edit')).toBeVisible()
+
+    // Le retrait rouvre la saisie : la barre revient en même temps que la notification.
+    await page.getByRole('button', { name: 'Retirer mon vote' }).click()
+    const toast = page.getByTestId('toast').filter({ hasText: 'Vote retiré' })
+    await expect(toast).toBeVisible()
+    const bar = (await page.getByTestId('ballot-action-bar').boundingBox())!
+    // La notification arrive en glissant depuis le bas : on attend sa position finale.
+    await expect
+      .poll(async () => {
+        const box = (await toast.boundingBox())!
+        return box.y + box.height
+      }, { message: 'bas de la notification (px) / haut de la barre « Valider mon vote »' })
+      .toBeLessThanOrEqual(bar.y)
+  })
+
   test('Choisir une option (plusieurs réponses) : cases à cocher', async ({ page }) => {
     await openDecision(page, 'e2e-choix-multi', 'Merch à commander')
     await expect(page.getByTestId('ballot-choice')).toHaveAttribute('role', 'group')

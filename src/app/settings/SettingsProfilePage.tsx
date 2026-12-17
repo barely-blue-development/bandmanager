@@ -1,18 +1,13 @@
 import { useAuth } from '../../contexts/AuthContext'
 import { Avatar, AvatarFallback, AvatarImage } from '../../components/ui/avatar'
 import { Card, CardContent } from '../../components/ui/card'
+import { nameInitials } from '../../lib/utils'
 import { User, Mail, Shield } from 'lucide-react'
 
 export function SettingsProfilePage() {
     const { user, appUser } = useAuth()
 
-    const initials = appUser?.name
-        ? appUser.name
-            .split(' ')
-            .map((n: string) => n[0])
-            .join('')
-            .toUpperCase()
-        : user?.email?.[0].toUpperCase() || '?'
+    const initials = nameInitials(appUser?.name, user?.email?.[0]?.toUpperCase() || '?')
 
     return (
         <div className="space-y-6">

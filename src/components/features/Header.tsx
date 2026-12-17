@@ -1,4 +1,5 @@
 import { useAuth } from '../../contexts/AuthContext'
+import { nameInitials } from '../../lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Button } from '../ui/button'
 import { LogOut, Music } from 'lucide-react'
@@ -6,13 +7,7 @@ import { LogOut, Music } from 'lucide-react'
 export function Header() {
   const { user, appUser, signOut } = useAuth()
 
-  const initials = appUser?.name
-    ? appUser.name
-      .split(' ')
-      .map((n: string) => n[0])
-      .join('')
-      .toUpperCase()
-    : user?.email?.[0].toUpperCase() || '?'
+  const initials = nameInitials(appUser?.name, user?.email?.[0]?.toUpperCase() || '?')
 
   return (
     <header className="glass-header">
