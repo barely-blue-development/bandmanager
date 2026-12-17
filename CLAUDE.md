@@ -152,3 +152,4 @@ Lot 5 anonymous votes promise members that nobody sees their choice **in the app
 - If an incident seems to require touching those tables: stop and ask Tom. It needs an explicit go-ahead from the user, like any prod write.
 - Never change the member-facing anonymous-vote text (BAR-407, A7) without Charles.
 - When the prod access list changes (new agent, new connection, Supabase org member, plan change), tell Tom: the internal document `acces-prod-vote-anonyme` (BAR-411) must be updated. The list and the limits never go back into the repo.
+- Postgres logging settings and the Data API roles' timeouts: no change without a security review.
