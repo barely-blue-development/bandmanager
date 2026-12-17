@@ -558,11 +558,14 @@ export async function approveRemainingElements(decisionId: string, versionId: st
   return data ?? 0
 }
 
+/** Délai maximal de la relecture des médias avant « Marquer publiée » (BAR-490). */
+export const MARK_PUBLISHED_CHECK_TIMEOUT_MS = 8000
+
 /**
  * Marque la publication comme publiée. BAR-490 : la base refuse un média Drive dont elle n'a
  * jamais lu le type (`publication_media_unverified`). Les médias sont donc relus juste avant
- * (drive-media/check, qui enregistre type et révision), au mieux : si Drive ne répond pas,
- * l'appel part quand même et la base tranche.
+ * (drive-media/check, qui enregistre type et révision), au mieux : si Drive ne répond pas
+ * ou dépasse MARK_PUBLISHED_CHECK_TIMEOUT_MS, l'appel part quand même et la base tranche.
  */
 export async function markPublicationPublished(
   decisionId: string,
@@ -570,7 +573,8 @@ export async function markPublicationPublished(
   driveFileIds: readonly string[] = []
 ): Promise<void> {
   if (isE2EMode()) return e2eMarkPublished(decisionId, publishedUrl?.trim() || null)
-  if (driveFileIds.length > 0) await checkDriveFiles([...driveFileIds]).catch(() => undefined)
+  if (driveFileIds.length > 0)
+    await checkDriveFiles([...driveFileIds], { timeoutMs: MARK_PUBLISHED_CHECK_TIMEOUT_MS }).catch(() => undefined)
   const { error } = await supabase.rpc('mark_publication_published', {
     p_decision_id: decisionId,
     p_published_url: publishedUrl?.trim() || undefined,

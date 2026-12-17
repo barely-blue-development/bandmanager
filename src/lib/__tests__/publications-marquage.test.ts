@@ -16,7 +16,7 @@ vi.mock('../supabase', () => ({
   },
 }))
 
-import { markPublicationPublished } from '../publications'
+import { MARK_PUBLISHED_CHECK_TIMEOUT_MS, markPublicationPublished } from '../publications'
 
 const ID1 = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
 const ID2 = '1ZyXwVuTsRqPoNmLkJiHgFeDcBa543210'
@@ -37,7 +37,10 @@ describe('markPublicationPublished (BAR-490)', () => {
   it('relit les médias puis marque la publication', async () => {
     await markPublicationPublished('d1', ' https://instagram.com/p/x ', [ID1, ID2, ID1])
     expect(mocks.calls).toEqual(['check', 'rpc'])
-    expect(mocks.invoke).toHaveBeenCalledWith('drive-media/check', { body: [ID1, ID2] })
+    expect(mocks.invoke).toHaveBeenCalledWith('drive-media/check', {
+      body: [ID1, ID2],
+      timeout: MARK_PUBLISHED_CHECK_TIMEOUT_MS,
+    })
     expect(mocks.rpc).toHaveBeenCalledWith('mark_publication_published', {
       p_decision_id: 'd1',
       p_published_url: 'https://instagram.com/p/x',
@@ -52,6 +55,18 @@ describe('markPublicationPublished (BAR-490)', () => {
     mocks.invoke.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     await markPublicationPublished('d1', null, [ID1])
     expect(mocks.rpc).toHaveBeenCalledTimes(2)
+  })
+
+  it('relecture bornée dans le temps : délai dépassé, l’appel part quand même', async () => {
+    expect(MARK_PUBLISHED_CHECK_TIMEOUT_MS).toBeGreaterThan(0)
+    expect(MARK_PUBLISHED_CHECK_TIMEOUT_MS).toBeLessThanOrEqual(10_000)
+    // functions-js abandonne la requête au-delà de `timeout` et renvoie une erreur.
+    mocks.invoke.mockImplementationOnce(async (_name: string, opts: { timeout?: number }) => {
+      mocks.calls.push(`check:${opts.timeout}`)
+      return { data: null, error: new Error('FunctionsFetchError: aborted') }
+    })
+    await markPublicationPublished('d1', null, [ID1])
+    expect(mocks.calls).toEqual([`check:${MARK_PUBLISHED_CHECK_TIMEOUT_MS}`, 'rpc'])
   })
 
   it('sans média Drive : pas de relecture', async () => {
