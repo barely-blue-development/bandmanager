@@ -66,9 +66,13 @@ export function VoteCard({ state, isClosed, versionNumber = null }: VoteCardProp
         </p>
 
         {failure && (
+          // Couleurs des encadrés d'erreur des bulletins du lot 3 (OptionBallotCard) : `text-destructive`
+          // sur `bg-destructive/10` restait sous le contraste AA (3,3:1 en clair, 1,9:1 en sombre).
+          // Ici 7,6:1 en clair et 8,5:1 en sombre (BAR-462, revue PR #119).
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-2 pl-3 text-sm text-destructive"
+            data-testid="vote-error"
+            className="flex items-center justify-between gap-3 rounded-md border border-red-700/50 bg-red-50 p-2 pl-3 text-sm text-red-800 dark:border-red-500/50 dark:bg-red-950 dark:text-red-300"
           >
             {failure.refusal ? (
               // Refus de la base (BAR-134) : message lisible, pas de « Réessayer » inutile.
