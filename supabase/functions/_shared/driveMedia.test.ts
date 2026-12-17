@@ -17,6 +17,7 @@ import {
   parseAllowedThumbnailUrl,
   readLimited,
   rejectedThumbnailHost,
+  driveMimeType,
   driveRevision,
   toCheckResult,
   type DriveMediaLogEntry,
@@ -883,9 +884,10 @@ describe('BAR-224 : révision lue côté serveur et enregistrée en base', () =>
     ])
     expect(s.recorded).toEqual([
       [
-        { id: ID, revision: `h:${HEAD}` },
-        { id: VIDEO, revision: `m:${MD5.toLowerCase()}` },
-        { id: DOC, revision: null },
+        { id: ID, revision: `h:${HEAD}`, mime_type: 'image/jpeg' },
+        { id: VIDEO, revision: `m:${MD5.toLowerCase()}`, mime_type: 'video/mp4' },
+        // BAR-466 : le type d'un Google Doc est enregistré, la base refusera le fichier.
+        { id: DOC, revision: null, mime_type: 'application/vnd.google-apps.document' },
       ],
     ])
     // La révision n'est jamais renvoyée au client (il n'en a pas besoin et ne la fournit pas).
@@ -927,7 +929,7 @@ describe('BAR-224 : révision lue côté serveur et enregistrée en base', () =>
       meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD }),
     })
     expect((await ok.handler(get(`?file=${ID}`))).status).toBe(200)
-    expect(ok.recorded).toEqual([[{ id: ID, revision: `h:${HEAD}` }]])
+    expect(ok.recorded).toEqual([[{ id: ID, revision: `h:${HEAD}`, mime_type: 'image/jpeg' }]])
 
     const ko = setup({
       meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD }),
@@ -955,5 +957,38 @@ describe('BAR-224 : révision lue côté serveur et enregistrée en base', () =>
     expect((await s.handler(get(`?file=${ID}`, 'inactif'))).status).toBe(403)
     expect(s.calls).toHaveLength(0)
     expect(s.recordRevisions).not.toHaveBeenCalled()
+  })
+})
+
+// ─── BAR-466 : type MIME lu côté serveur ──────────────────────────────────────
+
+describe('BAR-466 : type MIME lu côté serveur et enregistré avec la révision', () => {
+  it('driveMimeType : minuscules ; absent, trop long ou hors format → null', () => {
+    expect(driveMimeType({ mimeType: 'image/JPEG' })).toBe('image/jpeg')
+    expect(driveMimeType({ mimeType: 'video/quicktime' })).toBe('video/quicktime')
+    expect(driveMimeType({ mimeType: 'application/vnd.google-apps.document' })).toBe(
+      'application/vnd.google-apps.document'
+    )
+    expect(driveMimeType({})).toBeNull()
+    expect(driveMimeType({ mimeType: 42 as unknown as string })).toBeNull()
+    expect(driveMimeType({ mimeType: 'image' })).toBeNull()
+    expect(driveMimeType({ mimeType: 'image/jpeg; charset=x' })).toBeNull()
+    expect(driveMimeType({ mimeType: '<script>/x' })).toBeNull()
+    expect(driveMimeType({ mimeType: `image/${'a'.repeat(127)}` })).toBe(`image/${'a'.repeat(127)}`)
+    expect(driveMimeType({ mimeType: `image/${'a'.repeat(128)}` })).toBeNull()
+  })
+
+  it('miniature d’une vidéo : type enregistré même sans révision lisible', async () => {
+    const s = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'Video/MP4', thumbnailLink: THUMB }),
+    })
+    await s.handler(get(`?file=${ID}`))
+    expect(s.recorded).toEqual([[{ id: ID, revision: null, mime_type: 'video/mp4' }]])
+  })
+
+  it('le type n’est jamais déduit de la requête du client', async () => {
+    const s = setup({ meta: (id) => jsonRes({ id, thumbnailLink: THUMB }) })
+    await s.handler(post(JSON.stringify([ID])))
+    expect(s.recorded).toEqual([[{ id: ID, revision: null, mime_type: null }]])
   })
 })

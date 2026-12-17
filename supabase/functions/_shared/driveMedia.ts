@@ -25,6 +25,10 @@
 // service_role) après le contrôle du membre. Le client ne la fournit jamais ;
 // /check lui dit seulement si elle a été enregistrée (revision : enregistree,
 // indisponible, non_enregistree). Jamais journalisée (ni id ni révision).
+//
+// BAR-466 : le type MIME lu chez Google est enregistré avec la révision. La
+// base refuse ainsi, sans croire le client, un fichier qui n'est ni une image
+// ni une vidéo (Google Docs natif…) dans une publication.
 
 import { createRequestId } from './errors.ts'
 import { type TokenProvider } from './googleServiceAccount.ts'
@@ -176,7 +180,23 @@ export function driveRevision(file: DriveFileMeta): string | null {
   return null
 }
 
-export type DriveRevisionRecord = { id: string; revision: string | null }
+/** BAR-466 : type MIME enregistré en base, comme la contrainte de drive_file_revisions. */
+export const MIME_TYPE_PATTERN = /^[a-z0-9][a-z0-9!#$&^_.+-]{0,126}\/[a-z0-9][a-z0-9!#$&^_.+-]{0,126}$/
+
+/** Type MIME lu chez Google, traité comme non fiable : en minuscules, sinon null. */
+export function driveMimeType(file: DriveFileMeta): string | null {
+  if (typeof file.mimeType !== 'string') return null
+  const mime = file.mimeType.toLowerCase()
+  return MIME_TYPE_PATTERN.test(mime) ? mime : null
+}
+
+/** Observation enregistrée par drive_media_record_revisions (clés de p_items). */
+export type DriveRevisionRecord = { id: string; revision: string | null; mime_type: string | null }
+
+/** Ce que la base retient d'un fichier lu : révision et type, jamais rien d'autre. */
+export function driveObservation(id: string, file: DriveFileMeta): DriveRevisionRecord {
+  return { id, revision: driveRevision(file), mime_type: driveMimeType(file) }
+}
 
 function positiveInt(v: unknown): number | undefined {
   const n = typeof v === 'string' ? Number(v) : v
@@ -486,7 +506,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       if (meta.file.trashed === true) return json({ error: 'not_found' }, 404)
       // BAR-224 : chaque affichage d'une miniature fait voir à la base une
       // éventuelle nouvelle révision. Au mieux : un échec n'empêche pas l'image.
-      await record([{ id: fileId, revision: driveRevision(meta.file) }])
+      await record([driveObservation(fileId, meta.file)])
       if (!meta.file.thumbnailLink) return json({ error: 'no_thumbnail' }, 404)
 
       const thumbUrl = buildThumbnailUrl(meta.file.thumbnailLink, size)
@@ -576,7 +596,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
       const deadline = timeoutSignal(CHECK_DEADLINE_MS)
       try {
-        const revisions = new Map<string, string | null>()
+        const observed = new Map<string, DriveRevisionRecord>()
         const results = await mapWithConcurrency(
           ids,
           CHECK_CONCURRENCY,
@@ -586,15 +606,16 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
             if (!meta.ok) return { id, status: meta.state }
             const result = toCheckResult(id, meta.file)
             if (result.status === 'ok' || result.status === 'traitement_en_cours')
-              revisions.set(id, driveRevision(meta.file))
+              observed.set(id, driveObservation(id, meta.file))
             return result
           }
         )
         // BAR-224 : un seul appel à la base pour tous les fichiers lus.
-        const recorded = await record([...revisions].map(([id, revision]) => ({ id, revision })))
+        const recorded = await record([...observed.values()])
         for (const r of results) {
-          if (!revisions.has(r.id)) continue
-          r.revision = !recorded ? 'non_enregistree' : revisions.get(r.id) ? 'enregistree' : 'indisponible'
+          const o = observed.get(r.id)
+          if (!o) continue
+          r.revision = !recorded ? 'non_enregistree' : o.revision ? 'enregistree' : 'indisponible'
         }
         return json({ results }, 200)
       } finally {

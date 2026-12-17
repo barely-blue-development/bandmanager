@@ -1082,12 +1082,15 @@ describe('BAR-410 : retour arrière', () => {
       await db.exec('rollback')
       expect(await empreinte()).toEqual(apres)
       await db.query(`delete from public.decisions where id = $1`, [d.id])
+      // Migrations postérieures au lot 5 (BAR-466…) : leur retour arrière d'abord, dans l'ordre inverse.
+      for (const f of [...APRES_LOT5].reverse())
+        await db.exec(read(`supabase/rollback/${f.replace(/\.sql$/, '_rollback.sql')}`))
       await db.exec(RB_VOTE)
       await db.exec(RB_TYPES)
       const retour = await empreinte()
       expect({ ...retour, types: null, total: null }).toEqual({ ...avant, types: null, total: null })
       expect(await val(db, `select count(*)::int as v from pg_namespace where nspname = 'private'`)).toBe(0)
-      for (const f of LOT5) await db.exec(read(`supabase/migrations/${f}`))
+      for (const f of [...LOT5, ...APRES_LOT5]) await db.exec(read(`supabase/migrations/${f}`))
       expect(await empreinte()).toEqual(apres)
     } finally {
       await db.close()
