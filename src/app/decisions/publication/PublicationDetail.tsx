@@ -11,7 +11,7 @@ import { toast } from '@/hooks/use-toast'
 import { useBottomBarHeight } from '@/hooks/useBottomBarHeight'
 import { usePublication } from '@/hooks/usePublication'
 import { closeDecision, deleteDecision, updateDecision, type Decision } from '@/lib/decisions'
-import { messageErreurDecision } from '@/lib/decision-errors'
+import { messageErreurDecision, refusDecision } from '@/lib/decision-errors'
 import { parisInputToIso } from '@/lib/paris-time'
 import {
   approveRemainingElements,
@@ -19,6 +19,7 @@ import {
   compareVersions,
   elementDisplayState,
   markPublicationPublished,
+  mediaDriveFileIds,
   sortElements,
   type ElementVoteValue,
   type PublicationElement,
@@ -113,6 +114,7 @@ export function PublicationDetail({
   )
   const remaining = canVote ? current.filter((el) => !myVoteOf(el)) : []
   const blocking = current.filter((el) => stateById.get(el.id)?.status === 'blocked')
+  const changedInDrive = current.filter((el) => stateById.get(el.id)?.status === 'content_changed')
 
   // « Tout est OK » : envoi différé, envoyé tout de suite si l'appli passe en arrière-plan.
   useEffect(() => {
@@ -179,8 +181,12 @@ export function PublicationDetail({
 
   const markPublished = async (url: string) => {
     try {
-      await markPublicationPublished(decision.id, url)
+      // BAR-465 : médias relus juste avant l'appel, pour que la base voie un fichier modifié.
+      await markPublicationPublished(decision.id, url, mediaDriveFileIds(current))
     } catch (e) {
+      // Refus de la base (fichier Drive modifié, plus prête…) : la fiche est relue pour afficher
+      // le nouvel état derrière le message, qui reste dans la fenêtre.
+      if (refusDecision(e)) void reload()
       throw new Error(messageErreurDecision(e))
     }
     toast({ title: 'Marquée comme publiée' })
@@ -233,6 +239,8 @@ export function PublicationDetail({
 
   const isClosed = state.state === 'published' || state.state === 'withdrawn'
   const outcome = publicationOutcome(state.state)
+  // Bloquée ou fichier Drive modifié : le bouton est dans le verdict, au plus près de l'explication.
+  const newVersionInVerdict = outcome === 'blocked' || outcome === 'content_changed'
   const newVersion = () => navigate(`/decisions/${decision.id}/publication`)
   const caption = current.find((e) => e.kind === 'caption')
   const tags = current.find((e) => e.kind === 'tags')
@@ -303,6 +311,7 @@ export function PublicationDetail({
               state={state}
               outcome={outcome}
               blockedElements={blocking}
+              changedElements={changedInDrive}
               vetoes={votes}
               publishedByName={null}
               canPublish={canManage}
@@ -325,7 +334,7 @@ export function PublicationDetail({
             />
           )}
 
-          {isAuthor && !isClosed && state.state !== 'draft' && outcome !== 'blocked' && (
+          {isAuthor && !isClosed && state.state !== 'draft' && !newVersionInVerdict && (
             <Button
               variant="outline"
               className="min-h-11 w-full sm:w-auto"

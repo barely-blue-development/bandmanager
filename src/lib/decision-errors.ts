@@ -111,9 +111,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_publication_forbidden', 'Seul l’auteur modifie ou envoie sa publication.'],
   ['decision_publication_invalid', 'Cette décision n’est pas une publication.'],
   ['publication_not_ready', 'La publication n’est pas prête : chaque élément doit être validé par tous.'],
+  // BAR-465 : mêmes mots que le verdict « Fichier Drive modifié » de la fiche.
   [
     'publication_media_changed',
-    'Un média a changé dans Drive depuis son envoi au vote : envoie une nouvelle version.',
+    'Le fichier Drive d’un média a changé depuis la validation : renvoie une nouvelle version au vote.',
   ],
   // BAR-466 : type lu dans Drive (Google Docs natif…), refusé à l'enregistrement, à l'envoi et au marquage « publiée ».
   [

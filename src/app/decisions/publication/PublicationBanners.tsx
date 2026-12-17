@@ -4,7 +4,8 @@ import { elementKey, elementLabel, type PublicationElement, type PublicationStat
 
 /**
  * Bandeau d'état (maquettes §4.4) : « 3 validés sur 7 · 1 bloqué · 3 à voter », barre
- * segmentée décorative (le texte porte l'information). Compteurs du serveur.
+ * segmentée décorative (le texte porte l'information). Compteurs du serveur. Un média dont
+ * le fichier Drive a changé (BAR-465) est compté à part, jamais « en attente ».
  */
 export function ElementStatusBanner({
   state,
@@ -14,12 +15,17 @@ export function ElementStatusBanner({
   blockingElements: PublicationElement[]
 }) {
   const total = state.elements_count
-  const remaining = Math.max(total - state.validated_count - state.blocked_count - state.changes_count, 0)
+  const changed = state.content_changed_count
+  const remaining = Math.max(
+    total - state.validated_count - state.blocked_count - state.changes_count - changed,
+    0
+  )
   const pct = (n: number) => (total ? `${(n / total) * 100}%` : '0%')
   const parts = [
     `${state.validated_count} validé${state.validated_count > 1 ? 's' : ''} sur ${total}`,
     state.blocked_count > 0 && `${state.blocked_count} bloqué${state.blocked_count > 1 ? 's' : ''}`,
     state.changes_count > 0 && `${state.changes_count} à modifier`,
+    changed > 0 && `${changed} fichier${changed > 1 ? 's' : ''} modifié${changed > 1 ? 's' : ''}`,
     remaining > 0 && `${remaining} en attente`,
     state.my_remaining_count
       ? `il te reste ${state.my_remaining_count} élément${state.my_remaining_count > 1 ? 's' : ''} à voter`
@@ -34,12 +40,14 @@ export function ElementStatusBanner({
       data-validated={state.validated_count}
       data-blocked={state.blocked_count}
       data-to-revise={state.changes_count}
+      data-content-changed={changed}
       data-remaining={remaining}
       data-total={total}
     >
       <div className="flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <span className="bg-emerald-600 dark:bg-emerald-500" style={{ width: pct(state.validated_count) }} />
         <span className="bg-amber-500" style={{ width: pct(state.changes_count) }} />
+        <span className="bg-amber-500" style={{ width: pct(changed) }} />
         <span className="bg-red-600 dark:bg-red-500" style={{ width: pct(state.blocked_count) }} />
       </div>
       <p>{parts.join(' · ')}</p>

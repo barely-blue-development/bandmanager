@@ -8,6 +8,7 @@
 // stables, libellés, échéance *proposée* avant envoi, différences de texte).
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { checkDriveFiles } from '@/lib/drive-media'
 import {
   e2eApproveRemaining,
   e2eCastElementVote,
@@ -107,6 +108,8 @@ export interface PublicationState {
   closed_at: string | null
   published_url: string | null
   published_at: string | null
+  /** BAR-224 : médias de la dernière version dont le fichier Drive a changé depuis l'envoi. */
+  content_changed_count: number
 }
 
 // --- Clés stables (contrat data-testid BAR-214) ---
@@ -142,12 +145,14 @@ export function elementLabel(el: Pick<PublicationElement, 'kind' | 'position' | 
  * État affiché d'un élément (attribut `data-state`). Traduction directe de l'état
  * serveur ; seule nuance : un élément en attente sur lequel *vous* n'avez pas encore
  * voté est « À voter » (votant, votes ouverts), sinon « En cours ».
+ * `content_changed` (BAR-465) : fichier Drive modifié depuis l'envoi, distinct de « À modifier ».
  */
 export type ElementDisplayState =
   | 'to_vote'
   | 'in_progress'
   | 'validated'
   | 'to_revise'
+  | 'content_changed'
   | 'blocked'
   | 'removed'
 
@@ -158,14 +163,20 @@ export function elementDisplayState(
   switch (state?.status) {
     case 'blocked':
       return 'blocked'
-    case 'changes_requested':
     case 'content_changed':
+      return 'content_changed'
+    case 'changes_requested':
       return 'to_revise'
     case 'validated':
       return 'validated'
     default:
       return canVote && !state?.my_vote ? 'to_vote' : 'in_progress'
   }
+}
+
+/** Ids Drive des médias d'une version (anciens liens exclus), pour drive-media/check. */
+export function mediaDriveFileIds(elements: Pick<PublicationElement, 'kind' | 'drive_file_id'>[]): string[] {
+  return elements.flatMap((e) => (e.kind === 'media' && e.drive_file_id ? [e.drive_file_id] : []))
 }
 
 /** « 4 OK · 1 à modifier · 0 veto — 5/6 ont voté » */
@@ -491,6 +502,7 @@ export async function getPublicationState(decisionId: string): Promise<Publicati
     closed_at: data.closed_at,
     published_url: data.published_url,
     published_at: data.published_at,
+    content_changed_count: data.content_changed_count ?? 0,
   }
 }
 
@@ -557,11 +569,37 @@ export async function approveRemainingElements(decisionId: string, versionId: st
   return data ?? 0
 }
 
+/**
+ * BAR-465 : relit les médias Drive (drive-media/check) juste avant l'envoi au vote ou le
+ * marquage « publiée », pour que la base compare avec leur révision courante, enregistrée
+ * par le serveur. Au mieux : si Drive ou la fonction ne répondent pas, rien n'est levé,
+ * l'action part quand même et la base tranche avec ce qu'elle connaît.
+ * Rend les ids dont Google ne donne pas de révision (`revision: 'indisponible'`) : un
+ * changement de ces fichiers ne pourra pas être détecté.
+ */
+export async function refreshDriveRevisions(driveFileIds: readonly string[]): Promise<string[]> {
+  if (driveFileIds.length === 0) return []
+  try {
+    const results = await checkDriveFiles([...driveFileIds])
+    return results.filter((r) => r.revision === 'indisponible').map((r) => r.id)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Marque la publication comme publiée. BAR-465 : les médias Drive de la version sont relus
+ * juste avant (drive-media/check), pour qu'un fichier modifié depuis la validation soit vu
+ * par la base, qui refuse alors avec `publication_media_changed`. Au mieux : si Drive ne
+ * répond pas, l'appel part quand même et la base tranche.
+ */
 export async function markPublicationPublished(
   decisionId: string,
-  publishedUrl?: string | null
+  publishedUrl?: string | null,
+  driveFileIds: readonly string[] = []
 ): Promise<void> {
   if (isE2EMode()) return e2eMarkPublished(decisionId, publishedUrl?.trim() || null)
+  await refreshDriveRevisions(driveFileIds)
   const { error } = await supabase.rpc('mark_publication_published', {
     p_decision_id: decisionId,
     p_published_url: publishedUrl?.trim() || undefined,
