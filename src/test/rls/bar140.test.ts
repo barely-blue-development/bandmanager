@@ -610,24 +610,30 @@ describe('BAR-140 : droits imposés par la base', () => {
     })
   })
 
-  it('anonymous refusé (lot 5), à la création comme en modification, même hors API', async () => {
+  it('anonymous (lot 5, BAR-410) : accepté pour les systèmes couverts, refusé ailleurs, même hors API', async () => {
+    const privacy = await as(db, U_CREATEUR, () =>
+      val<string>(
+        db,
+        `select (public.create_decision(p_title => 'A', p_subject => 'question', p_privacy => 'anonymous',
+                   p_versions => '[{"title":"V1"}]')).privacy::text as v`,
+      ),
+    )
+    expect(privacy).toBe('anonymous')
     await expect(
       as(db, U_CREATEUR, () =>
-        db.query(`select public.create_decision(p_title => 'A', p_subject => 'question', p_privacy => 'anonymous',
+        db.query(`select public.create_decision(p_title => 'P', p_subject => 'social_post', p_privacy => 'anonymous',
+                   p_vote_system => 'element_review', p_auto_close_when_all_voted => false,
                    p_versions => '[{"title":"V1"}]')`),
       ),
-    ).rejects.toThrow('decision_privacy_unavailable')
-    const d = await creer(db)
-    await expect(
-      as(db, U_CREATEUR, () => db.query(`update public.decisions set privacy = 'anonymous' where id = $1`, [d.id])),
-    ).rejects.toThrow('decision_privacy_unavailable')
-    await expect(db.query(`update public.decisions set privacy = 'anonymous' where id = $1`, [d.id])).rejects.toThrow(
-      'decision_privacy_unavailable',
-    )
+    ).rejects.toThrow('decision_privacy_system_unavailable')
     await db.exec(`alter table public.decisions disable trigger decisions_garde_moteur`)
-    await expect(db.query(`update public.decisions set privacy = 'anonymous' where id = $1`, [d.id])).rejects.toThrow(
-      'decisions_privacy_lot5',
-    )
+    await expect(
+      db.query(
+        `insert into public.decisions (title, subject, vote_system, privacy, created_by, auto_close_when_all_voted)
+         values ('P', 'social_post', 'element_review', 'anonymous', $1, false)`,
+        [U_CREATEUR],
+      ),
+    ).rejects.toThrow('decisions_anonymous_systems')
     await db.exec(`alter table public.decisions enable trigger decisions_garde_moteur`)
   })
 
