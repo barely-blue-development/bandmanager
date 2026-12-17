@@ -17,6 +17,7 @@ const fromMock = vi.hoisted(() =>
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: rpcMock, from: fromMock } }))
 
 import {
+  activityHistoryTarget,
   ActivityLogAccessDeniedError,
   buildActivityLogArgs,
   countActivityLog,
@@ -258,6 +259,13 @@ describe('participation à un vote anonyme (BAR-478, phrase validée par Charles
       participation({ id: 5, entity_id: null }),
     ]
     expect(participationDecisionIds(rows)).toEqual(['d1', 'd2'])
+  })
+
+  it('« Voir l’historique de cet objet » : la décision pour une participation, l’objet lui-même sinon', () => {
+    expect(activityHistoryTarget(participation())).toEqual({ entityType: 'decisions', entityId: 'd1' })
+    expect(activityHistoryTarget(entry())).toEqual({ entityType: 'venues', entityId: 'v1' })
+    expect(activityHistoryTarget(participation({ entity_id: null }))).toBeNull()
+    expect(activityHistoryTarget(entry({ entity_type: null }))).toBeNull()
   })
 
   it('lit seulement l’identifiant et le titre des décisions demandées', async () => {

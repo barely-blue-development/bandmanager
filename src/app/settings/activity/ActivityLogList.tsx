@@ -3,6 +3,7 @@ import { AlertTriangle, ChevronDown, LogIn, LogOut, Pencil, Plus, Trash2 } from 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
+  activityHistoryTarget,
   actorDisplayName,
   dayHeading,
   describeActivity,
@@ -53,6 +54,7 @@ function ActivityRow({
   // Participation à un vote anonyme : aucun détail ni diff de la ligne (Charles, BAR-479 §3.1).
   const fields =
     entry.changed_fields?.length && !isAnonymousParticipationEntry(entry) ? entry.changed_fields.join(', ') : null
+  const historyTarget = activityHistoryTarget(entry)
 
   return (
     <li className="border-b last:border-b-0">
@@ -114,11 +116,11 @@ function ActivityRow({
                 Voir toute l’activité de {actorDisplayName(entry)}
               </Button>
             )}
-            {entry.entity_type && entry.entity_id && (
+            {historyTarget && (
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => onShowEntity(entry.entity_type as string, entry.entity_id as string)}
+                onClick={() => onShowEntity(historyTarget.entityType, historyTarget.entityId)}
               >
                 Voir l’historique de cet objet
               </Button>

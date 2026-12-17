@@ -334,6 +334,19 @@ export function participationDecisionIds(entries: readonly ActivityLogEntry[]): 
 }
 
 /**
+ * Objet dont « Voir l'historique de cet objet » ouvre l'historique. Pour une participation à un
+ * vote anonyme, c'est la décision (`entity_id`) : la participation n'a pas de vue propre
+ * (BAR-479 §3.1 c), et qui a participé se lit déjà sur la fiche (revue de Victor, BAR-482).
+ */
+export function activityHistoryTarget(
+  entry: Pick<ActivityLogEntry, 'entity_type' | 'entity_id' | 'event_type'>
+): { entityType: string; entityId: string } | null {
+  if (!entry.entity_type || !entry.entity_id) return null
+  if (isAnonymousParticipationEntry(entry)) return { entityType: 'decisions', entityId: entry.entity_id }
+  return { entityType: entry.entity_type, entityId: entry.entity_id }
+}
+
+/**
  * Titres des décisions (lecture `id, title` de `decisions`, comme pour tout membre actif).
  * Gardée ici plutôt que dans `decisions.ts` pour ne pas charger le module Décisions et son
  * harnais E2E dans la page du journal. Une décision supprimée est simplement absente.

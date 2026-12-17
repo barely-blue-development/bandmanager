@@ -296,5 +296,21 @@ describe('SettingsActivityPage', () => {
       expect(screen.queryByText('Champs modifiés')).not.toBeInTheDocument()
       expect(screen.queryByText(/voter_email/)).not.toBeInTheDocument()
     })
+
+    // Revue de Victor (BAR-482) : la participation n'a pas d'historique propre, on ouvre celui de la décision.
+    it('« Voir l’historique de cet objet » ouvre l’historique de la décision', async () => {
+      const user = userEvent.setup()
+      mocks.rpc.mockResolvedValueOnce({ data: [participation(1, 'd1')], error: null })
+      mocks.titles.mockResolvedValue({ data: [{ id: 'd1', title: 'On change de batteur ?' }], error: null })
+      renderAt('/settings/activity')
+
+      await user.click(await screen.findByRole('button', { name: /^Léo a participé au vote anonyme « On change/ }))
+      await user.click(screen.getByRole('button', { name: 'Voir l’historique de cet objet' }))
+
+      await waitFor(() => expect(getLogCalls()).toHaveLength(2))
+      expect(getLogCalls()[1]).toEqual({ p_entity_type: 'decisions', p_entity_id: 'd1', p_limit: 50 })
+      expect(screen.getByTestId('location').textContent).toContain('entity_type=decisions')
+      expect(screen.getByTestId('location').textContent).not.toContain('decision_participations')
+    })
   })
 })
