@@ -1,9 +1,10 @@
-import { AlertTriangle, Calendar, Hourglass, Lock, Users } from 'lucide-react'
+import { AlertTriangle, Calendar, Hourglass, Lock } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import type { Decision } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
 import { decisionKindBadge } from '../decision-ui'
+import { PrivacyBadge } from '../PrivacyBadge'
 
 interface DecisionHeaderProps {
   decision: Decision
@@ -27,7 +28,6 @@ export function DecisionHeader({
   reviewDeadline = false,
 }: DecisionHeaderProps) {
   const kind = decisionKindBadge(decision)
-  const isPrivate = decision.privacy === 'anonymous'
 
   return (
     <div className="space-y-2">
@@ -38,11 +38,8 @@ export function DecisionHeader({
             {kind.label}
           </Badge>
         )}
-        {/* Emplacement Nominatif / Anonyme (spec Susan §4) : « Anonyme » arrive au lot 5. */}
-        <Badge variant="outline" className="gap-1 font-medium" data-testid="decision-privacy">
-          <Users className="h-3.5 w-3.5" aria-hidden="true" />
-          {isPrivate ? 'Anonyme' : 'Nominatif'}
-        </Badge>
+        {/* Nominatif / Anonyme (spec Susan BAR-409 §3.1) : `EyeOff` violet en anonyme. */}
+        <PrivacyBadge privacy={decision.privacy} />
         {isClosed && (
           <Badge variant="outline" className="gap-1 font-medium">
             <Lock className="h-3 w-3" aria-hidden="true" />

@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
 import { useDecisionBallot } from '@/hooks/useDecisionBallot'
+import { useAnonymousBallot } from '@/hooks/useAnonymousBallot'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   listActiveMembers,
@@ -40,16 +41,23 @@ import {
 import { messageErreurDecision } from '@/lib/decision-errors'
 import {
   decodeBallot,
+  isAnonymousSystem,
   isOptionSystem,
   listDecisionOptions,
   provisionalTally,
   type DecisionOption,
 } from '@/lib/decision-systems'
+import {
+  hasParticipated,
+  listDecisionParticipations,
+  participationsAsVotes,
+  type DecisionParticipationRow,
+} from '@/lib/decision-participations'
 import { resultRows, votersLabel } from '../decision-results-ui'
 import { OptionResults } from './OptionResults'
 import { OptionVoteSection } from './OptionVoteSection'
-import { parisInputToIso } from '@/lib/paris-time'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
+import { AnonymousNotice } from '../AnonymousNotice'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { formatDeadline, isDeadlineSoon, isDeadlinePassed } from '../decision-ui'
 import { DecisionActionsMenu } from './DecisionActionsMenu'
@@ -59,17 +67,15 @@ import { DecisionVersionsSection } from './DecisionVersionsSection'
 import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
-import { RetryButton } from './RetryButton'
+import { OptionsLoadError } from './RetryButton'
+import { AnonymousResultPending } from './anonymous/AnonymousResultPending'
+import { AnonymousVoteSection } from './anonymous/AnonymousVoteSection'
+import { closeNeedsConfirmation, confirmTexts, type Confirmation } from './confirm-texts'
+import { versionDraftToInput } from './version-input'
 import { lazyNamedPage } from '@/lib/lazy-page'
 
 // Lot 4 (BAR-214) : fiche d'une publication, chargée seulement pour ce système de vote.
 const PublicationDetail = lazyNamedPage(() => import('../publication/PublicationDetail'), 'PublicationDetail')
-
-type Confirmation =
-  | { kind: 'close'; missing: number }
-  | { kind: 'decision' }
-  | { kind: 'version'; id: string; number: number }
-  | { kind: 'comment'; id: string }
 
 function errorToast(e: unknown) {
   toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
@@ -111,6 +117,8 @@ export default function DecisionDetailPage() {
   const [options, setOptions] = useState<DecisionOption[]>([])
   // Échec de lecture des options : on l'affiche plutôt qu'un bulletin vide (suivi BAR-169).
   const [optionsError, setOptionsError] = useState(false)
+  // Lot 5 (BAR-413) : vote anonyme, qui a voté (jamais quoi).
+  const [participations, setParticipations] = useState<DecisionParticipationRow[]>([])
   // « Réessayer » sur un bloc en erreur (options, verdict) : relecture en cours (BAR-174).
   const [isRetrying, setIsRetrying] = useState(false)
 
@@ -143,12 +151,17 @@ export default function DecisionDetailPage() {
         ])
         // Le résultat figé et l'historique ne bloquent pas la fiche : en cas d'échec,
         // le verdict affiche « Impossible d'afficher le résultat » (jamais un verdict par défaut).
-        const [r, h, o] = await Promise.allSettled([
-          d?.status === 'closed' ? getDecisionResult(id) : Promise.resolve(null),
-          listDecisionVoteHistory(id),
-          listDecisionOptions(id),
+        // Vote anonyme : sans la participation, on ne saurait pas si tu as voté → erreur de fiche.
+        const [[r, h, o], parts] = await Promise.all([
+          Promise.allSettled([
+            d?.status === 'closed' ? getDecisionResult(id) : Promise.resolve(null),
+            listDecisionVoteHistory(id),
+            listDecisionOptions(id),
+          ]),
+          d?.privacy === 'anonymous' ? listDecisionParticipations(id) : Promise.resolve([]),
         ])
         if (cancelled) return
+        setParticipations(parts)
         setOptions(o.status === 'fulfilled' ? o.value : [])
         setOptionsError(o.status === 'rejected')
         setResult(r.status === 'fulfilled' ? r.value : null)
@@ -180,17 +193,20 @@ export default function DecisionDetailPage() {
   // répondre dans le désordre : seule la dernière lancée met l'écran à jour. Sinon une relecture
   // ancienne ferait reculer le bulletin, et le tap suivant effacerait en base la réponse perdue.
   const reloadSeq = useRef(0)
+  const isAnonymous = decision?.privacy === 'anonymous'
   const reloadVotes = useCallback(async () => {
     if (!id) return
     const seq = ++reloadSeq.current
-    const [vt, d, v, h, o] = await Promise.allSettled([
+    const [vt, d, v, h, o, p] = await Promise.allSettled([
       listDecisionVotes(id),
       getDecision(id),
       listDecisionVersions(id),
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
+      isAnonymous ? listDecisionParticipations(id) : Promise.resolve(null),
     ])
     if (seq !== reloadSeq.current) return
+    if (p.status === 'fulfilled' && p.value) setParticipations(p.value)
     if (o.status === 'fulfilled') {
       setOptions(o.value)
       setOptionsError(false)
@@ -216,7 +232,19 @@ export default function DecisionDetailPage() {
         }
       }
     }
-  }, [id, versions])
+  }, [id, versions, isAnonymous])
+
+  // Réponse inconnue après un envoi anonyme : ma participation existe-t-elle ? (`null` : illisible)
+  const recheckParticipation = useCallback(async () => {
+    if (!id) return null
+    try {
+      const rows = await listDecisionParticipations(id)
+      setParticipations(rows)
+      return hasParticipated(rows, memberEmail)
+    } catch {
+      return null
+    }
+  }, [id, memberEmail])
 
   const retryReload = async () => {
     if (isRetrying) return
@@ -255,12 +283,15 @@ export default function DecisionDetailPage() {
   const latestOptions = useMemo(() => options.filter((o) => o.version_id === latestVersion?.id), [options, latestVersion])
   const participation = useMemo(
     () =>
-      computeParticipation(
-        activeMembers.members,
-        optionSystem ? votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })) : votes,
-        activeMembers.identitiesComplete
-      ),
-    [activeMembers, votes, optionSystem]
+      isAnonymous
+        ? // Vote anonyme : une ligne par votant, rattachée à son e-mail de membre, sans valeur.
+          computeParticipation(activeMembers.members, participationsAsVotes(participations), true)
+        : computeParticipation(
+            activeMembers.members,
+            optionSystem ? votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })) : votes,
+            activeMembers.identitiesComplete
+          ),
+    [activeMembers, votes, optionSystem, isAnonymous, participations]
   )
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
@@ -296,6 +327,17 @@ export default function DecisionDetailPage() {
     serverBallot,
     onChanged: () => void reloadVotes(),
   })
+  // Lot 5 : bulletin anonyme, composé puis envoyé une fois (spec Susan BAR-409 §4).
+  const anonymousBallot = useAnonymousBallot({
+    decisionId: id,
+    versionId: latestVersion?.id ?? null,
+    system: isAnonymous && isAnonymousSystem(decision?.vote_system) ? decision.vote_system : null,
+    optionIds,
+    allowMultiple,
+    hasVoted: isAnonymous && hasParticipated(participations, memberEmail),
+    recheckParticipation,
+    onChanged: () => void reloadVotes(),
+  })
   // Résultats provisoires : comptes seulement, sans gagnant (le verdict est figé par la base).
   const provisionalRows = useMemo(() => {
     if (!optionSystem) return []
@@ -304,7 +346,15 @@ export default function DecisionDetailPage() {
   }, [optionSystem, allowMultiple, latestOptions, votes])
 
   // Échéance atteinte, clôture automatique pas encore passée : on relit jusqu'au verdict.
-  const now = useDecisionClosingWatch(decision?.deadline, !decision || decision.status === 'closed', () => void reloadVotes())
+  // Vote anonyme : quand tous les membres actifs ont voté, la base clôt dans la minute (BAR-410 §5.3).
+  const allVotedAnonymous =
+    isAnonymous && !!decision?.auto_close_when_all_voted && participation.total > 0 && participation.voted >= participation.total
+  const now = useDecisionClosingWatch(
+    decision?.deadline,
+    !decision || decision.status === 'closed',
+    () => void reloadVotes(),
+    allVotedAnonymous
+  )
 
   // Ton dernier vote sur une version antérieure, quand tu n'as pas encore revoté (BAR-141).
   const previousVote = useMemo(() => {
@@ -327,15 +377,22 @@ export default function DecisionDetailPage() {
       const frozen = await closeDecisionRpc(id)
       setResult(frozen)
       setDecision((d) => (d ? { ...d, status: 'closed' } : d))
-      toast({ title: 'Décision clôturée', description: 'Le résultat est figé.' })
+      // Sous le seuil d'un vote anonyme, rien n'est publié : pas de « résultat figé ».
+      toast({ title: 'Décision clôturée', description: frozen?.verdict === 'withheld' ? undefined : 'Le résultat est figé.' })
     } catch (e) {
       errorToast(e)
     }
   }
 
   const onClose = async () => {
-    const missing = participation.total - participation.voted
-    if (missing > 0) setConfirmation({ kind: 'close', missing })
+    const close = {
+      kind: 'close' as const,
+      missing: participation.total - participation.voted,
+      voters: participation.voted,
+      total: participation.total,
+      anonymous: isAnonymous,
+    }
+    if (closeNeedsConfirmation(close)) setConfirmation(close)
     else await closeNow()
   }
 
@@ -370,26 +427,7 @@ export default function DecisionDetailPage() {
     if (!id || !user) return
     setIsSavingVersion(true)
     try {
-      // Numéro et auteur attribués par la base (BAR-107).
-      const newVersion = await addDecisionVersion(id, {
-        title: draft.title || null,
-        description: draft.description || null,
-        media_url: draft.media_url || null,
-        google_drive_url: draft.google_drive_url || null,
-        date_option: parisInputToIso(draft.date_option),
-        drive_file_id: draft.drive_file_id || null,
-        drive_file_name: draft.drive_file_name || null,
-        drive_mime_type: draft.drive_mime_type || null,
-        publication_date: parisInputToIso(draft.publication_date),
-        content_urls: draft.content_files.length
-          ? draft.content_files.map((f) => ({ drive_file_id: f.id, drive_file_name: f.name, drive_mime_type: f.mimeType }))
-          : null,
-        content_text: draft.content_text || null,
-        music: draft.music || null,
-        tags: draft.tags ? draft.tags.split(',').map((t) => t.trim()).filter(Boolean) : null,
-        is_active: false,
-        ...(draft.options ? { options: draft.options } : {}),
-      })
+      const newVersion = await addDecisionVersion(id, versionDraftToInput(draft))
       // Les votes de la version précédente ne comptent plus (BAR-140).
       toast({
         title: `Version ${newVersion.version_number} publiée`,
@@ -480,38 +518,7 @@ export default function DecisionDetailPage() {
     document.getElementById('decision-versions')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
   }
 
-  const confirmProps = (() => {
-    switch (confirmation?.kind) {
-      case 'close':
-        return {
-          title: 'Clôturer la décision ?',
-          description: `${confirmation.missing} membre${confirmation.missing > 1 ? "s n'ont" : " n'a"} pas encore voté. Clôturer quand même ?`,
-          confirmLabel: 'Clôturer',
-          destructive: false,
-        }
-      case 'version':
-        return {
-          title: `Supprimer la version ${confirmation.number} ?`,
-          description: 'Cette version sera supprimée définitivement.',
-          confirmLabel: 'Supprimer',
-          destructive: true,
-        }
-      case 'comment':
-        return {
-          title: 'Supprimer ce commentaire ?',
-          description: 'Le commentaire sera supprimé définitivement.',
-          confirmLabel: 'Supprimer',
-          destructive: true,
-        }
-      default:
-        return {
-          title: `Supprimer « ${decision.title} » ?`,
-          description: 'Les votes, versions et commentaires seront supprimés définitivement.',
-          confirmLabel: 'Supprimer',
-          destructive: true,
-        }
-    }
-  })()
+  const confirmProps = confirmTexts(confirmation, decision.title)
 
   return (
     <div className="space-y-4">
@@ -543,15 +550,28 @@ export default function DecisionDetailPage() {
         deadline={deadline}
       />
 
-      {shownSystem && optionsError ? (
-        <div
-          role="alert"
-          className="space-y-3 rounded-lg border border-border bg-card p-4 text-center"
-          data-testid="decision-options-error"
-        >
-          <p className="text-sm text-muted-foreground">Impossible d&apos;afficher les options de vote.</p>
-          <RetryButton retrying={isRetrying} onRetry={() => void retryReload()} />
-        </div>
+      {isAnonymous && isAnonymousSystem(decision.vote_system) ? (
+        <>
+          {/* Texte imposé (BAR-407, A7), sous l'en-tête : avant le bulletin, puis au-dessus du verdict. */}
+          <AnonymousNotice />
+          <AnonymousVoteSection
+            system={decision.vote_system}
+            allowMultiple={allowMultiple}
+            options={options}
+            latestOptions={latestOptions}
+            optionsError={optionsError}
+            isClosed={isClosed}
+            votesClosed={votesClosed}
+            result={result}
+            closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
+            state={anonymousBallot}
+            versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+            retrying={isRetrying}
+            onRetry={() => void retryReload()}
+          />
+        </>
+      ) : shownSystem && optionsError ? (
+        <OptionsLoadError retrying={isRetrying} onRetry={() => void retryReload()} />
       ) : shownSystem ? (
         <OptionVoteSection
           system={shownSystem}
@@ -587,7 +607,11 @@ export default function DecisionDetailPage() {
       <Card>
         <CardContent className="space-y-5 p-4">
           <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
-          {!isClosed &&
+          {!isClosed && isAnonymous ? (
+            // Aucun chiffre avant la clôture en anonyme (spec Susan BAR-409 §5.2).
+            <AnonymousResultPending voters={participation.voted} />
+          ) : (
+            !isClosed &&
             !(optionSystem && optionsError) &&
             (optionSystem ? (
               <OptionResults
@@ -599,7 +623,8 @@ export default function DecisionDetailPage() {
               />
             ) : (
               <VoteResults counts={voteCounts} />
-            ))}
+            ))
+          )}
         </CardContent>
       </Card>
 
@@ -615,6 +640,8 @@ export default function DecisionDetailPage() {
         latestVersion={latestVersion}
         isClosed={isClosed}
         canManage={canManage}
+        // Vote anonyme : un seul tour, plus d'ajout ni de suppression de version après le 1er vote (A10).
+        lockedByAnonymousVote={isAnonymous && participations.length > 0}
         onSelect={setActiveVersionId}
         onAdd={() => setIsAddVersionOpen(true)}
         onDelete={(v) => setConfirmation({ kind: 'version', id: v.id, number: v.version_number })}
@@ -626,6 +653,7 @@ export default function DecisionDetailPage() {
         userById={userById}
         currentUserId={user?.id}
         isClosed={isClosed}
+        anonymous={isAnonymous}
         newComment={newComment}
         onNewCommentChange={setNewComment}
         isSaving={isSavingComment}

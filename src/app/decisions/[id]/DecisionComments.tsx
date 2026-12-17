@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import type { AppUserWithAuthUid } from '@/lib/app-users'
 import type { DecisionComment, DecisionVersion } from '@/lib/decisions'
-import { formatShortDate } from '../decision-ui'
+import { ANONYMOUS_LABELS, formatShortDate } from '../decision-ui'
 
 interface DecisionCommentsProps {
   comments: DecisionComment[]
@@ -13,6 +13,8 @@ interface DecisionCommentsProps {
   userById: Map<string, AppUserWithAuthUid>
   currentUserId: string | undefined
   isClosed: boolean
+  /** Vote anonyme : rappel, sous le champ, que les commentaires restent signés (spec Susan BAR-409 §6). */
+  anonymous?: boolean
   newComment: string
   onNewCommentChange: (value: string) => void
   isSaving: boolean
@@ -27,6 +29,7 @@ export function DecisionComments({
   userById,
   currentUserId,
   isClosed,
+  anonymous = false,
   newComment,
   onNewCommentChange,
   isSaving,
@@ -85,13 +88,21 @@ export function DecisionComments({
 
       {!isClosed && (
         <div className="space-y-2">
-          <Textarea
-            value={newComment}
-            onChange={(e) => onNewCommentChange(e.target.value)}
-            placeholder="Ajouter un commentaire…"
-            aria-label="Ajouter un commentaire"
-            rows={3}
-          />
+          <div>
+            <Textarea
+              value={newComment}
+              onChange={(e) => onNewCommentChange(e.target.value)}
+              placeholder="Ajouter un commentaire…"
+              aria-label="Ajouter un commentaire"
+              aria-describedby={anonymous ? 'comment-anonymous-hint' : undefined}
+              rows={3}
+            />
+            {anonymous && (
+              <p id="comment-anonymous-hint" className="mt-1.5 text-xs text-muted-foreground" data-testid="comment-anonymous-hint">
+                {ANONYMOUS_LABELS.commentsSigned}
+              </p>
+            )}
+          </div>
           <div className="flex justify-end">
             <Button
               className="min-h-11"

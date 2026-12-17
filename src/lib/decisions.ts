@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import { e2eAddVersion, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -15,16 +15,29 @@ export type DecisionVoteValue = 'approve' | 'reject' | 'abstain'
 export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 'document'
 /** Lot 3 (BAR-168 / BAR-169) : Disponibilités, Choisir une option, Noter. */
 export type DecisionVoteSystem = VoteSystem | 'element_review'
-/** `anonymous` est refusé par la base jusqu'au lot 5. */
+/**
+ * Lot 5 (BAR-410 / BAR-413) : `anonymous` pour Pour / Contre, Disponibilités, Choisir une
+ * option et Noter. Fixé dès le premier vote ; jamais de retour à `nominative`.
+ */
 export type DecisionPrivacy = 'nominative' | 'anonymous'
 /** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
 export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
 /**
  * `adopted` / `rejected` : Pour / Contre. `selected` / `tie` / `no_result` : systèmes à
  * options (lot 3) — option retenue, égalité en tête (aucun gagnant), aucun résultat.
+ * Lot 4 : `published` / `withdrawn` (publication marquée publiée / retirée avant publication).
+ * Lot 5 : `withheld` — vote anonyme clos avec moins de 3 votants, aucun résultat publié :
+ * décidé par la base (`decision_results_anonymat`), jamais déduit par l'écran.
  */
-/** Lot 4 : `published` / `withdrawn` (publication marquée publiée / retirée avant publication). */
-export type DecisionVerdict = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result' | 'published' | 'withdrawn'
+export type DecisionVerdict =
+  | 'adopted'
+  | 'rejected'
+  | 'selected'
+  | 'tie'
+  | 'no_result'
+  | 'published'
+  | 'withdrawn'
+  | 'withheld'
 
 export interface Decision {
   id: string
@@ -86,6 +99,11 @@ export interface DecisionResult {
   closed_by: string | null
   /** Décision close avant le lot 2 : résultat calculé par la reprise. */
   migrated: boolean
+  /**
+   * Lot 5 : mode de la décision, recopié par la base. Anonyme : le `tally` ne contient que
+   * l'agrégat publié (BAR-410 §6), et rien du tout sous le seuil (`withheld`).
+   */
+  privacy?: DecisionPrivacy
   created_at: string
 }
 
@@ -335,12 +353,14 @@ export async function listDecisionVersions(decisionId: string): Promise<Decision
 
 /**
  * Ajoute une version (RPC add_decision_version, BAR-107) : le numéro et l'auteur
- * sont attribués par la base, sans collision entre deux ajouts simultanés.
+ * sont attribués par la base, sans collision entre deux ajouts simultanés. Vote anonyme :
+ * refusée dès le 1er vote (`decision_anonymous_version_locked`, un seul tour, A10).
  */
 export async function addDecisionVersion(
   decisionId: string,
   version: DecisionVersionDraft
 ): Promise<DecisionVersion> {
+  if (isE2EMode()) return e2eAddVersion(decisionId, version)
   const { data, error } = await supabase.rpc('add_decision_version', {
     p_decision_id: decisionId,
     p_version: version as unknown as Json,

@@ -43,6 +43,17 @@ export function getE2EAppUser(): AppUser {
   }
 }
 
+/**
+ * Membres actifs du harnais (lot 5, BAR-413) : le membre connecté et quatre autres, pour
+ * que la participation d'un vote anonyme se lise comme en vrai (« 2/5 ont voté »).
+ */
+export const E2E_OTHER_MEMBERS = [
+  { email: 'leo@example.com', name: 'Léo' },
+  { email: 'max@example.com', name: 'Max' },
+  { email: 'nina@example.com', name: 'Nina' },
+  { email: 'sam@example.com', name: 'Sam' },
+] as const
+
 export function e2eStorageGet<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key)
