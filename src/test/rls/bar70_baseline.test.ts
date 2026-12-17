@@ -85,16 +85,24 @@ const PROD_04_12 = {
 // Puis 20261212200150_decisions_lot4_brouillons_durcissement (BAR-222) : appliquée
 // sur la base de test le 12/12/2026 à la même version (après 200200, déjà en place) ;
 // total 5f4b05944d39c82bd73a0034cfaf9b0d, identique au rejeu PGlite composante par composante.
+// Puis 20261217120000 et 20261217120100 (BAR-410, lot 5 vote anonyme) ; la requête
+// d'empreinte couvre aussi le schéma private (les lignes du schéma public sont
+// inchangées : 5f4b0594… sans le lot 5). Valeurs ci-dessous = rejeu PGlite de ce
+// dossier. La base de test porte en plus 20261216120000 (BAR-224, pas encore sur
+// dev) : relevée le 17/12/2026 après application du lot 5 aux mêmes versions,
+// total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
+// « dossier + BAR-224 » composante par composante. La branche fusionnée en second
+// reprend les valeurs de la base de test.
 const BASE_TEST_08_12 = {
-  colonnes: '693d0ab51c1df3723e6b7bc93418c01e',
-  contraintes: '08e03f4abad07072dc9acd1c2ccda824',
-  fonctions: '76171ed32662d040c730f849b74b919b',
-  index: 'ea6b3d04c589bd6dcd227c098cc94ae1',
-  politiques: 'a65fd2946f84de99804512558049b385',
-  'rls+droits tables': '25a3bb893f2dda69cfbdb0cad1b4ce09',
-  triggers: 'd4b1baaa733891fea2be0afc0ec002f7',
-  types: '0f2c48f0176ee8d4145b48b43ddf60e2',
-  total: '5f4b05944d39c82bd73a0034cfaf9b0d',
+  colonnes: '1fb878c6925bcbfb0dd94d361f7285a0',
+  contraintes: 'b291e22539f56b138c981e74c944453c',
+  fonctions: 'e9d6a0fc1714e15ed37331c563008f85',
+  index: '15fe75fdab8678a05af04562d51442a8',
+  politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
+  'rls+droits tables': '2a691960f2916bf1311b8f7a0c6d2909',
+  triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
+  types: '3a94e311e0476b707d75bcc1103dab9d',
+  total: 'd0f6b1e2f538b945ef913580a198ea08',
 }
 
 async function baseVierge() {
