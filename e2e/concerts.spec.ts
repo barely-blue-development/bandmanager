@@ -1,4 +1,17 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
+
+// BAR-455 : sur mobile (375 px), le toast est fixé juste au-dessus de la barre du bas et
+// recouvre les derniers boutons de la fiche (ex. « Supprimer » de la dernière ligne du
+// plateau). Pour cliquer, Playwright survole la cible, donc le toast : Radix met alors en
+// pause son minuteur de fermeture, le toast ne disparaît jamais et le clic échoue en délai
+// dépassé (« … intercepts pointer events »). On ferme donc chaque toast, comme le ferait un
+// utilisateur, avant l'action suivante.
+async function expectToastAndClose(page: Page, message: string) {
+  const toast = page.getByTestId('toast').filter({ hasText: message })
+  await expect(toast.getByText(message, { exact: true })).toBeVisible()
+  await toast.locator('[toast-close]').click()
+  await expect(toast).toBeHidden()
+}
 
 test.describe('Concerts (E2E mode)', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,7 +33,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByRole('option', { name: 'Salle' }).click()
     await page.getByTestId('venue-submit').click()
 
-    await expect(page.getByText('Lieu créé', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Lieu créé')
     await expect(page.getByText('Le Molodoï')).toBeVisible()
 
     // Create concert
@@ -41,7 +54,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('concert-start').fill('20:30')
 
     await page.getByTestId('concert-submit').click()
-    await expect(page.getByText('Concert créé', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Concert créé')
 
     // Go to details
     await page.getByRole('link', { name: 'Le Molodoï' }).click()
@@ -62,7 +75,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('transaction-payer-toggle').click()
     await page.getByTestId('transaction-payer-option').filter({ hasText: 'Le Molodoï' }).click()
     await page.getByTestId('income-submit').click()
-    await expect(page.getByText('Transaction ajoutée', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Transaction ajoutée')
 
     // Add manual expense
     await page.getByTestId('expense-add').click()
@@ -73,7 +86,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('transaction-beneficiary-name').fill('Station-service')
     await page.getByTestId('expense-submit').click()
     // Dépenses et recettes partagent désormais le même toast « Transaction ajoutée ».
-    await expect(page.getByText('Transaction ajoutée', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Transaction ajoutée')
 
     // Configure parking with price => synced expense
     await page.getByTestId('parking-manage').click()
@@ -82,7 +95,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('parking-address').fill('10 rue du parking')
     await page.getByTestId('parking-price').fill('10')
     await page.getByTestId('parking-submit').click()
-    await expect(page.getByText('Parking mis à jour', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Parking mis à jour')
 
     await expect(page.getByTestId('expense-row').filter({ hasText: 'parking' })).toHaveCount(1)
 
@@ -90,7 +103,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('captation-add').click()
     await page.getByTestId('captation-amount').fill('50')
     await page.getByTestId('captation-submit').click()
-    await expect(page.getByText('Captation ajoutée', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Captation ajoutée')
 
     await expect(page.getByTestId('expense-row').filter({ hasText: 'captation' })).toHaveCount(1)
 
@@ -98,7 +111,7 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('lineup-add').click()
     await page.getByTestId('lineup-artist').fill('Support')
     await page.getByTestId('lineup-submit').click()
-    await expect(page.getByText('Passage ajouté', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Passage ajouté')
 
     // Move "Support" below "Notre groupe"
     const firstRow = page.locator('[data-testid="lineup-row"]').nth(0)
@@ -109,19 +122,19 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('lineup-start').fill('21:15')
     await page.getByTestId('lineup-end').fill('22:00')
     await page.getByTestId('lineup-submit').click()
-    await expect(page.getByText('Passage mis à jour', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Passage mis à jour')
 
     const supportBandRow = page.locator('[data-testid="lineup-row"]').filter({ hasText: 'Support' }).first()
     await supportBandRow.getByRole('button', { name: 'Modifier' }).click()
     await page.getByTestId('lineup-start').fill('20:30')
     await page.getByTestId('lineup-end').fill('21:00')
     await page.getByTestId('lineup-submit').click()
-    await expect(page.getByText('Passage mis à jour', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Passage mis à jour')
 
     // Delete "Support" band
     page.on('dialog', dialog => dialog.accept())
     await supportBandRow.getByRole('button', { name: 'Supprimer' }).click()
-    await expect(page.getByText('Passage supprimé', { exact: true })).toBeVisible()
+    await expectToastAndClose(page, 'Passage supprimé')
 
     // Timeline renders key events
     // Balance: 100 - (20 + 10 + 50) = 20
