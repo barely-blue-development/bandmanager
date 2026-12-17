@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import type { ReactElement } from 'react'
@@ -10,6 +10,7 @@ import type { PublicationData } from '@/hooks/usePublication'
 
 const toast = vi.fn()
 const approveRemainingElements = vi.fn()
+const markPublicationPublished = vi.fn()
 const reload = vi.fn()
 const updateDecision = vi.fn()
 const closeDecision = vi.fn()
@@ -32,6 +33,7 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
 vi.mock('@/lib/publications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/publications')>()),
   approveRemainingElements: (...a: unknown[]) => approveRemainingElements(...a),
+  markPublicationPublished: (...a: unknown[]) => markPublicationPublished(...a),
 }))
 
 import { ALL_OK_UNDO_MS, PublicationDetail } from '../PublicationDetail'
@@ -162,6 +164,7 @@ beforeEach(() => {
   toast.mockReset()
   reload.mockReset().mockResolvedValue(undefined)
   approveRemainingElements.mockReset().mockResolvedValue(2)
+  markPublicationPublished.mockReset().mockResolvedValue(undefined)
   updateDecision.mockReset().mockResolvedValue(undefined)
   closeDecision.mockReset().mockResolvedValue(undefined)
   setData()
@@ -281,6 +284,29 @@ describe('PublicationDetail (BAR-214)', () => {
     const banner = screen.getByTestId('element-status-banner')
     expect(banner).toHaveTextContent('1 à modifier')
     expect(document.body).not.toHaveTextContent(/revoir/i)
+  })
+
+  it('« Marquer comme publié » : les médias Drive de la version sont relus avant l’appel (BAR-490)', async () => {
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { state: 'ready', validated_count: 3 })
+    renderDetail()
+    fireEvent.click(screen.getByTestId('mark-published'))
+    fireEvent.click(await screen.findByTestId('mark-published-confirm'))
+    await waitFor(() => expect(screen.queryByTestId('mark-published-confirm')).not.toBeInTheDocument())
+    expect(markPublicationPublished).toHaveBeenCalledTimes(1)
+    expect(markPublicationPublished).toHaveBeenCalledWith('d1', '', ['aaaaaaaaaaa'])
+  })
+
+  it('« Marquer comme publié » refusé faute de type lu : message de la base, dialogue ouvert (BAR-490)', async () => {
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { state: 'ready', validated_count: 3 })
+    markPublicationPublished.mockRejectedValueOnce({ code: 'P0001', message: 'publication_media_unverified' })
+    renderDetail()
+    fireEvent.click(screen.getByTestId('mark-published'))
+    fireEvent.click(await screen.findByTestId('mark-published-confirm'))
+    expect(await screen.findByTestId('mark-published-error')).toHaveTextContent(
+      'Ouvre l’aperçu de chaque média pour qu’il soit vérifié, puis réessaie.'
+    )
   })
 
   it('« Marquer comme publié » réservé à l’auteur et aux admins', () => {

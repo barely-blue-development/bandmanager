@@ -56,7 +56,10 @@ async function as<T>(db: PGlite, who: string, fn: () => Promise<T>) {
 }
 
 /** Comme drive-media : rôle service_role, après le contrôle du membre. */
-async function observer(db: PGlite, items: { id: string; revision: string | null }[]) {
+async function observer(
+  db: PGlite,
+  items: { id: string; revision: string | null; mime_type?: string | null }[]
+) {
   await db.exec('set role service_role')
   try {
     return (
@@ -374,7 +377,8 @@ describe('BAR-224 : contenu modifié pendant la validation', () => {
     })
     await refus(publier(db, d), 'publication_media_changed')
 
-    await observer(db, [{ id: f, revision: 'h:a' }])
+    // BAR-490 : « publiée » exige aussi le type lu par drive-media.
+    await observer(db, [{ id: f, revision: 'h:a', mime_type: 'image/jpeg' }])
     expect(await etatMedia(db, U_M1, v1)).toBe('validated')
     await publier(db, d)
     expect(await etatPublication(db, U_M1, d)).toMatchObject({ state: 'published' })

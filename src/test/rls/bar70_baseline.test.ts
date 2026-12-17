@@ -98,16 +98,20 @@ const PROD_04_12 = {
 // de test le 17/12/2026 à la même version (fichier et ligne d'historique dans une
 // transaction) ; total 105a011de6b7c6ea58bc7ad7de39b38d, identique au rejeu PGlite
 // composante par composante.
+// Puis 20261217200000_decisions_publication_media_non_verifie (BAR-490) : appliquée
+// sur la base de test le 17/12/2026 à la même version (fichier et ligne d'historique
+// dans une transaction, md5 du fichier identique) ; seule « fonctions » change ;
+// total c8459011ff099d926b0e3bed504def40, identique au rejeu PGlite.
 const BASE_TEST_08_12 = {
   colonnes: '1d6e56cafc42584c9134157e76886763',
   contraintes: '09e0ce38c9c908782bfc2b406379cc1f',
-  fonctions: '7c221f02d6fca77d9d077961c5ec440f',
+  fonctions: '8067867ce097f85bdb59037b0f9d3744',
   index: '94a12defe3106a195b0fe061df04d835',
   politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
   triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: '105a011de6b7c6ea58bc7ad7de39b38d',
+  total: 'c8459011ff099d926b0e3bed504def40',
 }
 
 async function baseVierge() {
