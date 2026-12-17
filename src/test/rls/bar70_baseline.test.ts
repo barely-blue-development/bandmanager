@@ -94,16 +94,20 @@ const PROD_04_12 = {
 // le 17/12/2026 avec BAR-224 et le lot 5 aux mêmes versions (historique identique
 // au dossier) : total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
 // de ce dossier composante par composante.
+// Puis 20261217160000_decisions_media_drive_envoi (BAR-466) : appliquée sur la base
+// de test le 17/12/2026 à la même version (fichier et ligne d'historique dans une
+// transaction) ; total 105a011de6b7c6ea58bc7ad7de39b38d, identique au rejeu PGlite
+// composante par composante.
 const BASE_TEST_08_12 = {
-  colonnes: '46c53bc706a24e348bda8cf3ff5ecd61',
-  contraintes: '11681ce7365ea57109335e230a731ad4',
-  fonctions: '7625bf2f73954d599767710273f1fa62',
+  colonnes: '1d6e56cafc42584c9134157e76886763',
+  contraintes: '09e0ce38c9c908782bfc2b406379cc1f',
+  fonctions: '7c221f02d6fca77d9d077961c5ec440f',
   index: '94a12defe3106a195b0fe061df04d835',
   politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
   triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: 'c286a33d92d2a44351af950e7bdad1fc',
+  total: '105a011de6b7c6ea58bc7ad7de39b38d',
 }
 
 async function baseVierge() {

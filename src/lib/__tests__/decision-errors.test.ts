@@ -331,3 +331,14 @@ describe('vote anonyme : aucune valeur du bulletin dans un message affiché (C9,
     expect(anonymousSendOutcome(err)).toEqual({ kind: 'unknown', network: false })
   })
 })
+
+describe('BAR-466 : fichier Drive qui n’est ni une photo ni une vidéo', () => {
+  it('message dédié, sans confusion avec publication_media_invalid', () => {
+    const type = messageErreurDecision(pg('22023', 'publication_media_type_invalid'))
+    const invalide = messageErreurDecision(pg('22023', 'publication_media_invalid'))
+    expect(type).toMatch(/photos et les vidéos/)
+    expect(type).not.toBe(invalide)
+    expect(type).not.toBe(MESSAGE_INCONNU)
+    expect(messageErreurDecision(pg('P0001', 'publication_media_type_invalid'))).toBe(type)
+  })
+})

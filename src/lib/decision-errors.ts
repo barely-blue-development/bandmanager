@@ -115,6 +115,11 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
     'publication_media_changed',
     'Un média a changé dans Drive depuis son envoi au vote : envoie une nouvelle version.',
   ],
+  // BAR-466 : type lu dans Drive (Google Docs natif…), refusé à l'enregistrement, à l'envoi et au marquage « publiée ».
+  [
+    'publication_media_type_invalid',
+    'Seules les photos et les vidéos du Drive se publient : retire ce fichier (nouvelle version si la publication est déjà envoyée).',
+  ],
   ['publication_url_invalid', 'Le lien de la publication doit commencer par https://.'],
   ['publication_media_required', 'Ajoute au moins un média.'],
   ['publication_media_too_many', '10 médias au maximum.'],

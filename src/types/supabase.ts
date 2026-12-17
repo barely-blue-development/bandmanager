@@ -1591,6 +1591,7 @@ export type Database = {
         Row: {
           changed_at: string | null
           drive_file_id: string
+          mime_type: string | null
           observed_at: string
           revision: string | null
         }
@@ -1598,12 +1599,14 @@ export type Database = {
         Insert: {
           changed_at?: string | null
           drive_file_id: string
+          mime_type?: string | null
           observed_at?: string
           revision?: string | null
         }
         Update: {
           changed_at?: string | null
           drive_file_id?: string
+          mime_type?: string | null
           observed_at?: string
           revision?: string | null
         }
@@ -2694,6 +2697,13 @@ export type Database = {
           >
         }
         Returns: string
+      }
+      decision_element_media_type_invalid: {
+        Args: {
+          p_drive_file_id: string
+          p_media_type: Database["public"]["Enums"]["media_type"]
+        }
+        Returns: boolean
       }
       decision_element_review_counts: {
         Args: { p_version_id: string }

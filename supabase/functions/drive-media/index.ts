@@ -9,7 +9,8 @@
 // illisible → 503 « drive_not_configured », sans détail (avis BAR-212, B7).
 // BAR-224 : les révisions lues sont enregistrées par
 // drive_media_record_revisions avec la clé service-role, que le gestionnaire
-// n'utilise qu'après authenticate (membre actif).
+// n'utilise qu'après authenticate (membre actif). BAR-466 : avec le type MIME
+// lu chez Google (refus en base des fichiers ni photo ni vidéo).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
 import { allowedOrigins, requireMember } from '../_shared/auth.ts'
