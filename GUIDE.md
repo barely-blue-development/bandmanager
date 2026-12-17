@@ -646,6 +646,55 @@ kill $VITE_PID
 
 ---
 
+## Vote anonyme : règles d'exploitation (C11, BAR-411)
+
+Le vote anonyme des Décisions (lot 5, BAR-407) promet aux membres que **personne ne voit leur choix dans l'application, administrateurs compris**. L'application tient cette promesse : compteurs seuls, rangés dans un schéma que l'API n'expose pas, et résultat publié seulement après la clôture. Une personne qui a un accès technique à la base pourrait en revanche la contourner. Les règles ci-dessous s'appliquent à toute l'équipe, agents compris. Elles reprennent la condition C11 de l'avis sécurité de Charles (BAR-119).
+
+### Règle 1 : aucune copie de données de vote de la prod
+
+Aucune donnée de vote réelle ne quitte la prod (`vxjavwfqbtmaqayukaan`), quel que soit le mode du vote, nominatif ou anonyme. C'est interdit vers :
+- la base de test (`fjicharmrcxzngaacgke`) ;
+- une branche Supabase ;
+- un poste local (fichier, base locale, PGlite, capture d'écran de résultats bruts).
+
+Cela vise notamment `supabase db dump` avec données (`--data-only`, `pg_dump` sans `--schema-only`), l'export CSV du tableau de bord, un seed construit à partir de la prod et le collage de résultats de requête dans une tâche ou une PR.
+
+Restent autorisées les lectures du **schéma** : `supabase migration list --linked`, `supabase db dump` sans `--data-only` (la commande ne sort que le schéma par défaut ; l'option `--schema-only` n'existe pas dans le CLI Supabase), la requête d'empreinte `supabase/tests/harness/schema_fingerprint.sql`, les conseillers (advisors). Les données de recette sont toujours synthétiques (`supabase/tests/seed/`, comptes `@bandmanager.test`).
+
+### Règle 2 : personne ne lit les compteurs anonymes en prod
+
+Les tables de compteurs du vote anonyme (schéma non exposé créé par la migration du lot 5) ne se lisent **jamais** directement en prod, ni pendant ni après le vote. Cela vaut par toutes les voies :
+- éditeur SQL, Table Editor ou tout autre écran du tableau de bord ;
+- l'assistant IA du tableau de bord Supabase ;
+- `psql` ou `supabase db` ;
+- MCP `execute_sql`, Composio ;
+- `pageinspect`, lecture des journaux WAL ;
+- les statistiques du planificateur sur ce schéma (`pg_stats`, `pg_statistic`, `pg_stats_ext`, `pg_statistic_ext_data`) : après un `ANALYZE`, manuel ou lancé par l'autovacuum, elles contiennent des valeurs de colonnes (valeurs fréquentes, histogrammes), donc des valeurs de compteurs, même pendant le vote ;
+- les statistiques cumulatives sur ce schéma (`pg_stat_*_tables`, `pg_statio_*_tables`).
+
+Le seul résultat légitime, même après la clôture, est celui que publie l'application. Sous le seuil de 3 votants, ce résultat se limite au nombre de participants.
+
+Restent autorisés :
+- la lecture du catalogue : droits, triggers, `pg_publication_tables`, empreinte du schéma. Les vues de statistiques (`pg_stats`, `pg_statistic`, `pg_stats_ext`, `pg_statistic_ext_data`, `pg_stat_*_tables`, `pg_statio_*_tables`) en sont exclues pour le schéma des compteurs ;
+- la liste des participations, que les membres voient déjà dans l'app ;
+- les journaux d'erreurs des RPC. Exigence pour les RPC du vote (BAR-410, vérifiée en revue) : aucune n'écrit de valeur de bulletin dans un message d'erreur ni dans un journal.
+
+Les contrôles d'après mise en production passent par l'écran, jamais par une lecture des compteurs. Si un incident semble exiger de toucher à ces tables, on s'arrête et on demande à Tom : il faut le feu vert explicite de l'utilisateur, comme pour toute écriture en prod.
+
+### Règle 3 : installer `pg_graphql` oblige à rejouer l'attaque A2
+
+L'extension `pg_graphql` est absente de la prod et de la base de test (relevé du 17/12/2026). Si quelqu'un l'installe, sur l'une ou l'autre base, il faut **rejouer l'attaque A2 du lot 5** (`POST /graphql/v1` : introspection et requête sur les décisions, plan de test de BAR-412, §5) et obtenir l'accord de Charles **avant la mise en service** (avant de laisser l'extension active en prod).
+
+La protection des compteurs reste le `REVOKE` de C2 (schéma non exposé, aucun droit pour `anon`, `authenticated` et `service_role`). L'absence de l'extension n'est pas une protection : A2 vérifie justement que le `REVOKE` tient aussi par GraphQL.
+
+### Document interne : limites et accès à la prod
+
+Les limites du vote anonyme et la liste des accès au projet Supabase de production ne sont pas dans le dépôt. Elles sont tenues dans un document interne : tâche **BAR-411**, document **`acces-prod-vote-anonyme`**. Tom le met à jour à chaque changement : nouvel agent, nouvelle connexion, nouveau membre de l'organisation ou changement de plan. Ces informations ne reviennent pas dans le dépôt.
+
+Le texte présenté aux membres est celui de l'arbitrage A7 de BAR-407 : il est fixé mot pour mot, et toute modification repasse par Charles.
+
+---
+
 ## Dépannage
 
 ### Ralph Loop ne démarre pas
