@@ -9,7 +9,9 @@ import {
   formatActivityDateTime,
   formatActivityTime,
   groupByParisDay,
+  isAnonymousParticipationEntry,
   moduleLabel,
+  type ActivityDecisionTitles,
   type ActivityLogEntry,
 } from '@/lib/activity-log'
 
@@ -23,6 +25,8 @@ const EVENT_ICONS = {
 
 interface ActivityLogListProps {
   entries: ActivityLogEntry[]
+  /** Titres des décisions, pour la phrase d'une participation à un vote anonyme (BAR-478). */
+  decisionTitles?: ActivityDecisionTitles
   now?: Date
   onShowActor: (email: string) => void
   onShowEntity: (entityType: string, entityId: string) => void
@@ -31,20 +35,24 @@ interface ActivityLogListProps {
 function ActivityRow({
   entry,
   day,
+  decisionTitles,
   onShowActor,
   onShowEntity,
 }: {
   entry: ActivityLogEntry
   day: string
+  decisionTitles?: ActivityDecisionTitles
   onShowActor: ActivityLogListProps['onShowActor']
   onShowEntity: ActivityLogListProps['onShowEntity']
 }) {
   const [expanded, setExpanded] = useState(false)
   const detailsId = useId()
-  const sentence = describeActivity(entry)
+  const sentence = describeActivity(entry, decisionTitles)
   const time = formatActivityTime(entry.occurred_at)
   const Icon = EVENT_ICONS[entry.event_type as keyof typeof EVENT_ICONS] ?? Pencil
-  const fields = entry.changed_fields?.length ? entry.changed_fields.join(', ') : null
+  // Participation à un vote anonyme : aucun détail ni diff de la ligne (Charles, BAR-479 §3.1).
+  const fields =
+    entry.changed_fields?.length && !isAnonymousParticipationEntry(entry) ? entry.changed_fields.join(', ') : null
 
   return (
     <li className="border-b last:border-b-0">
@@ -123,7 +131,7 @@ function ActivityRow({
 }
 
 /** Liste antéchronologique regroupée par jour (heure de Paris). */
-export function ActivityLogList({ entries, now, onShowActor, onShowEntity }: ActivityLogListProps) {
+export function ActivityLogList({ entries, decisionTitles, now, onShowActor, onShowEntity }: ActivityLogListProps) {
   return (
     <div className="space-y-2">
       {groupByParisDay(entries).map((group) => {
@@ -139,6 +147,7 @@ export function ActivityLogList({ entries, now, onShowActor, onShowEntity }: Act
                   key={entry.id}
                   entry={entry}
                   day={heading}
+                  decisionTitles={decisionTitles}
                   onShowActor={onShowActor}
                   onShowEntity={onShowEntity}
                 />

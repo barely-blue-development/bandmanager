@@ -307,6 +307,44 @@ export async function countActivityLog(filters: ActivityFilters, now?: Date): Pr
   return Number(data ?? 0)
 }
 
+// ---------------------------------------------------------------------------
+// Participation à un vote anonyme (lot 5, BAR-478)
+// ---------------------------------------------------------------------------
+
+/** Titres de décisions par identifiant, résolus à l'écran pour la phrase d'une participation. */
+export type ActivityDecisionTitles = ReadonlyMap<string, string>
+
+/**
+ * Ligne écrite par l'insertion d'une participation (`decision_participations`) : son
+ * `entity_id` est l'identifiant de la décision, et elle n'a ni `label` ni champ modifié. Le
+ * trigger `activity_log_capture` n'est pas modifié pour cette table (condition de Charles,
+ * BAR-479 §3.1).
+ */
+export function isAnonymousParticipationEntry(entry: Pick<ActivityLogEntry, 'entity_type' | 'event_type'>): boolean {
+  return entry.entity_type === 'decision_participations' && entry.event_type === 'create'
+}
+
+/** Décisions dont il faut le titre pour écrire la phrase des participations de ces lignes. */
+export function participationDecisionIds(entries: readonly ActivityLogEntry[]): string[] {
+  const ids = new Set<string>()
+  for (const entry of entries) {
+    if (isAnonymousParticipationEntry(entry) && entry.entity_id) ids.add(entry.entity_id)
+  }
+  return [...ids]
+}
+
+/**
+ * Titres des décisions (lecture `id, title` de `decisions`, comme pour tout membre actif).
+ * Gardée ici plutôt que dans `decisions.ts` pour ne pas charger le module Décisions et son
+ * harnais E2E dans la page du journal. Une décision supprimée est simplement absente.
+ */
+export async function fetchActivityDecisionTitles(ids: readonly string[]): Promise<Map<string, string>> {
+  if (isE2EMode() || ids.length === 0) return new Map()
+  const { data, error } = await supabase.from('decisions').select('id, title').in('id', [...ids])
+  if (error) throw Object.assign(new Error(error.message), { code: error.code })
+  return new Map((data ?? []).map((d) => [d.id, d.title]))
+}
+
 // Déconnexion : module séparé pour ne pas charger tout le journal dans le bundle d'entrée.
 export { logSignOut } from '@/lib/activity-log-sign-out'
 
@@ -361,11 +399,20 @@ export function actorDisplayName(
   return 'Compte supprimé'
 }
 
-/** Phrase en langage naturel : « Lucas a modifié la salle « Le Ferrailleur » ». */
-export function describeActivity(entry: ActivityLogEntry): string {
+/**
+ * Phrase en langage naturel : « Lucas a modifié la salle « Le Ferrailleur » ».
+ * `decisionTitles` : titres résolus à l'écran pour les participations à un vote anonyme.
+ */
+export function describeActivity(entry: ActivityLogEntry, decisionTitles?: ActivityDecisionTitles): string {
   const who = actorDisplayName(entry)
   if (entry.event_type === 'login') return `${who} s’est connecté·e`
   if (entry.event_type === 'logout') return `${who} s’est déconnecté·e`
+  // Validée par Charles (BAR-479 §3.1) : l'auteur et le titre de la décision, rien d'autre.
+  // « a participé », jamais « a voté » suivi d'une valeur. Sans titre lisible, la phrase s'arrête.
+  if (isAnonymousParticipationEntry(entry)) {
+    const title = entry.entity_id ? decisionTitles?.get(entry.entity_id) : undefined
+    return `${who} a participé au vote anonyme${title ? ` « ${title} »` : ''}`
+  }
   const verb = VERBS[entry.event_type] ?? entry.event_type
   const noun = (entry.entity_type && ENTITY_NOUNS[entry.entity_type]) || 'un élément'
   const label = entry.label ? ` « ${entry.label} »` : ''

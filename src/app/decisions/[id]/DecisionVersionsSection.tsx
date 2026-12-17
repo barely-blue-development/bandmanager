@@ -26,6 +26,11 @@ interface DecisionVersionsSectionProps {
    * sont retirés (la base les refuse), remplacés par une ligne d'information.
    */
   lockedByAnonymousVote?: boolean
+  /**
+   * Le membre peut encore répondre dans « Ton vote » (votes ouverts, pas de vote anonyme déjà
+   * envoyé) : sinon la consigne Oui / Non de la version est masquée (BAR-478).
+   */
+  canVote?: boolean
   onSelect: (versionId: string) => void
   onAdd: () => void
   onDelete: (version: DecisionVersion) => void
@@ -41,6 +46,7 @@ export function DecisionVersionsSection({
   isClosed,
   canManage,
   lockedByAnonymousVote = false,
+  canVote = true,
   onSelect,
   onAdd,
   onDelete,
@@ -116,7 +122,7 @@ export function DecisionVersionsSection({
             <VersionContent
               version={activeVersion}
               templateType={decision.template_type}
-              isClosed={isClosed}
+              canVote={!isClosed && canVote}
               optionSystem={isOptionSystem(decision.vote_system)}
             />
           </CardContent>

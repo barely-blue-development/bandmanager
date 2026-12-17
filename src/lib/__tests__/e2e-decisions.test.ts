@@ -5,6 +5,7 @@ import { MESSAGE_BULLETIN_REFUSE, anonymousSendOutcome, messageErreurDecision } 
 import {
   E2E_ANONYMOUS_IDS,
   E2E_DECISIONS_KEY,
+  E2E_OVERDUE_DEADLINE,
   e2eAddVersion,
   e2eCastAnonymousBallot,
   e2eListParticipations,
@@ -79,6 +80,8 @@ describe('harnais E2E : amorce des votes anonymes (BAR-413)', () => {
       withheld: 'e2e-anon-close-2',
       twoVotes: 'e2e-anon-2votes',
       threeVotes: 'e2e-anon-3votes',
+      overdueDeadline: 'e2e-anon-retard',
+      overdueAllVoted: 'e2e-anon-tous-retard',
     })
     const db = seedE2EDecisions()
     for (const id of ANONYMES) {
@@ -101,11 +104,52 @@ describe('harnais E2E : amorce des votes anonymes (BAR-413)', () => {
     expect(db.votes.filter((v) => ANONYMES.has(v.decision_id))).toEqual([])
     const ouvertes = db.decisions.filter((d) => ANONYMES.has(d.id) && d.status === 'open')
     expect(ouvertes.map((d) => d.id).sort()).toEqual(
-      [ids.open, ids.openAvailability, ids.openChoice, ids.openRating, ids.voted, ids.twoVotes, ids.threeVotes].sort()
+      [
+        ids.open,
+        ids.openAvailability,
+        ids.openChoice,
+        ids.openRating,
+        ids.voted,
+        ids.twoVotes,
+        ids.threeVotes,
+        ids.overdueDeadline,
+        ids.overdueAllVoted,
+      ].sort()
     )
     expect(db.results.filter((r) => ouvertes.some((d) => d.id === r.decision_id))).toEqual([])
-    // Pas d'échéance : l'état ne dépend pas du jour où la spec tourne (BAR-215).
-    for (const d of ouvertes) expect(d.deadline, d.id).toBeNull()
+    // Pas d'échéance, ou une échéance fixe déjà passée : l'état ne dépend pas du jour où la spec tourne (BAR-215).
+    for (const d of ouvertes) expect(d.deadline, d.id).toBe(d.id === ids.overdueDeadline ? E2E_OVERDUE_DEADLINE : null)
+  })
+
+  it('clôture automatique en retard (BAR-478) : dates fixes et passées, décisions toujours ouvertes', () => {
+    const db = seedE2EDecisions()
+    const qui = (id: string) => (db.participations ?? []).filter((p) => p.decision_id === id)
+    // Échéance dépassée depuis le 10/12 : la base aurait dû clore, rien n'est publié.
+    expect(db.decisions.find((d) => d.id === ids.overdueDeadline)).toMatchObject({
+      status: 'open',
+      privacy: 'anonymous',
+      deadline: '2026-12-10T18:00:00.000Z',
+    })
+    expect(qui(ids.overdueDeadline).map((p) => p.voter_email)).toEqual(['leo@example.com', 'max@example.com', 'nina@example.com'])
+    // Tous ont voté (les 5 membres actifs du harnais, moi compris), clôture « tous ont voté » attendue.
+    expect(db.decisions.find((d) => d.id === ids.overdueAllVoted)).toMatchObject({
+      status: 'open',
+      privacy: 'anonymous',
+      auto_close_when_all_voted: true,
+      deadline: null,
+    })
+    expect(qui(ids.overdueAllVoted).map((p) => p.voter_email)).toEqual([
+      MOI,
+      'leo@example.com',
+      'max@example.com',
+      'nina@example.com',
+      'sam@example.com',
+    ])
+    // Heures fixes, toutes avant l'échéance la plus ancienne : rien ne dépend de `Date.now()`.
+    for (const p of [...qui(ids.overdueDeadline), ...qui(ids.overdueAllVoted)]) {
+      expect(new Date(p.created_at).getTime()).toBeLessThan(new Date(E2E_OVERDUE_DEADLINE).getTime())
+    }
+    expect(db.results.filter((r) => r.decision_id === ids.overdueDeadline || r.decision_id === ids.overdueAllVoted)).toEqual([])
   })
 
   it('S3 close : 3 participations, résultat publié en agrégat seul (aucune répartition)', () => {

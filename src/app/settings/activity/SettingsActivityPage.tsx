@@ -105,7 +105,8 @@ function ActivityJournal() {
     }
   }, [])
 
-  const { entries, status, hasMore, accessDenied, lastBatchSize, loadMore, retry } = useActivityLog(filters)
+  const { entries, status, hasMore, accessDenied, lastBatchSize, decisionTitles, loadMore, retry } =
+    useActivityLog(filters)
 
   useEffect(() => {
     if (status === 'idle') setLoadedAt(new Date().toISOString())
@@ -334,6 +335,7 @@ function ActivityJournal() {
       {entries.length > 0 && (
         <ActivityLogList
           entries={entries}
+          decisionTitles={decisionTitles}
           onShowActor={(email) => {
             setSearchInput('')
             applyFilters({ ...DEFAULT_ACTIVITY_FILTERS, period: filters.period, users: [email] })
