@@ -11,6 +11,7 @@ const ToastProvider = ToastPrimitives.Provider
 // Bureau (md) : en bas à droite, comme avant.
 // Une barre d'action fixée en bas (« Valider mon vote », « Tout est OK ») publie sa hauteur
 // dans --bottom-bar-h (hooks/useBottomBarHeight) : la notification passe au-dessus d'elle.
+// Quand la barre apparaît ou disparaît, la notification glisse au lieu de sauter (BAR-432).
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Viewport>
@@ -18,7 +19,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bottom-bar-h,0px))] z-[100] flex max-h-screen w-full flex-col p-4 md:bottom-[var(--bottom-bar-h,0px)] md:left-auto md:max-w-[420px]',
+      'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bottom-bar-h,0px))] z-[100] flex max-h-screen w-full flex-col p-4 transition-[bottom] duration-200 ease-out motion-reduce:transition-none md:bottom-[var(--bottom-bar-h,0px)] md:left-auto md:max-w-[420px]',
       className
     )}
     {...props}
@@ -31,7 +32,9 @@ const toastVariants = cva(
   {
     variants: {
       variant: {
-        default: 'border bg-background text-foreground',
+        // Sombre : posée sur le contenu, la notification avait le fond de la page et une bordure
+        // presque invisible ; elle ressemblait à une carte de la liste (Susan, BAR-431).
+        default: 'border bg-background text-foreground dark:bg-secondary dark:border-muted-foreground/30',
         destructive: 'destructive group border-destructive bg-destructive text-destructive-foreground',
       },
     },
@@ -56,7 +59,9 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      'inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-sm font-medium ring-offset-background transition-colors hover:bg-secondary focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-muted/40 group-[.destructive]:hover:border-destructive/30 group-[.destructive]:hover:bg-destructive group-[.destructive]:hover:text-destructive-foreground group-[.destructive]:focus:ring-destructive',
+      // Sombre : la notification a le fond `secondary`, de la même couleur que --border. Bordure
+      // et survol passent sur `muted-foreground` pour que « Annuler » reste un bouton visible.
+      'inline-flex h-8 shrink-0 items-center justify-center rounded-md border bg-transparent px-3 text-sm font-medium ring-offset-background transition-colors hover:bg-secondary dark:border-muted-foreground/30 dark:hover:bg-muted-foreground/20 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 group-[.destructive]:border-muted/40 group-[.destructive]:hover:border-destructive/30 group-[.destructive]:hover:bg-destructive group-[.destructive]:hover:text-destructive-foreground group-[.destructive]:focus:ring-destructive',
       className
     )}
     {...props}

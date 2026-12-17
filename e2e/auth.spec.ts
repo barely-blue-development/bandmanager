@@ -61,4 +61,25 @@ test.describe('Authentication (E2E mode)', () => {
       await expect(page.getByTestId('mobile-nav-more-after')).toHaveAttribute('data-visible', 'true')
     }
   })
+
+  test('bottom navigation: active tab is scrolled into view on direct open (BAR-432)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    for (const [route, label] of [['/map', 'Carte'], ['/settings', 'Paramètres']] as const) {
+      await page.goto(`${route}?__e2e`)
+      const mobileNav = page.getByRole('navigation', { name: 'Navigation mobile' })
+      const active = mobileNav.getByRole('link', { name: label })
+      await expect(active).toHaveAttribute('aria-current', 'page')
+      // Onglet actif entièrement dans la zone visible (1 px de tolérance, largeurs fractionnaires).
+      await expect
+        .poll(async () => {
+          const area = (await page.getByTestId('mobile-nav-scroller').boundingBox())!
+          const box = (await active.boundingBox())!
+          return box.x >= area.x - 1 && box.x + box.width <= area.x + area.width + 1
+        }, { message: `onglet « ${label} » visible sur ${route}` })
+        .toBe(true)
+      // Deuxième écran : des onglets sont masqués à gauche, aucun à droite.
+      await expect(page.getByTestId('mobile-nav-more-before')).toHaveAttribute('data-visible', 'true')
+      await expect(page.getByTestId('mobile-nav-more-after')).toHaveAttribute('data-visible', 'false')
+    }
+  })
 })
