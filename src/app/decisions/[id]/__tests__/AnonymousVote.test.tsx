@@ -465,7 +465,7 @@ describe('Vote anonyme — échecs d’envoi (BAR-413, spec Susan §4.5)', () =>
     expectNoTrace('reject', 'Refuser')
   })
 
-  it('refus définitif (plus membre actif) : message sans « Réessayer », focus sur le message', async () => {
+  it('refus définitif (plus membre actif) : saisie effacée, bulletin et barre retirés, seul le message reste', async () => {
     const user = userEvent.setup()
     await renderPage(anonymousDecision())
     rpcMock.mockResolvedValue({
@@ -477,8 +477,73 @@ describe('Vote anonyme — échecs d’envoi (BAR-413, spec Susan §4.5)', () =>
     expect(error).toHaveTextContent('Seuls les membres actifs du groupe peuvent voter.')
     expect(within(error).queryByTestId('vote-retry')).toBeNull()
     await waitFor(() => expect(error).toHaveFocus())
+    // Renvoyer échouerait toujours : plus de saisie ni de « Valider mon vote » (revue Victor, PR #119).
+    expect(screen.queryByRole('group', { name: 'Ton vote' })).toBeNull()
+    expect(screen.queryByTestId('ballot-submit')).toBeNull()
+    expect(sheet()).toBeNull()
+    // Ce n'est ni « Tu as voté. » ni un vote clos.
+    expect(screen.queryByTestId('anonymous-vote-sent')).toBeNull()
+    expect(screen.queryByTestId('anonymous-vote-closed')).toBeNull()
+    // C9 : le choix n'est plus nulle part (DOM, attributs, sorties).
+    expect(screen.getByTestId('anonymous-ballot').outerHTML).not.toContain('Refuser')
+    expectNoTrace('reject', 'Refuser')
     expect(rpcMock).toHaveBeenCalledTimes(1)
     expect(toast).not.toHaveBeenCalled()
+  })
+
+  it('version périmée : saisie effacée et fiche relue ; le message s’efface dès que le membre recompose', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    rpcMock.mockResolvedValue({
+      data: null,
+      error: { code: 'P0001', message: 'decision_version_outdated', details: null, hint: null },
+    })
+    const loadsBefore = getDecision.mock.calls.length
+    await chooseAndConfirm(user)
+    const error = await screen.findByTestId('anonymous-send-error')
+    expect(error).toHaveTextContent('Une nouvelle version vient d’être publiée : relis-la avant de voter.')
+    expect(within(error).queryByTestId('vote-retry')).toBeNull()
+    await waitFor(() => expect(error).toHaveFocus())
+    await waitFor(() => expect(getDecision.mock.calls.length).toBeGreaterThan(loadsBefore))
+    // La saisie est effacée, le bulletin reste ouvert pour recomposer.
+    expect(screen.getByRole('button', { name: 'Refuser' })).toHaveAttribute('aria-pressed', 'false')
+    expect(submit()).toHaveAttribute('aria-disabled', 'true')
+    // Premier tap : le message du refus précédent disparaît.
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(screen.queryByTestId('anonymous-send-error')).toBeNull()
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('refus passager : recomposer efface le message, « Valider mon vote » reprend la main', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    rpcMock.mockResolvedValueOnce({
+      data: null,
+      error: { code: '55P03', message: 'decision_privacy_busy', details: null, hint: null },
+    })
+    await chooseAndConfirm(user)
+    await screen.findByTestId('anonymous-send-error')
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(screen.queryByTestId('anonymous-send-error')).toBeNull()
+    await user.click(submit())
+    const dialog = await screen.findByRole('alertdialog')
+    expect(dialog).toHaveTextContent('Approuver')
+    await user.click(within(dialog).getByTestId('ballot-confirm-send'))
+    expect(await screen.findByTestId('anonymous-vote-sent')).toHaveTextContent('Tu as voté.')
+    expect(rpcMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('hors ligne : le message reste affiché quand le membre change sa sélection (le vote a pu partir)', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    rpcMock.mockRejectedValue(new TypeError('Failed to fetch'))
+    await chooseAndConfirm(user)
+    expect((await screen.findByTestId('anonymous-send-error')).textContent).toContain(ANONYMOUS_OFFLINE_MESSAGE)
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    const error = screen.getByTestId('anonymous-send-error')
+    expect(error.textContent).toContain(ANONYMOUS_OFFLINE_MESSAGE)
+    expect(within(error).getByTestId('vote-retry')).toBeInTheDocument()
   })
 
   it('refus passager (envoi concurrent) : « Réessayer » rouvre la feuille', async () => {

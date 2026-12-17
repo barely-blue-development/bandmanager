@@ -43,8 +43,10 @@ export interface E2EDecisionsDb extends Partial<E2EPublicationsDb> {
  * - `lost_response_offline` : vote enregistré, réponse perdue, et la relecture échoue aussi
  *   (réseau toujours coupé) : l'écran propose « Réessayer ».
  * - `already_voted` : la base répond « déjà voté » (participation enregistrée).
+ * - `not_member` : la base refuse l'envoi, membre plus actif (`decision_vote_not_member`,
+ *   premier contrôle de la RPC) ; rien n'est enregistré. Refus définitif : l'écran retire le bulletin.
  */
-export type E2EAnonymousFault = 'lost_response' | 'lost_response_offline' | 'already_voted'
+export type E2EAnonymousFault = 'lost_response' | 'lost_response_offline' | 'already_voted' | 'not_member'
 
 declare global {
   interface Window {
@@ -465,6 +467,11 @@ export function e2eListParticipations(decisionId?: string): DecisionParticipatio
  */
 export function e2eCastAnonymousBallot(decisionId: string, versionId: string, ballot: Json): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw networkError()
+  // Membre plus actif : comme la base, refus avant tout autre contrôle ; la panne sert une fois.
+  if (typeof window !== 'undefined' && window.__e2eAnonymousFault === 'not_member') {
+    window.__e2eAnonymousFault = undefined
+    throw pgError('42501', 'decision_vote_not_member')
+  }
   const db = readE2EDecisions()
   const d = db.decisions.find((x) => x.id === decisionId)
   if (!d || d.status === 'draft') throw pgError('P0002', 'decision_not_found')
@@ -485,8 +492,8 @@ export function e2eCastAnonymousBallot(decisionId: string, versionId: string, ba
   }
   db.participations = [...rows, { decision_id: decisionId, voter_email: email, created_at: new Date().toISOString() }]
   writeE2EDecisions(db)
-  // La panne posée par la spec ne sert qu'une fois, et seulement sur un envoi enregistré :
-  // un envoi refusé avant (bulletin invalide, version périmée…) ne la consomme pas.
+  // Les pannes de réponse ne servent qu'une fois, et seulement sur un envoi enregistré :
+  // un envoi refusé avant (bulletin invalide, version périmée…) ne les consomme pas.
   const fault = typeof window !== 'undefined' ? window.__e2eAnonymousFault : undefined
   if (typeof window !== 'undefined') window.__e2eAnonymousFault = undefined
   if (fault === 'already_voted') throw pgError('P0001', 'decision_already_voted')

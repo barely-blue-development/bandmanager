@@ -17,8 +17,17 @@ export type AnonymousSendError =
   | { kind: 'offline' }
   /** Décision close ou échéance passée entre-temps : pas de « Réessayer ». */
   | { kind: 'closed' }
-  /** Autre refus : message générique ; `retry` faux quand la décision a changé (fiche relue aussitôt). */
+  /**
+   * Refus à reprendre : `retry` vrai pour un refus passager (saisie gardée, « Réessayer ») ;
+   * faux quand la décision a changé (saisie effacée, fiche relue, le membre recompose).
+   * Le message s'efface dès que le membre recompose.
+   */
   | { kind: 'refused'; message: string; retry: boolean }
+  /**
+   * Refus définitif (plus membre actif, décision disparue ou plus anonyme…) : renvoyer
+   * échouerait toujours. Saisie effacée, bulletin et barre d'action retirés ; le message reste.
+   */
+  | { kind: 'denied'; message: string }
 
 /** Ce qui reçoit le focus quand la feuille se ferme. */
 type FocusTarget = 'submit' | 'status' | 'retry' | 'error'
@@ -77,8 +86,9 @@ function isOffline(): boolean {
  * (`cast_anonymous_ballot`). Rien n'est envoyé au tap et rien n'est mis en file hors ligne.
  *
  * C9 : la saisie n'existe que dans l'état de ce hook. Elle est effacée dès que le serveur a
- * répondu (vote reçu, « déjà voté », vote clos, décision changée) ; elle n'est gardée en
- * mémoire que si le vote n'est pas parti, pour « Réessayer ». Aucun toast, aucun `console.*`.
+ * répondu (vote reçu, « déjà voté », vote clos, décision changée, refus définitif) ; elle
+ * n'est gardée en mémoire que pour « Réessayer » : hors ligne, réponse inconnue sans
+ * participation retrouvée, refus passager. Aucun toast, aucun `console.*`.
  */
 export function useAnonymousBallot({
   decisionId,
@@ -125,7 +135,11 @@ export function useAnonymousBallot({
   }, [versionId, currentSystem])
 
   const setDraft = useCallback((next: AnonymousDraft) => {
-    if (!sendingRef.current) setStoredDraft(next)
+    if (sendingRef.current) return
+    setStoredDraft(next)
+    // Le membre recompose : le message d'un refus précédent ne vaut plus. Le message hors ligne,
+    // lui, reste jusqu'au prochain envoi : le vote est peut-être déjà arrivé (C10, Charles).
+    setError((current) => (current?.kind === 'refused' ? null : current))
   }, [])
 
   const openSheet = useCallback(() => {
@@ -179,13 +193,14 @@ export function useAnonymousBallot({
       } else if (outcome.kind === 'outdated') {
         finish({ error: { kind: 'refused', message: outcome.message, retry: false }, focus: 'error', clearDraft: true })
         onChanged()
+      } else if (outcome.kind === 'refused' && !outcome.retry) {
+        // Refus définitif (non-membre, décision disparue…) : la saisie ne servira plus, elle est
+        // effacée (C9) et le bulletin se ferme. Pas de « Réessayer », le focus va sur le message.
+        // Pas de relecture automatique : une décision repassée en nominatif enregistre au tap.
+        finish({ error: { kind: 'denied', message: outcome.message }, focus: 'error', clearDraft: true })
       } else if (outcome.kind === 'refused') {
-        // Refus définitif (non-membre, décision disparue…) : pas de « Réessayer », le focus va sur le message.
-        finish({
-          error: { kind: 'refused', message: outcome.message, retry: outcome.retry },
-          focus: outcome.retry ? 'retry' : 'error',
-          clearDraft: false,
-        })
+        // Refus passager (envoi concurrent) : la saisie reste en mémoire pour « Réessayer ».
+        finish({ error: { kind: 'refused', message: outcome.message, retry: true }, focus: 'retry', clearDraft: false })
       } else {
         // Réponse inconnue : le vote est peut-être arrivé. On relit la participation avant
         // d'afficher quoi que ce soit (A10 §2.3) ; la feuille reste « Envoi en cours… ».

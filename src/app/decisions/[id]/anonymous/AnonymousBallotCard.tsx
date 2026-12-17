@@ -89,7 +89,9 @@ interface AnonymousBallotCardProps {
 export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed, versionNumber = null }: AnonymousBallotCardProps) {
   const { draft, progress, voted, sending, error } = state
   const closed = votesClosed || state.closedByServer
-  const composing = !closed && !voted
+  // Refus définitif : le bulletin se ferme, seul le message reste (renvoyer échouerait toujours).
+  const denied = error?.kind === 'denied'
+  const composing = !closed && !voted && !denied
   const hint = composing ? instruction(draft, allowMultiple) : null
   const describedBy = progress.label ? 'anonymous-final-hint ballot-progress' : 'anonymous-final-hint'
 
@@ -110,7 +112,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           {error && (
             <AnonymousSendError error={error} onRetry={state.retry} retryRef={state.retryRef} containerRef={state.errorRef} />
           )}
-          {!composing && <AnonymousVoteStatus voted={voted} closed={closed} titleRef={state.statusRef} />}
+          {(voted || closed) && <AnonymousVoteStatus voted={voted} closed={closed} titleRef={state.statusRef} />}
         </CardContent>
       </Card>
 

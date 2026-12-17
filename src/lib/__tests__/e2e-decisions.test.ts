@@ -279,6 +279,25 @@ describe('harnais E2E : cast_anonymous_ballot (BAR-413)', () => {
     expect(e2eListParticipations(ids.openChoice).map((p) => p.voter_email)).toEqual([MOI])
   })
 
+  it('panne not_member : refus définitif avant tout contrôle, rien n’est écrit ; la panne ne sert qu’une fois', () => {
+    readE2EDecisions()
+    const avant = stockage()
+    window.__e2eAnonymousFault = 'not_member'
+    const err = thrown(() => e2eCastAnonymousBallot(ids.open, v1(ids.open), { vote: 'reject' }))
+    expect(err).toMatchObject({ code: '42501', message: 'decision_vote_not_member' })
+    expect(anonymousSendOutcome(err)).toEqual({
+      kind: 'refused',
+      message: 'Seuls les membres actifs du groupe peuvent voter.',
+      retry: false,
+    })
+    expect(window.__e2eAnonymousFault).toBeUndefined()
+    expect(stockage()).toBe(avant)
+    expect(miennes(ids.open)).toHaveLength(0)
+    // Panne consommée : l'envoi suivant passe.
+    e2eCastAnonymousBallot(ids.open, v1(ids.open), { vote: 'reject' })
+    expect(miennes(ids.open)).toHaveLength(1)
+  })
+
   it('panne already_voted : la base répond « déjà voté », la participation existe une fois', () => {
     window.__e2eAnonymousFault = 'already_voted'
     const err = thrown(() => e2eCastAnonymousBallot(ids.openRating, v1(ids.openRating), noteComplete))
