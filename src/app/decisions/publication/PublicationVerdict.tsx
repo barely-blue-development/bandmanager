@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 
 import {
@@ -24,7 +24,7 @@ import {
 } from '@/lib/publications'
 import { DecisionVerdict } from '../[id]/DecisionVerdict'
 import type { VerdictView } from '../decision-ui'
-import type { PublicationOutcome } from './publication-ui'
+import { contentChangedMessage, type PublicationOutcome } from './publication-ui'
 
 function listLabels(labels: string[]): string {
   return labels.length <= 1
@@ -32,10 +32,32 @@ function listLabels(labels: string[]): string {
     : `${labels.slice(0, -1).join(', ')} et ${labels[labels.length - 1]}`
 }
 
+/** Lien vers la carte d'un élément (même ancre que le bandeau d'état). */
+function scrollToElement(e: MouseEvent, key: string) {
+  e.preventDefault()
+  document.getElementById(`element-${key}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+}
+
+function NewVersionButton({ hasDraft, onClick }: { hasDraft: boolean; onClick: () => void }) {
+  return (
+    <Button
+      variant="outline"
+      className="min-h-11 w-full sm:w-auto"
+      onClick={onClick}
+      data-testid="publication-new-version"
+    >
+      <RefreshCw className="h-4 w-4" aria-hidden="true" />
+      {hasDraft ? 'Reprendre la nouvelle version' : 'Préparer une nouvelle version'}
+    </Button>
+  )
+}
+
 interface PublicationVerdictProps {
   state: PublicationState
   outcome: PublicationOutcome
   blockedElements: PublicationElement[]
+  /** BAR-465 : médias dont le fichier Drive a changé depuis l'envoi (état serveur `content_changed`). */
+  changedElements?: PublicationElement[]
   vetoes: ElementVote[]
   publishedByName: string | null
   canPublish: boolean
@@ -45,7 +67,9 @@ interface PublicationVerdictProps {
 }
 
 /**
- * Verdicts « Prête à publier », « Bloquée (veto) », « Publié » (maquettes BAR-210 §5).
+ * Verdicts « Prête à publier », « Bloquée (veto) », « Publié » (maquettes BAR-210 §5), et
+ * « Fichier Drive modifié » (BAR-465) : comme un veto, il empêche de publier tant qu'une
+ * nouvelle version n'est pas envoyée au vote.
  * L'icône lucide (`VERDICT_STYLES`) est le seul indicateur visuel : pas d'emoji dans le
  * titre, comme les autres verdicts (BAR-406).
  */
@@ -53,6 +77,7 @@ export function PublicationVerdict({
   state,
   outcome,
   blockedElements,
+  changedElements = [],
   vetoes,
   publishedByName,
   canPublish,
@@ -79,6 +104,14 @@ export function PublicationVerdict({
           headline: 'Bloquée (veto)',
           summary: `Veto sur ${listLabels(blockedElements.map((e) => elementLabel(e)))}`,
         }
+      case 'content_changed': {
+        const count = changedElements.length || state.content_changed_count || 1
+        return {
+          outcome,
+          headline: count > 1 ? 'Fichiers Drive modifiés' : 'Fichier Drive modifié',
+          summary: contentChangedMessage(count, isAuthor),
+        }
+      }
       case 'published': {
         const at = state.published_at ?? state.closed_at
         return {
@@ -140,12 +173,7 @@ export function PublicationVerdict({
                     href={`#element-${key}`}
                     className="block min-h-11 rounded-md px-2 py-1.5 hover:bg-accent"
                     data-testid={`verdict-blocked-${key}`}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      document
-                        .getElementById(`element-${key}`)
-                        ?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-                    }}
+                    onClick={(e) => scrollToElement(e, key)}
                   >
                     <span className="text-sm font-medium">{elementLabel(el)}</span>
                     {first?.comment && (
@@ -156,17 +184,34 @@ export function PublicationVerdict({
               )
             })}
           </ul>
-          {isAuthor && (
-            <Button
-              variant="outline"
-              className="min-h-11 w-full sm:w-auto"
-              onClick={onNewVersion}
-              data-testid="publication-new-version"
-            >
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              Préparer une nouvelle version
-            </Button>
+          {isAuthor && <NewVersionButton hasDraft={!!state.draft_version_id} onClick={onNewVersion} />}
+        </div>
+      )}
+      {outcome === 'content_changed' && (
+        <div className="space-y-2">
+          {changedElements.length > 0 && (
+            <ul className="space-y-1" data-testid="verdict-content-changed-list">
+              {changedElements.map((el) => {
+                const key = elementKey(el)
+                return (
+                  <li key={el.id}>
+                    <a
+                      href={`#element-${key}`}
+                      className="block min-h-11 rounded-md px-2 py-1.5 hover:bg-accent"
+                      data-testid={`verdict-content-changed-${key}`}
+                      onClick={(e) => scrollToElement(e, key)}
+                    >
+                      <span className="block text-sm font-medium">{elementLabel(el)}</span>
+                      {el.file_name && (
+                        <span className="block truncate text-xs text-muted-foreground">{el.file_name}</span>
+                      )}
+                    </a>
+                  </li>
+                )
+              })}
+            </ul>
           )}
+          {isAuthor && <NewVersionButton hasDraft={!!state.draft_version_id} onClick={onNewVersion} />}
         </div>
       )}
       {outcome === 'published' && state.published_url && (

@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChevronDown,
   ExternalLink,
+  FileWarning,
   Hash,
   Loader2,
   Music2,
@@ -227,6 +228,9 @@ export function ContentItemBallot({
         className={cn('shrink-0', style.badge)}
         data-testid={`${tid}-badge`}
       >
+        {displayState === 'content_changed' && (
+          <FileWarning className="mr-1 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        )}
         {displayState === 'in_progress' && state ? `${state.ok}/${state.voters_expected} OK` : style.label}
       </Badge>
     </div>
@@ -264,6 +268,16 @@ export function ContentItemBallot({
         ) : (
           <>
             {header}
+
+            {displayState === 'content_changed' && (
+              <p
+                className="flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400"
+                data-testid={`${tid}-content-changed`}
+              >
+                <FileWarning className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">Le fichier Drive a changé depuis la validation.</span>
+              </p>
+            )}
 
             {versionStatus === 'changed' && (
               <Badge
