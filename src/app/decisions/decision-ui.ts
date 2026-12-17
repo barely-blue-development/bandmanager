@@ -7,6 +7,7 @@ import {
   CircleHelp,
   CircleDashed,
   CircleX,
+  EyeOff,
   Film,
   FileText,
   Image,
@@ -20,6 +21,7 @@ import {
   ThumbsUp,
   ToggleLeft,
   Trophy,
+  Users,
   X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -31,6 +33,7 @@ import {
   type DecisionCloseReason,
   TEMPLATE_CONFIG,
   type Decision,
+  type DecisionPrivacy,
   type DecisionResult,
   type DecisionSubject,
   type DecisionTemplateType,
@@ -195,6 +198,8 @@ export type VerdictOutcome =
   | 'ready'
   | 'blocked'
   | 'published'
+  // Lot 5 (BAR-413) : vote anonyme clos sous le seuil de 3 votants — rien n'est publié.
+  | 'withheld'
 
 export interface VerdictView {
   outcome: VerdictOutcome
@@ -212,6 +217,8 @@ function pluriel(n: number, singulier: string, plurielForme = `${singulier}s`): 
  * à l'écran. Le décompte ne sert qu'à rédiger la phrase d'explication (parcours Zoé §2).
  */
 export function approveRejectVerdict(result: Pick<DecisionResult, 'verdict' | 'tally'>): VerdictView {
+  // Garde-fou : sans résultat publié, jamais « Rejetée » (le `tally` n'a alors aucun décompte).
+  if (result.verdict === 'withheld') return { outcome: 'withheld', headline: ANONYMOUS_LABELS.withheldHeadline, summary: '' }
   const { approve, reject, abstain } = result.tally
   const abstentions = abstain > 0 ? `, ${pluriel(abstain, 'abstention')}` : ''
   if (result.verdict === 'adopted') {
@@ -262,6 +269,8 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
   },
   blocked: { icon: Ban, border: 'border-l-red-600 dark:border-l-red-500', text: 'text-red-700 dark:text-red-400' },
   published: { icon: Send, border: 'border-l-primary', text: 'text-foreground' },
+  // Lot 5 (spec Susan BAR-409 §0.3) : même neutralité que « aucun résultat », icône à part.
+  withheld: { icon: EyeOff, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
 }
 
 // --- Systèmes de vote (lot 3, BAR-169) ---
@@ -334,3 +343,99 @@ export const AVAILABILITY_STYLES: Record<Availability, { selected: string; icon:
 
 /** Avertissement « ⚠ À remplir » / « ⚠ À noter » (ambre AA, maquettes §2). */
 export const WARNING_TEXT = 'text-amber-800 dark:text-amber-300'
+
+// --- Vote anonyme (lot 5, BAR-413) ---
+
+/**
+ * Couleurs du mode de vote (spec Susan BAR-409 §0.1, contrastes AA mesurés). Le violet ne
+ * s'applique qu'à l'icône, au badge et au bandeau du mode anonyme ; jamais
+ * `text-muted-foreground` sur `bg-violet-50` (4,34:1).
+ */
+export const PRIVACY_STYLES: Record<DecisionPrivacy, { icon: LucideIcon; iconColor: string; badge: string; notice: string }> = {
+  anonymous: {
+    icon: EyeOff,
+    iconColor: 'text-violet-700 dark:text-violet-300',
+    badge:
+      'border-violet-600/40 bg-violet-50 text-violet-800 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-300',
+    notice:
+      'border-violet-600/30 bg-violet-50 text-violet-950 dark:border-violet-400/30 dark:bg-violet-500/10 dark:text-violet-100',
+  },
+  nominative: { icon: Users, iconColor: 'text-muted-foreground', badge: '', notice: '' },
+}
+
+/**
+ * Texte imposé du bandeau (cadrage BAR-407, A7), **mot pour mot**, vouvoiement compris.
+ * Toute retouche repasse par Charles. Découpé seulement pour la mise en gras :
+ * `ANONYMOUS_NOTICE_LEAD + ' ' + ANONYMOUS_NOTICE_BODY === ANONYMOUS_NOTICE`.
+ */
+export const ANONYMOUS_NOTICE_LEAD = 'Vote anonyme :'
+export const ANONYMOUS_NOTICE_BODY =
+  "personne ne voit votre choix dans l'application, administrateurs compris. Seuls la participation et le résultat final sont affichés, après la clôture. Les commentaires restent signés."
+export const ANONYMOUS_NOTICE = `${ANONYMOUS_NOTICE_LEAD} ${ANONYMOUS_NOTICE_BODY}`
+
+/**
+ * Hors ligne avant l'envoi, ou réponse inconnue après relecture de la participation (spec
+ * Susan §4.5, texte de Charles, BAR-414). Espaces insécables devant les deux « : » : jamais
+ * un « : » seul en début de ligne. La fin repose sur l'unicité de la participation (test
+ * « déjà voté » de BAR-410).
+ */
+export const ANONYMOUS_OFFLINE_MESSAGE =
+  "Pas de connexion\u00a0: ton vote n'a peut-être pas été reçu. Reste sur cet écran et réessaie quand le réseau revient\u00a0: il ne comptera qu'une fois."
+
+/** Libellés du vote anonyme, validés par Charles (BAR-414) et repris de Zoé (BAR-408 §8). */
+export const ANONYMOUS_LABELS = {
+  // Création
+  privacyLegend: 'Qui voit les votes ?',
+  nominative: 'Nominatif',
+  nominativeDescription: 'Chacun voit qui a voté quoi.',
+  anonymous: 'Anonyme',
+  anonymousDescription: 'On voit qui a voté, pas le choix de chacun.',
+  privacyLock: 'Ce choix est verrouillé dès le premier vote.',
+  // Bulletin
+  finalHint: 'Une fois envoyé, ton vote ne pourra plus être modifié.',
+  submit: 'Valider mon vote',
+  confirmTitle: 'Envoyer ton vote ?',
+  confirmDescription: "Ton vote est définitif : tu ne pourras plus le modifier, et l'application ne te le montrera plus.",
+  confirmSend: 'Envoyer mon vote',
+  confirmBack: 'Revenir',
+  sending: 'Envoi en cours…',
+  noAnswer: 'Sans réponse',
+  sentTitle: 'Tu as voté.',
+  sentDescription: 'Ton vote est enregistré. Il ne peut plus être modifié.',
+  closedNotCounted: "Le vote est clos : ton vote n'a pas été pris en compte.",
+  closedVoted: 'Vote clos — tu as voté.',
+  closedNotVoted: "Vote clos — tu n'as pas voté.",
+  votedBadge: 'Tu as voté',
+  retry: 'Réessayer',
+  // Participation et résultat
+  resultPending: 'Résultat affiché après la clôture.',
+  threshold: "Il faut au moins 3 votants pour qu'un résultat soit publié.",
+  withheldHeadline: 'Pas de résultat publié',
+  withheldBadge: 'Sans résultat',
+  // Clôture
+  closeFinal: 'La clôture est définitive : plus personne ne pourra voter. Le résultat sera alors affiché.',
+  closeWithheldTitle: 'Clôturer sans résultat ?',
+  closeWithheldConfirm: 'Clôturer sans résultat',
+  // Versions et commentaires
+  versionLocked: 'Vote anonyme en cours : pour changer le contenu, clôture cette décision et crée-en une nouvelle.',
+  commentsSigned: 'Les commentaires restent signés.',
+} as const
+
+/** « Moins de 3 personnes ont voté (2 sur 5) : … » — chiffres lus dans le résultat figé, jamais recalculés. */
+export function withheldSummary(voters: number, members: number): string {
+  return `Moins de 3 personnes ont voté (${voters} sur ${members}) : le résultat d'un vote anonyme n'est publié qu'à partir de 3 votants.`
+}
+
+/** « Seulement 2 votes sur 5 : aucun résultat ne sera publié, et la clôture est définitive. » */
+export function closeWithheldDescription(voters: number, members: number): string {
+  return `Seulement ${voters} vote${voters > 1 ? 's' : ''} sur ${members} : aucun résultat ne sera publié, et la clôture est définitive.`
+}
+
+/** Verdict `withheld` (spec Susan §7.3) : vient du serveur (`decision_results.verdict`), affiché tel quel. */
+export function withheldVerdict(result: Pick<DecisionResult, 'voters_count' | 'active_members_count'>): VerdictView {
+  return {
+    outcome: 'withheld',
+    headline: ANONYMOUS_LABELS.withheldHeadline,
+    summary: withheldSummary(result.voters_count, result.active_members_count),
+  }
+}
