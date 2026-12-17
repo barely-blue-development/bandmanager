@@ -677,7 +677,7 @@ Le seul résultat légitime, même après la clôture, est celui que publie l'ap
 Restent autorisés :
 - la lecture du catalogue : droits, triggers, `pg_publication_tables`, empreinte du schéma. Les vues de statistiques (`pg_stats`, `pg_statistic`, `pg_stats_ext`, `pg_statistic_ext_data`, `pg_stat_*_tables`, `pg_statio_*_tables`) en sont exclues pour le schéma des compteurs ;
 - la liste des participations, que les membres voient déjà dans l'app ;
-- les journaux d'erreurs des RPC, qui ne contiennent jamais de valeur de bulletin : aucune RPC du vote n'en écrit dans un message d'erreur ni dans un journal.
+- les journaux d'erreurs des RPC. Exigence pour les RPC du vote (BAR-410, vérifiée en revue) : aucune n'écrit de valeur de bulletin dans un message d'erreur ni dans un journal.
 
 Les contrôles d'après mise en production passent par l'écran, jamais par une lecture des compteurs. Si un incident semble exiger de toucher à ces tables, on s'arrête et on demande à Tom : il faut le feu vert explicite de l'utilisateur, comme pour toute écriture en prod.
 
