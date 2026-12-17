@@ -241,6 +241,19 @@ describe('PublicationDetail (BAR-214)', () => {
     expect(screen.getByTestId('mark-published')).toBeInTheDocument()
   })
 
+  it('un seul terme : badge et bandeau disent « À modifier », comme le bouton de vote (BAR-406)', () => {
+    setData(
+      { caption: { status: 'changes_requested', change: 1, pending: 3 } },
+      { state: 'changes_requested', changes_count: 1 }
+    )
+    renderDetail()
+    expect(screen.getByTestId('element-caption')).toHaveAttribute('data-state', 'to_revise')
+    expect(screen.getByTestId('element-caption-badge')).toHaveTextContent('À modifier')
+    const banner = screen.getByTestId('element-status-banner')
+    expect(banner).toHaveTextContent('1 à modifier')
+    expect(document.body).not.toHaveTextContent(/revoir/i)
+  })
+
   it('« Marquer comme publié » réservé à l’auteur et aux admins', () => {
     setData({}, { state: 'ready', validated_count: 3 })
     renderDetail()
