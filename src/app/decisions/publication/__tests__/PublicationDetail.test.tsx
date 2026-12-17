@@ -241,6 +241,15 @@ describe('PublicationDetail (BAR-214)', () => {
     expect(screen.getByTestId('mark-published')).toBeInTheDocument()
   })
 
+  it('verdict « Prête à publier » : l’icône seule, pas d’emoji ✅ en double (BAR-406)', () => {
+    auth = { user: { id: 'uid-author' }, isAdmin: false }
+    setData({}, { state: 'ready', validated_count: 3 })
+    renderDetail()
+    const headline = screen.getByTestId('verdict-headline')
+    expect(headline.textContent).toBe('Prête à publier')
+    expect(headline.querySelector('svg')).not.toBeNull()
+  })
+
   it('un seul terme : badge et bandeau disent « À modifier », comme le bouton de vote (BAR-406)', () => {
     setData(
       { caption: { status: 'changes_requested', change: 1, pending: 3 } },

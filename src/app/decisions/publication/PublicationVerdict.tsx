@@ -44,7 +44,11 @@ interface PublicationVerdictProps {
   onNewVersion: () => void
 }
 
-/** Verdicts « ✅ Prête à publier », « Bloquée (veto) », « Publié » (maquettes BAR-210 §5). */
+/**
+ * Verdicts « Prête à publier », « Bloquée (veto) », « Publié » (maquettes BAR-210 §5).
+ * L'icône lucide (`VERDICT_STYLES`) est le seul indicateur visuel : pas d'emoji dans le
+ * titre, comme les autres verdicts (BAR-406).
+ */
 export function PublicationVerdict({
   state,
   outcome,
@@ -66,7 +70,7 @@ export function PublicationVerdict({
       case 'ready':
         return {
           outcome,
-          headline: '✅ Prête à publier',
+          headline: 'Prête à publier',
           summary: `${state.validated_count} élément${state.validated_count > 1 ? 's' : ''} validé${state.validated_count > 1 ? 's' : ''} sur ${state.elements_count}`,
         }
       case 'blocked':
