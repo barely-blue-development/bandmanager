@@ -599,6 +599,33 @@ export function isDecisionDeadlineReached(deadline: string | null, now: Date = n
   return !Number.isNaN(time) && now.getTime() > time
 }
 
+/**
+ * Délai laissé à la clôture automatique avant de signaler son échec (BAR-410 §5.4). La tâche
+ * planifiée passe chaque minute : au-delà de 5 min, elle n'a pas abouti.
+ */
+export const AUTO_CLOSE_GRACE_MS = 5 * 60 * 1000
+
+/**
+ * Clôture automatique d'un vote anonyme en retard (BAR-410 §5.4) : décision encore ouverte
+ * plus de 5 min après son échéance, ou après la dernière participation quand tous les membres
+ * actifs ont voté (`allVotedAt`, en ms ; `null` tant que quelqu'un n'a pas voté).
+ *
+ * Calcul fait à l'écran avec des données déjà publiques (échéance, heure des participations),
+ * sans aucune valeur de bulletin. Jamais en nominatif, ni une fois la décision close.
+ */
+export function isAutoCloseOverdue(
+  decision: Pick<Decision, 'status' | 'privacy' | 'deadline'>,
+  allVotedAt: number | null,
+  now: Date = new Date()
+): boolean {
+  if (decision.status !== 'open' || decision.privacy !== 'anonymous') return false
+  const since = [decision.deadline ? new Date(decision.deadline).getTime() : NaN, allVotedAt ?? NaN].filter(
+    (t) => !Number.isNaN(t)
+  )
+  // Le plus ancien des deux : la clôture était attendue dès le premier.
+  return since.length > 0 && now.getTime() - Math.min(...since) > AUTO_CLOSE_GRACE_MS
+}
+
 export interface GroupedDecisions<T extends Decision = Decision> {
   /** Ouvertes, échéance non atteinte, sans vote de l'utilisateur sur la dernière version. */
   toVote: T[]

@@ -319,6 +319,21 @@ describe('DecisionDetailPage — clôture automatique (BAR-141)', () => {
     expect(screen.queryByText(/Adoptée|Rejetée/)).not.toBeInTheDocument()
   })
 
+  it('nominatif : jamais de signal d’échec de la clôture automatique, même pour le créateur (BAR-478)', async () => {
+    auth.user = { id: 'uid-paul' }
+    getDecision.mockResolvedValue({ ...decision, deadline: '2026-01-01T12:00:00Z' })
+    await renderPage()
+    expect(screen.getByTestId('decision-closing')).toHaveTextContent('Échéance atteinte — résultat en cours de calcul')
+    expect(screen.queryByTestId('decision-close-failed')).not.toBeInTheDocument()
+    expect(screen.queryByText(/n'a pas abouti/)).not.toBeInTheDocument()
+  })
+
+  it('échéance atteinte : plus de consigne « Répondez par Oui… », les votes sont fermés (BAR-478)', async () => {
+    getDecision.mockResolvedValue({ ...decision, deadline: '2026-01-01T12:00:00Z' })
+    await renderPage()
+    expect(screen.queryByTestId('version-vote-hint')).not.toBeInTheDocument()
+  })
+
   it('pas d’échéance : clôture manuelle annoncée', async () => {
     await renderPage()
     expect(screen.getByText("Pas d'échéance — clôture manuelle par l'auteur ou un admin")).toBeInTheDocument()

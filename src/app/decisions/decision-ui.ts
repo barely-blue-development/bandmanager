@@ -386,6 +386,22 @@ export const ANONYMOUS_NOTICE = `${ANONYMOUS_NOTICE_LEAD} ${ANONYMOUS_NOTICE_BOD
 export const ANONYMOUS_OFFLINE_MESSAGE =
   "Pas de connexion\u00a0: ton vote n'a peut-être pas été reçu. Reste sur cet écran et réessaie quand le réseau revient\u00a0: il ne comptera qu'une fois."
 
+/**
+ * Clôture automatique en attente, en-tête de la fiche (BAR-141, BAR-478). La base clôt à
+ * l'échéance, ou (vote anonyme) dans la minute qui suit le dernier vote quand tous les membres
+ * actifs ont voté (BAR-410 §5.3).
+ */
+export const CLOSING_LABELS = {
+  deadline: 'Échéance atteinte — résultat en cours de calcul',
+  allVoted: 'Tout le monde a voté — résultat en cours de calcul',
+  /**
+   * Plus de 5 min d'attente (BAR-410 §5.4), pour le créateur et l'admin seulement. Validé par
+   * Charles (C10, BAR-479 §3.2) à condition de rester **fixe** : jamais de `sqlstate`, de code
+   * d'erreur ni d'extrait de journal. Espaces insécables devant « : » et « ⋯ ».
+   */
+  autoCloseFailed: "La clôture automatique n'a pas abouti\u00a0: clôture à la main dans le menu\u00a0⋯",
+} as const
+
 /** Libellés du vote anonyme, validés par Charles (BAR-414) et repris de Zoé (BAR-408 §8). */
 export const ANONYMOUS_LABELS = {
   // Création

@@ -27,6 +27,7 @@ import {
   deleteDecisionVersion,
   getDecision,
   getDecisionResult,
+  isAutoCloseOverdue,
   listDecisionComments,
   listDecisionVersions,
   listDecisionVoteHistory,
@@ -49,6 +50,7 @@ import {
 } from '@/lib/decision-systems'
 import {
   hasParticipated,
+  lastParticipationAt,
   listDecisionParticipations,
   participationsAsVotes,
   type DecisionParticipationRow,
@@ -349,6 +351,12 @@ export default function DecisionDetailPage() {
   // Vote anonyme : quand tous les membres actifs ont voté, la base clôt dans la minute (BAR-410 §5.3).
   const allVotedAnonymous =
     isAnonymous && !!decision?.auto_close_when_all_voted && participation.total > 0 && participation.voted >= participation.total
+  // Heure du dernier vote attendu : point de départ du délai de 5 min avant le signal d'échec (BAR-410 §5.4).
+  const allVotedAt = useMemo(
+    () =>
+      allVotedAnonymous ? lastParticipationAt(participations, activeMembers.members.map((m) => m.email)) : null,
+    [allVotedAnonymous, participations, activeMembers]
+  )
   const now = useDecisionClosingWatch(
     decision?.deadline,
     !decision || decision.status === 'closed',
@@ -499,6 +507,11 @@ export default function DecisionDetailPage() {
   const votesClosed = isClosed || deadlineReached
   const deadline = formatDeadline(decision.deadline)
   const deadlineSoon = !isClosed && isDeadlineSoon(decision.deadline, now)
+  // Clôture automatique en retard de plus de 5 min (BAR-410 §5.4) : le message n'est utile qu'à
+  // ceux qui peuvent clôturer à la main (créateur, admin) ; les autres gardent « en cours de calcul ».
+  const autoCloseFailed = canManage && isAutoCloseOverdue(decision, allVotedAt, now)
+  // Consigne « Répondez par Oui… » : seulement tant que « Ton vote » attend une réponse.
+  const canVote = !votesClosed && !(isAnonymous && anonymousBallot.voted)
   // Participation figée à la clôture (decision_results) ; sinon, en direct.
   const shownParticipation = result
     ? {
@@ -548,6 +561,8 @@ export default function DecisionDetailPage() {
         deadlineReached={deadlineReached}
         deadlineSoon={deadlineSoon}
         deadline={deadline}
+        allVoted={allVotedAnonymous}
+        autoCloseFailed={autoCloseFailed}
       />
 
       {isAnonymous && isAnonymousSystem(decision.vote_system) ? (
@@ -642,6 +657,7 @@ export default function DecisionDetailPage() {
         canManage={canManage}
         // Vote anonyme : un seul tour, plus d'ajout ni de suppression de version après le 1er vote (A10).
         lockedByAnonymousVote={isAnonymous && participations.length > 0}
+        canVote={canVote}
         onSelect={setActiveVersionId}
         onAdd={() => setIsAddVersionOpen(true)}
         onDelete={(v) => setConfirmation({ kind: 'version', id: v.id, number: v.version_number })}

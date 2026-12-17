@@ -41,8 +41,9 @@ insert into public.app_user_identities (auth_uid, email) values
 on conflict (auth_uid) do nothing;
 -- BAR-224 : révisions déjà lues par drive-media (sinon aucun vote de média
 -- n'est reporté). Scénarios dédiés : src/test/rls/bar224.test.ts.
-insert into public.drive_file_revisions (drive_file_id, revision) values
-  ('drivePhoto1_AAAAAAAA', 'h:rev1'), ('drivePhoto2_BBBBBBBB', 'h:rev1')
+-- BAR-490 : type lu aussi, sans quoi « publiée » est refusé.
+insert into public.drive_file_revisions (drive_file_id, revision, mime_type) values
+  ('drivePhoto1_AAAAAAAA', 'h:rev1', 'image/jpeg'), ('drivePhoto2_BBBBBBBB', 'h:rev1', 'image/jpeg')
 on conflict (drive_file_id) do nothing;
 
 create function pg_temp.login(p_uid uuid) returns void language sql as $$

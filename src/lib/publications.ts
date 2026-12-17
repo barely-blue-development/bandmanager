@@ -571,15 +571,15 @@ export async function approveRemainingElements(decisionId: string, versionId: st
 
 /**
  * Délai maximal de la relecture des médias Drive avant l'envoi au vote ou « Marquer publiée »
- * (BAR-465, même valeur que BAR-490). Au-delà, la requête est abandonnée et l'action part
- * quand même ; sans lui, le bouton attendrait jusqu'au délai global des requêtes (20 s).
+ * (BAR-465 et BAR-490). Au-delà, la requête est abandonnée et l'action part quand même ;
+ * sans lui, le bouton attendrait jusqu'au délai global des requêtes (20 s).
  */
 export const DRIVE_CHECK_TIMEOUT_MS = 8000
 
 /**
  * BAR-465 : relit les médias Drive (drive-media/check) juste avant l'envoi au vote ou le
- * marquage « publiée », pour que la base compare avec leur révision courante, enregistrée
- * par le serveur. Au mieux : si Drive ou la fonction ne répondent pas, ou pas dans les
+ * marquage « publiée », pour que la base compare avec leur révision courante et connaisse
+ * leur type (BAR-490), enregistrés par le serveur. Au mieux : si Drive ou la fonction ne répondent pas, ou pas dans les
  * `DRIVE_CHECK_TIMEOUT_MS`, rien n'est levé, l'action part quand même et la base tranche
  * avec ce qu'elle connaît.
  * Rend les ids dont Google ne donne pas de révision (`revision: 'indisponible'`) : un
@@ -596,10 +596,14 @@ export async function refreshDriveRevisions(driveFileIds: readonly string[]): Pr
 }
 
 /**
- * Marque la publication comme publiée. BAR-465 : les médias Drive de la version sont relus
- * juste avant (drive-media/check), pour qu'un fichier modifié depuis la validation soit vu
- * par la base, qui refuse alors avec `publication_media_changed`. Au mieux : si Drive ne
- * répond pas à temps, l'appel part quand même et la base tranche.
+ * Marque la publication comme publiée. Les médias Drive de la version sont relus juste avant
+ * (drive-media/check, qui enregistre type et révision), pour que la base voie :
+ * - un fichier modifié depuis la validation, qu'elle refuse avec `publication_media_changed`
+ *   (BAR-465) ;
+ * - le type de chaque média : elle refuse un média Drive dont elle n'a jamais lu le type
+ *   (`publication_media_unverified`, BAR-490).
+ * Au mieux : si Drive ne répond pas ou dépasse `DRIVE_CHECK_TIMEOUT_MS`, l'appel part quand
+ * même et la base tranche.
  */
 export async function markPublicationPublished(
   decisionId: string,

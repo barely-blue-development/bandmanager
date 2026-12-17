@@ -181,7 +181,8 @@ export function PublicationDetail({
 
   const markPublished = async (url: string) => {
     try {
-      // BAR-465 : médias relus juste avant l'appel, pour que la base voie un fichier modifié.
+      // Médias relus juste avant l'appel, pour que la base voie un fichier modifié (BAR-465)
+      // et le type de chaque média (BAR-490).
       await markPublicationPublished(decision.id, url, mediaDriveFileIds(current))
     } catch (e) {
       // Refus de la base (fichier Drive modifié, plus prête…) : la fiche est relue pour afficher

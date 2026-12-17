@@ -121,6 +121,8 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
     'publication_media_type_invalid',
     'Seules les photos et les vidéos du Drive se publient : retire ce fichier (nouvelle version si la publication est déjà envoyée).',
   ],
+  // BAR-490 : au marquage « publiée », média Drive dont le serveur n'a jamais lu le type.
+  ['publication_media_unverified', 'Ouvre l’aperçu de chaque média pour qu’il soit vérifié, puis réessaie.'],
   ['publication_url_invalid', 'Le lien de la publication doit commencer par https://.'],
   ['publication_media_required', 'Ajoute au moins un média.'],
   ['publication_media_too_many', '10 médias au maximum.'],

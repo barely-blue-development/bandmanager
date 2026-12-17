@@ -7,11 +7,22 @@ import type { ActivityLogEntry } from '@/lib/activity-log'
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
+  // Titres des décisions (BAR-478) : from('decisions').select('id, title').in('id', ids).
+  titles: vi.fn(),
   listAppUsers: vi.fn(),
   auth: { isAdmin: true },
 }))
+const from = vi.hoisted(() =>
+  vi.fn((table: string) => {
+    const query = {
+      select: vi.fn(() => query),
+      in: vi.fn((_col: string, ids: string[]) => mocks.titles(table, ids)),
+    }
+    return query
+  })
+)
 
-vi.mock('@/lib/supabase', () => ({ supabase: { rpc: mocks.rpc } }))
+vi.mock('@/lib/supabase', () => ({ supabase: { rpc: mocks.rpc, from } }))
 vi.mock('@/lib/app-users', () => ({ listAppUsers: mocks.listAppUsers }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => mocks.auth }))
 
@@ -57,6 +68,8 @@ function getLogCalls() {
 describe('SettingsActivityPage', () => {
   beforeEach(() => {
     mocks.auth.isAdmin = true
+    from.mockClear()
+    mocks.titles.mockReset().mockResolvedValue({ data: [], error: null })
     mocks.rpc.mockReset()
     mocks.rpc.mockImplementation((name: string) =>
       Promise.resolve(name === 'count_activity_log' ? { data: 3, error: null } : { data: [], error: null })
@@ -228,5 +241,76 @@ describe('SettingsActivityPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Impossible de charger le journal.')
     await user.click(screen.getByRole('button', { name: 'Réessayer' }))
     expect(await screen.findByText(/Aucune activité enregistrée/)).toBeInTheDocument()
+  })
+  describe('participation à un vote anonyme (BAR-478)', () => {
+    // Ligne écrite par `activity_log_capture` : `entity_id` = la décision, ni libellé ni champ.
+    const participation = (id: number, decisionId: string) =>
+      row(id, {
+        event_type: 'create',
+        module: 'decisions',
+        entity_type: 'decision_participations',
+        entity_id: decisionId,
+        label: null,
+        changed_fields: null,
+        actor_name: 'Léo',
+        actor_email: 'leo@example.com',
+      })
+
+    it('« Léo a participé au vote anonyme « … » » : titre lu une fois par décision', async () => {
+      mocks.rpc.mockImplementation((name: string) =>
+        Promise.resolve(
+          name === 'count_activity_log'
+            ? { data: 3, error: null }
+            : { data: [participation(3, 'd1'), participation(2, 'd1'), participation(1, 'd-supprimee')], error: null }
+        )
+      )
+      mocks.titles.mockResolvedValue({ data: [{ id: 'd1', title: 'On change de batteur ?' }], error: null })
+      renderAt('/settings/activity')
+
+      expect(
+        await screen.findAllByRole('button', { name: /^Léo a participé au vote anonyme « On change de batteur \? »,/ })
+      ).toHaveLength(2)
+      // Décision supprimée : la phrase s'arrête, sans titre.
+      expect(screen.getByRole('button', { name: /^Léo a participé au vote anonyme,/ })).toBeInTheDocument()
+      expect(from).toHaveBeenCalledTimes(1)
+      expect(mocks.titles).toHaveBeenCalledWith('decisions', ['d1', 'd-supprimee'])
+      expect(document.body.textContent).not.toMatch(/a voté/)
+    })
+
+    it('titre illisible : la phrase s’affiche sans titre ; aucune ligne de champs dans le détail', async () => {
+      const user = userEvent.setup()
+      mocks.rpc.mockImplementation((name: string) =>
+        Promise.resolve(
+          name === 'count_activity_log'
+            ? { data: 1, error: null }
+            : { data: [{ ...participation(1, 'd1'), changed_fields: ['voter_email'] }], error: null }
+        )
+      )
+      mocks.titles.mockResolvedValue({ data: null, error: { code: '42501', message: 'denied' } })
+      renderAt('/settings/activity')
+
+      const line = await screen.findByRole('button', { name: /^Léo a participé au vote anonyme,/ })
+      expect(screen.queryByText(/voter_email/)).not.toBeInTheDocument()
+      await user.click(line)
+      expect(line).toHaveAttribute('aria-expanded', 'true')
+      expect(screen.queryByText('Champs modifiés')).not.toBeInTheDocument()
+      expect(screen.queryByText(/voter_email/)).not.toBeInTheDocument()
+    })
+
+    // Revue de Victor (BAR-482) : la participation n'a pas d'historique propre, on ouvre celui de la décision.
+    it('« Voir l’historique de cet objet » ouvre l’historique de la décision', async () => {
+      const user = userEvent.setup()
+      mocks.rpc.mockResolvedValueOnce({ data: [participation(1, 'd1')], error: null })
+      mocks.titles.mockResolvedValue({ data: [{ id: 'd1', title: 'On change de batteur ?' }], error: null })
+      renderAt('/settings/activity')
+
+      await user.click(await screen.findByRole('button', { name: /^Léo a participé au vote anonyme « On change/ }))
+      await user.click(screen.getByRole('button', { name: 'Voir l’historique de cet objet' }))
+
+      await waitFor(() => expect(getLogCalls()).toHaveLength(2))
+      expect(getLogCalls()[1]).toEqual({ p_entity_type: 'decisions', p_entity_id: 'd1', p_limit: 50 })
+      expect(screen.getByTestId('location').textContent).toContain('entity_type=decisions')
+      expect(screen.getByTestId('location').textContent).not.toContain('decision_participations')
+    })
   })
 })

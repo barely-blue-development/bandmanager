@@ -342,3 +342,12 @@ describe('BAR-466 : fichier Drive qui n’est ni une photo ni une vidéo', () =>
     expect(messageErreurDecision(pg('P0001', 'publication_media_type_invalid'))).toBe(type)
   })
 })
+
+describe('BAR-490 : média Drive dont le serveur n’a jamais lu le type', () => {
+  it('invite à ouvrir l’aperçu puis à réessayer', () => {
+    const m = messageErreurDecision(pg('P0001', 'publication_media_unverified'))
+    expect(m).toBe('Ouvre l’aperçu de chaque média pour qu’il soit vérifié, puis réessaie.')
+    expect(m).not.toBe(messageErreurDecision(pg('P0001', 'publication_media_type_invalid')))
+    expect(refusDecision(pg('P0001', 'publication_media_unverified'))).toBe(m)
+  })
+})
