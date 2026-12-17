@@ -510,7 +510,7 @@ export default function DecisionDetailPage() {
   // Clôture automatique en retard de plus de 5 min (BAR-410 §5.4) : le message n'est utile qu'à
   // ceux qui peuvent clôturer à la main (créateur, admin) ; les autres gardent « en cours de calcul ».
   const autoCloseFailed = canManage && isAutoCloseOverdue(decision, allVotedAt, now)
-  // Consigne « Répondez par Oui… » : seulement tant que « Ton vote » attend une réponse.
+  // Consigne « Réponds par Oui… » : seulement tant que « Ton vote » attend une réponse.
   const canVote = !votesClosed && !(isAnonymous && anonymousBallot.voted)
   // Participation figée à la clôture (decision_results) ; sinon, en direct.
   const shownParticipation = result
