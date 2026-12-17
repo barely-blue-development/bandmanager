@@ -9,6 +9,8 @@ const ToastProvider = ToastPrimitives.Provider
 // Téléphone : en bas, au-dessus de la navigation basse (MobileNav : 4rem + zone sûre, masquée
 // à partir de md). En haut, la notification masquait l'en-tête et le bouton retour (BAR-406).
 // Bureau (md) : en bas à droite, comme avant.
+// Une barre d'action fixée en bas (« Valider mon vote », « Tout est OK ») publie sa hauteur
+// dans --bottom-bar-h (hooks/useBottomBarHeight) : la notification passe au-dessus d'elle.
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Viewport>
@@ -16,7 +18,7 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[100] flex max-h-screen w-full flex-col p-4 md:bottom-0 md:left-auto md:max-w-[420px]',
+      'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bottom-bar-h,0px))] z-[100] flex max-h-screen w-full flex-col p-4 md:bottom-[var(--bottom-bar-h,0px)] md:left-auto md:max-w-[420px]',
       className
     )}
     {...props}

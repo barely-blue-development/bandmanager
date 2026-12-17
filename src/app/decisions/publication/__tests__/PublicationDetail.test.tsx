@@ -177,6 +177,25 @@ describe('PublicationDetail (BAR-214)', () => {
     expect(screen.getByTestId('all-ok')).toHaveAttribute('data-remaining', '3')
   })
 
+  it('barre « Tout est OK » : sa hauteur est publiée, une notification passe au-dessus de son bouton (BAR-406)', () => {
+    // jsdom n'applique pas Tailwind : la position fixe de la barre (téléphone) est posée ici.
+    const css = document.head.appendChild(document.createElement('style'))
+    css.textContent = '[data-testid="all-ok-bar"] { position: fixed }'
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ height: 69 } as DOMRect)
+    const published = () => document.documentElement.style.getPropertyValue('--bottom-bar-h')
+    try {
+      renderDetail()
+      expect(published()).toBe('69px')
+      // « Tout est OK » masque la barre : la notification d'annulation reprend sa place.
+      fireEvent.click(screen.getByTestId('all-ok'))
+      expect(screen.queryByTestId('all-ok-bar')).not.toBeInTheDocument()
+      expect(published()).toBe('')
+    } finally {
+      rect.mockRestore()
+      css.remove()
+    }
+  })
+
   it('« Tout est OK » ne touche pas un élément déjà voté ; annulable avant l’envoi', async () => {
     setData({ tags: { my_vote: 'veto', veto: 1, pending: 3, status: 'blocked' } })
     renderDetail()

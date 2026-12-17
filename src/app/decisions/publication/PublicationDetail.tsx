@@ -8,6 +8,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { ToastAction } from '@/components/ui/toast'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
+import { useBottomBarHeight } from '@/hooks/useBottomBarHeight'
 import { usePublication } from '@/hooks/usePublication'
 import { closeDecision, deleteDecision, updateDecision, type Decision } from '@/lib/decisions'
 import { messageErreurDecision } from '@/lib/decision-errors'
@@ -72,6 +73,8 @@ export function PublicationDetail({
   const allOkTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const allOkCommit = useRef<(() => void) | null>(null)
   const [confirm, setConfirm] = useState<'withdraw' | 'delete' | null>(null)
+  // Les notifications s'affichent au-dessus de la barre « Tout est OK », pas sur son bouton (BAR-406).
+  const allOkBarRef = useBottomBarHeight()
 
   const isAuthor = !!user && decision.created_by === user.id
   const canManage = isAuthor || isAdmin
@@ -410,6 +413,7 @@ export function PublicationDetail({
 
           {remaining.length > 0 && (
             <div
+              ref={allOkBarRef}
               // Au-dessus de la navigation basse (MobileNav : 4rem + zone sûre, masquée à partir de md).
               className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 p-3 backdrop-blur md:bottom-0 md:pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:z-auto lg:border-0 lg:bg-transparent lg:p-0"
               data-testid="all-ok-bar"

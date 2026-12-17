@@ -3,6 +3,7 @@ import { Check, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useBottomBarHeight } from '@/hooks/useBottomBarHeight'
 import type { DecisionBallotState } from '@/hooks/useDecisionBallot'
 import {
   AVAILABILITY_LABEL,
@@ -66,6 +67,8 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
   const inputsDisabled = !canEdit || (instant ? removing : sending)
   const showActionBar = canEdit && !instant
   const rowFailure = instant && failure?.action === 'vote' && !failure.refusal && failure.optionId ? failure : null
+  // Les notifications s'affichent au-dessus de la barre fixe, pas sur « Valider mon vote » (BAR-406).
+  const actionBarRef = useBottomBarHeight()
 
   // La barre fixe ne doit pas masquer le champ focalisé (WCAG 2.4.11).
   useEffect(() => {
@@ -222,6 +225,7 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
 
       {showActionBar && (
         <div
+          ref={actionBarRef}
           className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-border bg-background/95 px-4 pb-3 pt-3 backdrop-blur md:static md:z-auto md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none"
           data-testid="ballot-action-bar"
         >
