@@ -378,16 +378,16 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
     const scrollIntoView = vi.fn()
     Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scrollIntoView })
     const matchMedia = window.matchMedia
+    // Restauré dans le `finally` : une assertion en échec ne doit pas laisser l'espion aux tests suivants.
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
     try {
       // Au tap : le focus va sur Rivière (1re étoile, l'arrêt de tabulation de la ligne), anneau
       // de focus demandé même après un tap (`focusVisible`). Pas de défilement natif, qui laisse
       // l'étoile sous l'en-tête ou sous la barre : la ligne de Rivière est centrée, en douceur.
-      const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
       await user.click(submit())
       expect(firstStarOfRiviere()).toHaveFocus()
       expect(focusSpy.mock.contexts.at(-1)).toBe(firstStarOfRiviere())
       expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
-      focusSpy.mockRestore()
       expect(scrollIntoView).toHaveBeenCalledTimes(1)
       expect(scrollIntoView.mock.contexts[0]).toBe(riviere().closest('[data-ballot-option]'))
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
@@ -405,10 +405,12 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
       expect(submit()).toHaveAttribute('aria-disabled', 'true')
       await user.keyboard('{Enter}')
       expect(firstStarOfRiviere()).toHaveFocus()
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
       expect(scrollIntoView).toHaveBeenCalledTimes(2)
       expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center', behavior: 'auto' })
       expect(sheet()).toBeNull()
     } finally {
+      focusSpy.mockRestore()
       window.matchMedia = matchMedia
       if (nativeScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView)
       else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
