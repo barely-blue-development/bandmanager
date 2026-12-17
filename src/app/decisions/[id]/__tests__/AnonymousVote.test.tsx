@@ -363,6 +363,74 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
     expect(rpcMock).not.toHaveBeenCalled()
   })
 
+  it('Noter : un tap sur « Valider mon vote » incomplet amène le focus sur la première option non notée et centre sa ligne, sans rien ouvrir ni envoyer (R1, BAR-497)', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Blue Hour' }), option(2, { label: 'Rivière' }), option(3, { label: 'Néons' })]
+    await renderPage(anonymousDecision({ vote_system: 'rating', subject: 'options' }))
+    await user.click(screen.getByTestId('ballot-star-0-4'))
+    await user.click(screen.getByTestId('ballot-star-2-5'))
+    expect(screen.getByTestId('ballot-progress')).toHaveTextContent('2 options sur 3 notées')
+    const riviere = () => screen.getByRole('radiogroup', { name: 'Note pour Rivière' })
+    const firstStarOfRiviere = () => within(riviere()).getByRole('radio', { name: '1 étoile sur 5' })
+
+    // jsdom n'a pas scrollIntoView : posé le temps du test.
+    const nativeScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scrollIntoView })
+    const matchMedia = window.matchMedia
+    try {
+      // Au tap : le focus va sur Rivière (1re étoile, l'arrêt de tabulation de la ligne), anneau
+      // de focus demandé même après un tap (`focusVisible`). Pas de défilement natif, qui laisse
+      // l'étoile sous l'en-tête ou sous la barre : la ligne de Rivière est centrée, en douceur.
+      const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+      await user.click(submit())
+      expect(firstStarOfRiviere()).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(firstStarOfRiviere())
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
+      focusSpy.mockRestore()
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView.mock.contexts[0]).toBe(riviere().closest('[data-ballot-option]'))
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(sheet()).toBeNull()
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(rpcMock).not.toHaveBeenCalled()
+
+      // Au clavier, Entrée sur le bouton fait de même (S3 : toujours rien d'envoyé). Mouvement
+      // réduit demandé par le téléphone : même centrage, sans animation.
+      window.matchMedia = ((query: string) => ({
+        ...matchMedia(query),
+        matches: query === '(prefers-reduced-motion: reduce)',
+      })) as typeof window.matchMedia
+      submit().focus()
+      expect(submit()).toHaveAttribute('aria-disabled', 'true')
+      await user.keyboard('{Enter}')
+      expect(firstStarOfRiviere()).toHaveFocus()
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center', behavior: 'auto' })
+      expect(sheet()).toBeNull()
+    } finally {
+      window.matchMedia = matchMedia
+      if (nativeScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+
+    // Tout est noté : le tap ouvre la feuille, comme avant.
+    await user.click(screen.getByTestId('ballot-star-1-3'))
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    await user.click(submit())
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Rivière')
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('Pour / Contre, rien de choisi : un tap sur « Valider mon vote » ne fait toujours rien (R1 ne vise que Noter)', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    await user.click(submit())
+    expect(submit()).toHaveFocus()
+    expect(sheet()).toBeNull()
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
   it('Disponibilités : bulletin partiel accepté, les dates sans réponse sont listées', async () => {
     const user = userEvent.setup()
     options = [

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -71,6 +72,38 @@ function BallotFields({ draft, options, allowMultiple, disabled, onChange }: Bal
   )
 }
 
+/**
+ * `focusVisible` : l'anneau de focus s'affiche aussi après un tap. Sans cette option, Chromium ne
+ * le montre pas quand le focus est déplacé par script après un tap ou un clic (vérifié à 375 px).
+ * Un navigateur qui ne connaît pas l'option fait un focus simple. Absente de lib.dom (TS 5.9).
+ * `preventScroll` : le défilement est fait à part, voir `focusRatingRow`.
+ */
+const FOCUS_OPTIONS: FocusOptions & { focusVisible?: boolean } = { focusVisible: true, preventScroll: true }
+
+/** Mouvement réduit demandé dans les réglages du téléphone : pas de défilement animé. */
+function prefersReducedMotion() {
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/**
+ * Focus sur la 1re étoile d'une ligne de Noter (son arrêt de tabulation quand elle n'est pas
+ * notée), puis la ligne est centrée à l'écran. La ligne est retrouvée par `data-ballot-option`
+ * (RatingBallot), sans sélecteur à échapper.
+ *
+ * Le défilement natif du focus ne suffit pas à 375 px : il s'arrête au bord de l'écran. Mesuré :
+ * l'étoile finissait sous l'en-tête fixe quand la ligne était juste au-dessus de l'écran, ou à
+ * moitié sous la barre « Valider mon vote », qui couvre plus que le `scroll-padding` de 12rem.
+ */
+function focusRatingRow(container: HTMLElement | null, optionId: string) {
+  const rows = container ? Array.from(container.querySelectorAll<HTMLElement>('[data-ballot-option]')) : []
+  const row = rows.find((el) => el.dataset.ballotOption === optionId)
+  const star = row?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
+  if (!row || !star) return
+  star.focus(FOCUS_OPTIONS)
+  // jsdom n'a pas scrollIntoView (même garde que DecisionDetailPage).
+  row.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+}
+
 interface AnonymousBallotCardProps {
   allowMultiple: boolean
   /** Options de la dernière version (celle du bulletin). */
@@ -94,6 +127,19 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
   const composing = !closed && !voted && !denied
   const hint = composing ? instruction(draft, allowMultiple) : null
   const describedBy = progress.label ? 'anonymous-final-hint ballot-progress' : 'anonymous-final-hint'
+  const contentRef = useRef<HTMLDivElement>(null)
+
+  // R1 (Zoé, BAR-408) : en Noter, toutes les options doivent être notées (S3 de Charles). Un tap
+  // sur « Valider mon vote » avant la fin amène le focus sur la première option non notée, au
+  // lieu de ne rien faire. Rien ne s'ouvre et rien n'est envoyé. Autres systèmes : inchangé.
+  const firstUnrated = draft.system === 'rating' ? options.find((o) => draft.ratings[o.id] === undefined) : undefined
+  const onSubmit = () => {
+    if (!progress.complete && firstUnrated) {
+      focusRatingRow(contentRef.current, firstUnrated.id)
+      return
+    }
+    state.openSheet()
+  }
 
   return (
     <>
@@ -104,7 +150,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           </CardTitle>
           <PrivacyBadge privacy="anonymous" className="shrink-0" />
         </CardHeader>
-        <CardContent className="space-y-3 p-4 pt-0">
+        <CardContent ref={contentRef} className="space-y-3 p-4 pt-0">
           {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
           {composing && (
             <BallotFields draft={draft} options={options} allowMultiple={allowMultiple} disabled={sending} onChange={state.setDraft} />
@@ -134,7 +180,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
             // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes du lot 3).
             aria-disabled={!progress.complete || undefined}
             aria-describedby={describedBy}
-            onClick={state.openSheet}
+            onClick={onSubmit}
             data-testid="ballot-submit"
           >
             {ANONYMOUS_LABELS.submit}
