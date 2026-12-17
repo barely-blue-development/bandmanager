@@ -98,8 +98,10 @@ async function refus(p: Promise<unknown>, code: string | RegExp) {
   await expect(p).rejects.toThrow(typeof code === 'string' ? new RegExp(`^${code}$`) : code)
 }
 
-const REVISIONS_CONNUES = `insert into public.drive_file_revisions (drive_file_id, revision) values
-  ('drivePhoto1_AAAAAAAA', 'h:rev1'), ('drivePhoto2_BBBBBBBB', 'h:rev1'), ('driveVideo1_CCCCCCCC', 'h:rev1');`
+// BAR-490 : avec le type lu, sans quoi « publiée » est refusé (publication_media_unverified).
+const REVISIONS_CONNUES = `insert into public.drive_file_revisions (drive_file_id, revision, mime_type) values
+  ('drivePhoto1_AAAAAAAA', 'h:rev1', 'image/jpeg'), ('drivePhoto2_BBBBBBBB', 'h:rev1', 'image/jpeg'),
+  ('driveVideo1_CCCCCCCC', 'h:rev1', 'video/mp4');`
 
 const enJours = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
 const PHOTO1 = 'drivePhoto1_AAAAAAAA'

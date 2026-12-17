@@ -179,7 +179,11 @@ export function PublicationDetail({
 
   const markPublished = async (url: string) => {
     try {
-      await markPublicationPublished(decision.id, url)
+      // BAR-490 : médias relus avant l'appel (type et révision vus par la base).
+      const driveFileIds = current.flatMap((e) =>
+        e.kind === 'media' && e.drive_file_id ? [e.drive_file_id] : []
+      )
+      await markPublicationPublished(decision.id, url, driveFileIds)
     } catch (e) {
       throw new Error(messageErreurDecision(e))
     }
