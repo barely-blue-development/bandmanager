@@ -167,10 +167,6 @@ export function isDeadlineSoon(iso: string | null, now: Date = new Date()): bool
  */
 export const isDeadlinePassed = isDecisionDeadlineReached
 
-export function initials(name: string): string {
-  return (name.trim()[0] ?? '?').toUpperCase()
-}
-
 /** « il y a 5 minutes » : date relative d'un instant (brouillon modifié…). */
 export function formatRelative(iso: string, now: Date = new Date()): string {
   const date = parseISO(iso)
