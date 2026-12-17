@@ -11,11 +11,15 @@ const MAX_TIMEOUT_MS = 2_147_483_647
  *   bascule d'elle-même sur « Échéance atteinte — résultat en cours de calcul » ;
  * - tant que l'échéance est atteinte mais que la décision est encore ouverte, appelle
  *   `onClosing` régulièrement et au retour sur l'appli, jusqu'à ce que la base l'ait close.
+ *
+ * `closeExpected` : clôture attendue sans échéance atteinte. Vote anonyme où tous les membres
+ * actifs ont participé : la base la clôt à son passage suivant, dans la minute (BAR-410 §5.3).
  */
 export function useDecisionClosingWatch(
   deadline: string | null | undefined,
   isClosed: boolean,
-  onClosing: () => void
+  onClosing: () => void,
+  closeExpected = false
 ): Date {
   const [now, setNow] = useState(() => new Date())
   // Toujours la dernière version du rappel, sans relancer le minuteur à chaque rendu.
@@ -35,9 +39,10 @@ export function useDecisionClosingWatch(
     return () => window.clearTimeout(timer)
   }, [deadlineMs, isClosed, reached])
 
-  // Échéance atteinte, décision encore ouverte : on relit jusqu'à la clôture.
+  // Échéance atteinte (ou clôture attendue), décision encore ouverte : on relit jusqu'à la clôture.
+  const watching = reached || closeExpected
   useEffect(() => {
-    if (isClosed || !reached) return
+    if (isClosed || !watching) return
     const poll = () => onClosingRef.current()
     poll()
     const timer = window.setInterval(poll, CLOSING_POLL_MS)
@@ -49,7 +54,7 @@ export function useDecisionClosingWatch(
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [isClosed, reached])
+  }, [isClosed, watching])
 
   return now
 }

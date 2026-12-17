@@ -3,7 +3,7 @@ import { VOTE_CONFIG, type DecisionResult, type DecisionVoteValue } from '@/lib/
 import { approveRejectVerdict, closeReasonLabel } from '../decision-ui'
 import { DecisionVerdict } from './DecisionVerdict'
 import { VoteResults } from './ParticipationSummary'
-import { RetryButton } from './RetryButton'
+import { VerdictLoadError } from './RetryButton'
 import { RevoteBanner } from './RevoteBanner'
 import { VoteCard } from './VoteCard'
 
@@ -49,14 +49,7 @@ export function DecisionVoteSection({
   onRetryResult,
 }: DecisionVoteSectionProps) {
   if (isClosed) {
-    if (!result) {
-      return (
-        <div role="alert" className="space-y-3 rounded-lg border border-border bg-card p-4 text-center" data-testid="decision-verdict-error">
-          <p className="text-sm text-muted-foreground">Impossible d&apos;afficher le résultat.</p>
-          <RetryButton retrying={retryingResult} onRetry={onRetryResult} />
-        </div>
-      )
-    }
+    if (!result) return <VerdictLoadError retrying={retryingResult} onRetry={onRetryResult} />
     const myVoteText = serverVote ? `Vote clos — ton vote : ${VOTE_CONFIG[serverVote].label}` : "Vote clos — tu n'as pas voté"
     return (
       <DecisionVerdict

@@ -25,6 +25,12 @@ import {
   type DecisionVoteSummary,
 } from '@/lib/decisions'
 import { clearDraft, loadDraft, type DecisionDraft } from '@/lib/decision-draft'
+import {
+  hasParticipated,
+  listAllDecisionParticipations,
+  participationsAsVotes,
+  type DecisionParticipationSummary,
+} from '@/lib/decision-participations'
 import { messageErreurDecision } from '@/lib/decision-errors'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -45,6 +51,8 @@ export default function DecisionsPage() {
   // Lot 2 (BAR-141) : verdicts figés et décisions où j'ai voté sur une version précédente.
   const [results, setResults] = useState<Map<string, DecisionResult>>(new Map())
   const [votedBefore, setVotedBefore] = useState<Set<string>>(new Set())
+  // Lot 5 (BAR-413) : votes anonymes, qui a voté (jamais quoi).
+  const [participations, setParticipations] = useState<DecisionParticipationSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -67,12 +75,19 @@ export default function DecisionsPage() {
       setLoadError(null)
       try {
         const [d, v, m] = await Promise.all([listDecisions(), listAllDecisionVotes(), listActiveMembers()])
-        // Compléments non bloquants : sans eux, la carte affiche « Clôturée » / « À voter ».
-        const [r, h] = await Promise.allSettled([
-          listDecisionResults(),
-          userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
+        const [pa, [r, h]] = await Promise.all([
+          // Vote anonyme : la participation remplace les votes. Bloquante comme eux : sans elle,
+          // une décision déjà votée s'afficherait « À voter ». Une seule requête de plus, et
+          // seulement s'il existe une décision anonyme.
+          d.some((x) => x.privacy === 'anonymous') ? listAllDecisionParticipations() : Promise.resolve([]),
+          // Compléments non bloquants : sans eux, la carte affiche « Clôturée » / « À voter ».
+          Promise.allSettled([
+            listDecisionResults(),
+            userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
+          ]),
         ])
         if (cancelled) return
+        setParticipations(pa)
         setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
         setVotedBefore(new Set((h.status === 'fulfilled' ? h.value : []).map((x) => x.decision_id)))
         setDecisions(d)
@@ -97,8 +112,26 @@ export default function DecisionsPage() {
       .filter((d) => !needle || d.title.toLowerCase().includes(needle) || (d.description ?? '').toLowerCase().includes(needle))
   }, [decisions, debouncedSearch, templateFilter])
 
-  const groups = useMemo(() => groupDecisionsForUser(filtered, votes, user?.id, { memberEmail }),
-    [filtered, votes, user, memberEmail]
+  const participationsByDecision = useMemo(() => {
+    const map = new Map<string, DecisionParticipationSummary[]>()
+    for (const p of participations) {
+      const list = map.get(p.decision_id) ?? []
+      list.push(p)
+      map.set(p.decision_id, list)
+    }
+    return map
+  }, [participations])
+
+  // Une décision anonyme où tu as voté passe dans « En cours », comme en nominatif.
+  const groups = useMemo(
+    () =>
+      groupDecisionsForUser(
+        filtered,
+        [...votes, ...participations.map((p) => ({ decision_id: p.decision_id, user_id: '', voter_email: p.voter_email }))],
+        user?.id,
+        { memberEmail }
+      ),
+    [filtered, votes, participations, user, memberEmail]
   )
 
   const votesByDecision = useMemo(() => {
@@ -127,14 +160,19 @@ export default function DecisionsPage() {
   )
 
   const renderCard = (d: Decision, highlight = false) => {
-    const p = computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
-    const mine = (votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null
+    const anonymous = d.privacy === 'anonymous'
+    const parts = participationsByDecision.get(d.id) ?? []
+    const p = anonymous
+      ? computeParticipation(members.members, participationsAsVotes(parts), true)
+      : computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
+    const mine = anonymous ? null : ((votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null)
     const result = results.get(d.id) ?? null
     return (
       <DecisionCard
         key={d.id}
         decision={d}
         myVote={mine}
+        participated={anonymous && hasParticipated(parts, memberEmail)}
         // Décision close : participation figée à la clôture.
         voted={result ? result.active_members_count - result.non_voters_count : p.voted}
         total={result ? result.active_members_count : p.total}

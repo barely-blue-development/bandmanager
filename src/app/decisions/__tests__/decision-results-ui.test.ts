@@ -216,3 +216,124 @@ describe('liste et textes', () => {
     expect(votersLabel(1, 6)).toBe('1 votant sur 6 membres')
   })
 })
+
+describe('vote anonyme : verdict de la liste et agrégat publié (BAR-413)', () => {
+  it('sans résultat publié (< 3 votants) : « Sans résultat », pour Pour / Contre comme pour les options', () => {
+    // Sous le seuil, la base ne publie que `{ system, voters }` (BAR-410 §6).
+    for (const vote_system of ['approve_reject', 'availability', 'choice', 'rating'] as const) {
+      const verdict = cardVerdict({ vote_system, verdict: 'withheld', tally: { system: vote_system, voters: 2 } as never })
+      expect(verdict, vote_system).toEqual({ outcome: 'withheld', headline: 'Sans résultat' })
+      expect(verdict.headline, vote_system).not.toMatch(/rejet|aucun résultat/i)
+    }
+  })
+
+  it('Pour / Contre : même un décompte vide ne donne jamais « Rejetée » quand rien n’est publié', () => {
+    expect(
+      cardVerdict({ vote_system: 'approve_reject', verdict: 'withheld', tally: { approve: 0, reject: 0, abstain: 0 } })
+    ).toEqual({ outcome: 'withheld', headline: 'Sans résultat' })
+  })
+
+  // Décompte publié d'un vote anonyme Disponibilités : `available` seul par date (BAR-410 §6).
+  const anonymousAvailability = parseOptionsTally({
+    system: 'availability',
+    voters: 3,
+    top_option_ids: ['dim'],
+    options: [
+      { option_id: 'sam', position: 1, label: null, date_at: '2026-12-12T19:00:00Z', available: 1 },
+      { option_id: 'dim', position: 2, label: null, date_at: '2026-12-13T17:00:00Z', available: 3 },
+      { option_id: 'ven', position: 3, label: null, date_at: '2026-12-17T23:00:00Z', available: 0 },
+    ],
+  })
+
+  it('Disponibilités anonyme : « N dispo » seulement, jamais Oui / Si besoin / Non', () => {
+    const view = optionsVerdict({
+      system: 'availability',
+      allowMultiple: false,
+      verdict: 'selected',
+      tally: anonymousAvailability,
+      options: dates,
+      voters: 3,
+      aggregateOnly: true,
+    })
+    expect(view.outcome).toBe('selected')
+    expect(view.headline).toBe('Retenu : dim. 13 déc.')
+    expect(view.summary).toBe('3/3 dispo')
+    expect(view.rows.map((r) => [r.label, r.value, r.detail, r.stack, r.status])).toEqual([
+      ['dim. 13 déc. · 18:00', '3 dispo', null, null, 'winner'],
+      ['sam. 12 déc. · 20:00', '1 dispo', null, null, null],
+      ['ven. 18 déc.', '0 dispo', null, null, null],
+    ])
+    expect(view.rows.map((r) => r.ratio)).toEqual([1, 1 / 3, 0])
+    const textes = [view.headline, view.summary, ...view.rows.flatMap((r) => [r.label, r.value, r.detail ?? ''])].join(' | ')
+    expect(textes).not.toMatch(/\bOui\b|Si besoin|\bNon\b/i)
+  })
+
+  it('Disponibilités anonyme : les lignes restent à l’agrégat même si une répartition arrivait', () => {
+    const view = optionsVerdict({
+      system: 'availability',
+      allowMultiple: false,
+      verdict: 'selected',
+      tally: availabilityTally(['dim']),
+      options: dates,
+      voters: 5,
+      aggregateOnly: true,
+    })
+    for (const row of view.rows) {
+      expect(row.detail, row.label).toBeNull()
+      expect(row.stack, row.label).toBeNull()
+      expect(row.value, row.label).toMatch(/^\d+ dispo$/)
+    }
+  })
+
+  it('Disponibilités anonyme : le résumé ne cite jamais « si besoin », même si la valeur arrivait', () => {
+    // Gagnant « sam » : 1 « si besoin » dans la répartition, que la base ne publie pas en anonyme.
+    const view = optionsVerdict({
+      system: 'availability',
+      allowMultiple: false,
+      verdict: 'selected',
+      tally: availabilityTally(['sam']),
+      options: dates,
+      voters: 5,
+      aggregateOnly: true,
+    })
+    expect(view.summary).toBe('4/5 dispo')
+  })
+
+  it('nominatif (sans aggregateOnly) : la répartition reste affichée', () => {
+    const view = optionsVerdict({
+      system: 'availability',
+      allowMultiple: false,
+      verdict: 'selected',
+      tally: availabilityTally(['dim']),
+      options: dates,
+      voters: 5,
+    })
+    expect(view.rows[0].detail).toBe('4 Oui · 0 Si besoin · 1 Non')
+  })
+
+  it('Noter anonyme : moyenne et nombre de notes, sans le nombre de 5 (non publié)', () => {
+    const view = optionsVerdict({
+      system: 'rating',
+      allowMultiple: false,
+      verdict: 'selected',
+      tally: parseOptionsTally({
+        system: 'rating',
+        voters: 3,
+        top_option_ids: ['a'],
+        options: [
+          { option_id: 'a', position: 1, label: 'Blue Hour', date_at: null, average: 4.33, ratings: 3 },
+          { option_id: 'b', position: 2, label: 'Néons', date_at: null, average: 3, ratings: 3 },
+        ],
+      }),
+      options: [opt('a', { position: 1, label: 'Blue Hour' }), opt('b', { position: 2, label: 'Néons' })],
+      voters: 3,
+      aggregateOnly: true,
+    })
+    expect(view.headline).toBe('Retenu : Blue Hour')
+    expect(view.summary).toBe('4,3/5, 3 notes')
+    expect(view.rows.map((r) => [r.value, r.detail])).toEqual([
+      ['4,3/5', '3 notes'],
+      ['3,0/5', '3 notes'],
+    ])
+  })
+})

@@ -13,7 +13,7 @@ import {
   type OptionTally,
   type OptionsTally,
 } from '@/lib/decision-systems'
-import { approveRejectVerdict, type VerdictOutcome, type VerdictView } from './decision-ui'
+import { ANONYMOUS_LABELS, approveRejectVerdict, type VerdictOutcome, type VerdictView } from './decision-ui'
 
 /** Verdict d'un système à options, tel que figé par la base (contrat BAR-168). */
 export type OptionsVerdict = 'selected' | 'tie' | 'no_result'
@@ -63,9 +63,14 @@ function rowFor(
   t: OptionTally,
   option: DecisionOption | undefined,
   voters: number,
-  status: ResultRow['status']
+  status: ResultRow['status'],
+  aggregateOnly = false
 ): ResultRow {
   const base = { optionId: t.option_id, label: labelOf(t, option), status, average: null, stack: null }
+  if (system === 'availability' && aggregateOnly) {
+    // Vote anonyme (BAR-410 §6) : seul le nombre de dispo est publié, pas la répartition.
+    return { ...base, value: `${t.available} dispo`, detail: null, ratio: voters > 0 ? t.available / voters : 0 }
+  }
   if (system === 'availability') {
     const answered = t.yes + t.maybe + t.no
     const denom = Math.max(voters, answered, 1)
@@ -106,7 +111,9 @@ export function resultRows(
   tallies: readonly OptionTally[],
   options: readonly DecisionOption[],
   voters: number,
-  frozen?: { verdict: OptionsVerdict; top: readonly string[] }
+  frozen?: { verdict: OptionsVerdict; top: readonly string[] },
+  /** Vote anonyme : le décompte publié n'a que l'agrégat (pas de Oui / Si besoin / Non). */
+  aggregateOnly = false
 ): ResultRow[] {
   const byId = new Map(options.map((o) => [o.id, o]))
   const top = frozen && frozen.verdict !== 'no_result' ? frozen.top : []
@@ -116,7 +123,7 @@ export function resultRows(
   ]
   const topStatus: ResultRow['status'] = frozen?.verdict === 'tie' ? 'tied' : 'winner'
   return ordered.map((t) =>
-    rowFor(system, allowMultiple, t, byId.get(t.option_id), voters, top.includes(t.option_id) ? topStatus : null)
+    rowFor(system, allowMultiple, t, byId.get(t.option_id), voters, top.includes(t.option_id) ? topStatus : null, aggregateOnly)
   )
 }
 
@@ -131,10 +138,12 @@ export function optionsVerdict(input: {
   tally: OptionsTally
   options: readonly DecisionOption[]
   voters: number
+  /** Vote anonyme (lot 5) : agrégat seul, voir `resultRows`. */
+  aggregateOnly?: boolean
 }): OptionsResultView {
-  const { system, allowMultiple, verdict, tally, options, voters } = input
+  const { system, allowMultiple, verdict, tally, options, voters, aggregateOnly = false } = input
   const byId = new Map(options.map((o) => [o.id, o]))
-  const rows = resultRows(system, allowMultiple, tally.options, options, voters, { verdict, top: tally.top })
+  const rows = resultRows(system, allowMultiple, tally.options, options, voters, { verdict, top: tally.top }, aggregateOnly)
   const top = tally.top
     .map((id) => tally.options.find((t) => t.option_id === id))
     .filter((t): t is OptionTally => !!t)
@@ -166,7 +175,10 @@ export function optionsVerdict(input: {
 
   let summary: string
   if (system === 'availability') {
-    summary = `${first.available}/${voters} dispo${first.maybe > 0 ? `, dont ${first.maybe} si besoin` : ''}`
+    // En anonyme, `maybe` n'est pas publié (BAR-410 §6) : la précision n'est jamais affichée,
+    // même si un résultat la contenait.
+    const maybe = aggregateOnly ? 0 : first.maybe
+    summary = `${first.available}/${voters} dispo${maybe > 0 ? `, dont ${maybe} si besoin` : ''}`
   } else if (system === 'choice') {
     summary = allowMultiple
       ? `${pluriel(first.votes, 'votant')} sur ${voters} d'accord`
@@ -236,6 +248,8 @@ export function cardVerdict(result: Pick<DecisionResult, 'verdict' | 'tally' | '
   outcome: VerdictOutcome
   headline: string
 } {
+  // Vote anonyme sous le seuil (lot 5) : « Sans résultat », jamais « Rejetée » ni « Aucun résultat ».
+  if (result.verdict === 'withheld') return { outcome: 'withheld', headline: ANONYMOUS_LABELS.withheldBadge }
   if (!isOptionSystem(result.vote_system)) return approveRejectVerdict(result)
   if (result.verdict === 'selected') {
     return { outcome: 'selected', headline: result.vote_system === 'availability' ? 'Date retenue' : 'Option retenue' }
