@@ -687,6 +687,10 @@ L'extension `pg_graphql` est absente de la prod et de la base de test (relevé d
 
 La protection des compteurs reste le `REVOKE` de C2 (schéma non exposé, aucun droit pour `anon`, `authenticated` et `service_role`). L'absence de l'extension n'est pas une protection : A2 vérifie justement que le `REVOKE` tient aussi par GraphQL.
 
+### Règle 4 : journalisation et délais de l'API sous revue sécurité
+
+Aucun changement des réglages de journalisation de Postgres ni des délais des rôles de l'API Data sans revue sécurité de Charles.
+
 ### Document interne : limites et accès à la prod
 
 Les limites du vote anonyme et la liste des accès au projet Supabase de production ne sont pas dans le dépôt. Elles sont tenues dans un document interne : tâche **BAR-411**, document **`acces-prod-vote-anonyme`**. Tom le met à jour à chaque changement : nouvel agent, nouvelle connexion, nouveau membre de l'organisation ou changement de plan. Ces informations ne reviennent pas dans le dépôt.
