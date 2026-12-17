@@ -20,6 +20,7 @@ import {
   publicationSendIssue,
   publicationStepError,
   reelError,
+  refreshDriveRevisions,
   savePublication,
   submitPublication,
   type PublicationContentDraft,
@@ -31,10 +32,14 @@ import { DraftIndicator, MESSAGE_HORS_LIGNE } from '../new/DraftIndicator'
 import { DateStep } from './DateStep'
 import { MediaStep } from './MediaStep'
 import { TextStep } from './TextStep'
+import { noRevisionWarning } from './publication-ui'
 
 const STEP_TITLES = { 1: 'Médias et format', 2: 'Texte', 3: 'Date et envoi' } as const
 
 const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
+
+/** Toast d'envoi plus long quand il porte un avertissement à lire (BAR-465). */
+export const SENT_WARNING_TOAST_MS = 10000
 
 /** Vérifie le partage des médias pas encore vérifiés (drive-media/check, BAR-211). */
 async function withSharing(media: PublicationMediaDraft[]): Promise<PublicationMediaDraft[]> {
@@ -244,6 +249,12 @@ export function PublicationWizardPage() {
     }
     setBusy(true)
     try {
+      // BAR-465 : médias relus juste avant l'envoi, et avant l'enregistrement, qui recrée les
+      // éléments du brouillon avec la révision que la base connaît. Au mieux, sans bloquer.
+      const media = latest.current.content.media
+      const noRevision = await refreshDriveRevisions(
+        media.flatMap((m) => (m.drive_file_id ? [m.drive_file_id] : []))
+      )
       const saved = await saveOnServer()
       const d = saved ?? latest.current
       if (!d.decisionId || !d.versionId) throw new Error('save_publication: réponse incomplète')
@@ -253,7 +264,19 @@ export function PublicationWizardPage() {
         deadlineIso: d.content.deadline ? parisInputToIso(d.content.deadline) : null,
       })
       discard()
-      toast({ title: 'Envoyé au groupe', description: 'Les membres peuvent valider chaque élément.' })
+      const sent = 'Les membres peuvent valider chaque élément.'
+      const names = media
+        .filter((m) => m.drive_file_id && noRevision.includes(m.drive_file_id))
+        .map((m) => m.name)
+      toast(
+        names.length > 0
+          ? {
+              title: 'Envoyé au groupe',
+              description: `${sent} ${noRevisionWarning(names)}`,
+              duration: SENT_WARNING_TOAST_MS,
+            }
+          : { title: 'Envoyé au groupe', description: sent }
+      )
       navigate(`/decisions/${d.decisionId}`, { replace: true })
     } catch (e) {
       const message = messageErreurDecision(e)

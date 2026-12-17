@@ -122,6 +122,7 @@ function publicationState(extra: Partial<PublicationState> = {}): PublicationSta
     closed_at: null,
     published_url: null,
     published_at: null,
+    content_changed_count: 0,
     ...extra,
   }
 }
@@ -313,6 +314,150 @@ describe('PublicationDetail (BAR-214)', () => {
     setData({}, { state: 'ready', validated_count: 3 })
     renderDetail()
     expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+  })
+
+  describe('fichier Drive modifié depuis la validation (BAR-465)', () => {
+    // Tout est validé sauf le média, dont le fichier Drive a changé : la base dit `content_changed`.
+    const changed = () =>
+      setData(
+        {
+          media: { status: 'content_changed', ok: 4, pending: 0 },
+          caption: { status: 'validated', ok: 4, pending: 0 },
+          tags: { status: 'validated', ok: 4, pending: 0 },
+        },
+        {
+          state: 'content_changed',
+          validated_count: 2,
+          pending_count: 0,
+          content_changed_count: 1,
+          my_remaining_count: 0,
+        }
+      )
+    const message = 'Le fichier Drive a changé depuis la validation'
+
+    it('élément : libellé « Fichier modifié » et explication, plus jamais « À modifier »', () => {
+      changed()
+      renderDetail()
+      const card = screen.getByTestId('element-media-1')
+      expect(card).toHaveAttribute('data-state', 'content_changed')
+      expect(screen.getByTestId('element-media-1-badge')).toHaveTextContent('Fichier modifié')
+      expect(screen.getByTestId('element-media-1-badge')).not.toHaveTextContent('À modifier')
+      expect(screen.getByTestId('element-media-1-content-changed')).toHaveTextContent(`${message}.`)
+      expect(document.body).not.toHaveTextContent(/revoir/i)
+      // Bandeau d'état : compté à part, ni « à modifier » ni « en attente ».
+      const banner = screen.getByTestId('element-status-banner')
+      expect(banner).toHaveAttribute('data-content-changed', '1')
+      expect(banner).toHaveAttribute('data-to-revise', '0')
+      expect(banner).toHaveAttribute('data-remaining', '0')
+      expect(banner).toHaveTextContent('2 validés sur 3 · 1 fichier modifié')
+    })
+
+    it('auteur : verdict « Fichier Drive modifié », lien vers le média, un seul bouton de nouvelle version', () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      changed()
+      renderDetail()
+      const verdict = screen.getByTestId('decision-verdict')
+      expect(verdict).toHaveAttribute('data-outcome', 'content_changed')
+      expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Fichier Drive modifié')
+      expect(screen.getByTestId('verdict-summary')).toHaveTextContent(
+        `${message} : renvoie une nouvelle version au vote.`
+      )
+      const link = screen.getByTestId('verdict-content-changed-media-1')
+      expect(link).toHaveTextContent('Média 1')
+      expect(link).toHaveTextContent('scene.jpg')
+      expect(link).toHaveClass('min-h-11')
+      // Le bouton est dans le verdict, pas en double plus bas ; jamais « Marquer comme publié ».
+      expect(screen.getAllByTestId('publication-new-version')).toHaveLength(1)
+      expect(within(verdict).getByTestId('publication-new-version')).toHaveTextContent(
+        'Préparer une nouvelle version'
+      )
+      expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+    })
+
+    it('auteur avec une nouvelle version en préparation : « Reprendre la nouvelle version »', () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      changed()
+      data = { ...data, state: { ...data.state!, draft_version_id: 'v2-draft' } }
+      renderDetail()
+      expect(screen.getByTestId('publication-new-version')).toHaveTextContent('Reprendre la nouvelle version')
+    })
+
+    it('autre membre : l’auteur doit renvoyer la version, ni bouton ni « Publié »', () => {
+      changed()
+      renderDetail()
+      expect(screen.getByTestId('verdict-summary')).toHaveTextContent(
+        `${message} : l’auteur doit renvoyer une nouvelle version au vote.`
+      )
+      expect(screen.queryByTestId('publication-new-version')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('mark-published')).not.toBeInTheDocument()
+    })
+
+    it('deux fichiers modifiés : titre et message au pluriel', () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      const second = element('media', {
+        id: 'e-media-2',
+        position: 2,
+        drive_file_id: 'bbbbbbbbbbb',
+        file_name: 'foule.jpg',
+        media_type: 'photo',
+        format: 'post',
+      })
+      data = {
+        state: publicationState({ state: 'content_changed', content_changed_count: 2, elements_count: 2 }),
+        elements: [media, second],
+        versions: [],
+        elementStates: [
+          elementState(media, { status: 'content_changed' }),
+          elementState(second, { status: 'content_changed', position: 2 }),
+        ],
+        votes: [],
+        users: [],
+      }
+      renderDetail()
+      expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Fichiers Drive modifiés')
+      expect(screen.getByTestId('verdict-summary')).toHaveTextContent(
+        '2 fichiers Drive ont changé depuis la validation : renvoie une nouvelle version au vote.'
+      )
+      expect(screen.getByTestId('verdict-content-changed-media-2')).toHaveTextContent('foule.jpg')
+    })
+
+    it('« Marquer comme publié » : les médias Drive de la version sont transmis pour être relus avant l’appel', async () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      setData({}, { state: 'ready', validated_count: 3 })
+      renderDetail()
+      fireEvent.click(screen.getByTestId('mark-published'))
+      fireEvent.click(await screen.findByTestId('mark-published-confirm'))
+      await waitFor(() => expect(screen.queryByTestId('mark-published-confirm')).not.toBeInTheDocument())
+      expect(markPublicationPublished).toHaveBeenCalledTimes(1)
+      expect(markPublicationPublished).toHaveBeenCalledWith('d1', '', ['aaaaaaaaaaa'])
+    })
+
+    it('« Marquer comme publié » refusé (fichier modifié) : message dans la fenêtre, fiche relue', async () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      setData({}, { state: 'ready', validated_count: 3 })
+      markPublicationPublished.mockRejectedValueOnce({ code: 'P0001', message: 'publication_media_changed' })
+      renderDetail()
+      fireEvent.click(screen.getByTestId('mark-published'))
+      fireEvent.click(await screen.findByTestId('mark-published-confirm'))
+      expect(await screen.findByTestId('mark-published-error')).toHaveTextContent(
+        'Le fichier Drive d’un média a changé depuis la validation : renvoie une nouvelle version au vote.'
+      )
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(toast).not.toHaveBeenCalledWith({ title: 'Marquée comme publiée' })
+    })
+
+    it('« Marquer comme publié » sans réseau : message, pas de relecture inutile', async () => {
+      auth = { user: { id: 'uid-author' }, isAdmin: false }
+      setData({}, { state: 'ready', validated_count: 3 })
+      markPublicationPublished.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      renderDetail()
+      fireEvent.click(screen.getByTestId('mark-published'))
+      fireEvent.click(await screen.findByTestId('mark-published-confirm'))
+      expect(await screen.findByTestId('mark-published-error')).toHaveTextContent(
+        'Connexion au serveur impossible'
+      )
+      expect(reload).not.toHaveBeenCalled()
+    })
   })
 
   describe('« Décaler l’échéance » (BAR-271)', () => {

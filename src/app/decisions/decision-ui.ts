@@ -10,6 +10,7 @@ import {
   EyeOff,
   Film,
   FileText,
+  FileWarning,
   Image,
   ListChecks,
   Minus,
@@ -193,6 +194,7 @@ export type VerdictOutcome =
   // Lot 4 (BAR-214) : publication — état serveur, jamais recalculé par l'écran.
   | 'ready'
   | 'blocked'
+  | 'content_changed'
   | 'published'
   // Lot 5 (BAR-413) : vote anonyme clos sous le seuil de 3 votants — rien n'est publié.
   | 'withheld'
@@ -264,6 +266,12 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
     text: 'text-emerald-700 dark:text-emerald-400',
   },
   blocked: { icon: Ban, border: 'border-l-red-600 dark:border-l-red-500', text: 'text-red-700 dark:text-red-400' },
+  // BAR-465 : fichier Drive modifié depuis l'envoi, ambre comme « À modifier » (AA : amber-700 / amber-400).
+  content_changed: {
+    icon: FileWarning,
+    border: 'border-l-amber-500',
+    text: 'text-amber-700 dark:text-amber-400',
+  },
   published: { icon: Send, border: 'border-l-primary', text: 'text-foreground' },
   // Lot 5 (spec Susan BAR-409 §0.3) : même neutralité que « aucun résultat », icône à part.
   withheld: { icon: EyeOff, border: 'border-l-muted-foreground/40', text: 'text-foreground' },
