@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { getE2EAppUser, isE2EMode } from '@/lib/e2e'
+import { E2E_OTHER_MEMBERS, getE2EAppUser, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type AppUser = Database['public']['Tables']['app_users']['Row']
@@ -117,9 +117,14 @@ export function buildActiveMembers(
  */
 export async function listActiveMembers(): Promise<ActiveMembersResult> {
   if (isE2EMode()) {
-    return buildActiveMembers([getE2EAppUser()], [
-      { auth_uid: '00000000-0000-0000-0000-000000000001', email: getE2EAppUser().email },
-    ])
+    const others = E2E_OTHER_MEMBERS.map((m, i) => ({
+      user: { email: m.email, name: m.name, is_active: true },
+      identity: { auth_uid: `00000000-0000-0000-0000-00000000010${i}`, email: m.email },
+    }))
+    return buildActiveMembers(
+      [getE2EAppUser(), ...others.map((o) => o.user)],
+      [{ auth_uid: '00000000-0000-0000-0000-000000000001', email: getE2EAppUser().email }, ...others.map((o) => o.identity)]
+    )
   }
 
   const [usersRes, identitiesRes] = await Promise.all([
