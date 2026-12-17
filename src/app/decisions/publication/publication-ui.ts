@@ -4,6 +4,7 @@ import { Ban, Check, Pencil, type LucideIcon } from 'lucide-react'
 
 import { formatParis } from '@/lib/paris-time'
 import type { ElementDisplayState, ElementVoteValue, PublicationState } from '@/lib/publications'
+import { nameInitials } from '@/lib/utils'
 
 export const CHOICES: Array<{
   value: ElementVoteValue
@@ -65,16 +66,9 @@ export const COMMENT_PROMPT: Record<Exclude<ElementVoteValue, 'ok'>, string> = {
 
 export const VOTE_WORD: Record<ElementVoteValue, string> = { ok: 'OK', change: 'À modifier', veto: 'Veto' }
 
-/** Initiales pour l'avatar d'un commentaire. */
+/** Initiales pour l'avatar d'un commentaire : même calcul que l'en-tête (BAR-406). */
 export function initials(name: string): string {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((p) => p[0]?.toUpperCase())
-      .join('') || '?'
-  )
+  return nameInitials(name)
 }
 
 /** « Publication prévue samedi 19 déc. à 18:00 » (heure de Paris). */
