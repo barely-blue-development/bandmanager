@@ -124,7 +124,7 @@ export function ContactsPage() {
           <p className="text-muted-foreground">Programmateurs, organisateurs, etc.</p>
         </div>
         <Button onClick={() => setIsCreateOpen(true)} data-testid="contact-add">
-          <Plus className="mr-2 h-4 w-4" />
+          <Plus className="h-4 w-4" />
           Ajouter
         </Button>
       </div>

@@ -268,7 +268,7 @@ export default function ConcertsPage() {
           data-testid="concert-add"
           className="h-11 rounded-full bg-primary px-6 font-semibold shadow-[0_0_20px_rgba(37,99,235,0.3)] hover:shadow-[0_0_25px_rgba(37,99,235,0.5)] active:scale-95"
         >
-          <Plus className="mr-2 h-5 w-5" />
+          <Plus className="h-5 w-5" />
           Nouveau Concert
         </Button>
       </div>

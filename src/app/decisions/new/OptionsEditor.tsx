@@ -22,7 +22,7 @@ function AddButton({ label, max, count, onClick, testId }: { label: string; max:
   return (
     <>
       <Button type="button" variant="outline" className="h-11 w-full" disabled={full} onClick={onClick} data-testid={testId}>
-        <Plus className="mr-1.5 h-4 w-4" aria-hidden="true" />
+        <Plus className="h-4 w-4" aria-hidden="true" />
         {label}
       </Button>
       {full && <p className="text-sm text-muted-foreground">{max}</p>}

@@ -278,7 +278,7 @@ export function AddVersionDialog({
                   className="w-full border-border bg-muted hover:bg-accent"
                   onClick={addContentFile}
                 >
-                  <Plus className="mr-1.5 h-3.5 w-3.5 text-[#4285F4]" />
+                  <Plus className="h-3.5 w-3.5 text-[#4285F4]" />
                   Ajouter un fichier Drive
                 </Button>
               </div>
@@ -342,7 +342,7 @@ export function AddVersionDialog({
                 className="w-full border-border bg-muted hover:bg-accent"
                 onClick={handlePickerClick}
               >
-                <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" />
+                <HardDrive className="h-4 w-4 text-[#4285F4]" />
                 Sélectionner depuis Google Drive
               </Button>
             )}

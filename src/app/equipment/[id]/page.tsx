@@ -121,7 +121,7 @@ export default function EquipmentDetailPage() {
       <div className="flex items-center justify-between gap-3">
         <Button variant="outline" asChild>
           <Link to="/equipment" data-testid="equipment-detail-back">
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" />
             Retour
           </Link>
         </Button>

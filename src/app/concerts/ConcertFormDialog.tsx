@@ -179,7 +179,7 @@ export function ConcertFormDialog({
                       id="concert-date-start"
                       data-testid="concert-date-start-trigger"
                     >
-                      <CalendarIcon className="mr-2 h-4 w-4" />
+                      <CalendarIcon className="h-4 w-4" />
                       {values.date_start ? format(new Date(`${values.date_start}T00:00:00`), "PPP", { locale: fr }) : <span>Choisir une date</span>}
                     </Button>
                   </PopoverTrigger>
@@ -202,7 +202,7 @@ export function ConcertFormDialog({
                     className="shrink-0"
                     title="Ajouter une date de fin"
                   >
-                    <Plus className="h-4 w-4 mr-2" />
+                    <Plus className="h-4 w-4" />
                     Plage dates
                   </Button>
                 )}
@@ -222,7 +222,7 @@ export function ConcertFormDialog({
                         id="concert-date-end"
                         data-testid="concert-date-end-trigger"
                       >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
+                        <CalendarIcon className="h-4 w-4" />
                         {values.date_end ? format(new Date(`${values.date_end}T00:00:00`), "PPP", { locale: fr }) : <span>Date de fin</span>}
                       </Button>
                     </PopoverTrigger>

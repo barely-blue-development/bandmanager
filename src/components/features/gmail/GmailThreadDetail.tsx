@@ -172,7 +172,7 @@ export function GmailThreadDetail({ thread, onBack }: GmailThreadDetailProps) {
         <div className="space-y-4">
             <div className="flex items-center justify-between gap-2 mb-4">
                 <Button variant="ghost" size="sm" onClick={onBack} className="md:hidden">
-                    <ArrowLeft className="h-4 w-4 mr-2" />
+                    <ArrowLeft className="h-4 w-4" />
                     Retour
                 </Button>
                 <div className="flex gap-2 ml-auto">
@@ -195,7 +195,7 @@ export function GmailThreadDetail({ thread, onBack }: GmailThreadDetailProps) {
                         disabled={syncing}
                     >
                         {syncing ? <Loader2 className="h-4 w-4 animate-spin" /> : (
-                            isProcessed ? <CheckCircle className="h-4 w-4 mr-2" /> : <ArrowLeft className="h-4 w-4 mr-2 rotate-180" />
+                            isProcessed ? <CheckCircle className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4 rotate-180" />
                         )}
                         {isProcessed ? "Traité" : "Marquer comme traité"}
                     </Button>
