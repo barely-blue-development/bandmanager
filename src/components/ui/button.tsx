@@ -3,8 +3,11 @@ import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { cn } from '../../lib/utils'
 
+// BAR-504 : l'espace entre l'icône et le libellé vient du `gap` du bouton (8 px, 6 px en `sm`,
+// comme le shadcn d'origine). Une icône enfant de Button ne porte donc jamais de marge
+// horizontale (mr-*, ml-*) ; pour un autre espacement, passer un `gap-*` en className.
 const buttonVariants = cva(
-  'inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 touch-target',
+  'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 touch-target',
   {
     variants: {
       variant: {
@@ -17,7 +20,7 @@ const buttonVariants = cva(
       },
       size: {
         default: 'h-11 px-4 py-2',
-        sm: 'h-9 rounded-md px-3',
+        sm: 'h-9 rounded-md px-3 gap-1.5',
         lg: 'h-12 rounded-md px-8',
         icon: 'h-11 w-11',
       },

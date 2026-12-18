@@ -38,7 +38,8 @@ vi.mock('@/lib/publications', async (importOriginal) => ({
   submitPublication: (...a: unknown[]) => submitPublication(...a),
 }))
 
-import { PublicationWizardPage } from '../PublicationWizardPage'
+import { PublicationWizardPage, SENT_WARNING_TOAST_MS } from '../PublicationWizardPage'
+import { DRIVE_CHECK_TIMEOUT_MS } from '@/lib/publications'
 
 const KEY = publicationDraftKey('uid-ines', 'new')
 
@@ -262,5 +263,65 @@ describe('PublicationWizardPage (BAR-214)', () => {
     expect(screen.getByTestId('publication-send-blocked')).toHaveTextContent(/date/)
     expect(screen.queryByTestId('publication-send-blocked-fix')).not.toBeInTheDocument()
     expect(screen.getByTestId('decision-publish')).toBeDisabled()
+  })
+
+  describe('drive-media/check juste avant l’envoi au vote (BAR-465)', () => {
+    /** Un média (scene.jpg), étapes 1 à 3, date choisie : prêt à envoyer. */
+    async function readyToSend() {
+      renderWizard()
+      fireEvent.click(screen.getByTestId('publication-media-add'))
+      await waitFor(() => expect(next()).toBeEnabled())
+      fireEvent.click(next())
+      await waitFor(() => expect(screen.getByTestId('publication-wizard')).toHaveAttribute('data-step', '2'))
+      fireEvent.click(next())
+      await waitFor(() => expect(screen.getByTestId('publication-wizard')).toHaveAttribute('data-step', '3'))
+      fireEvent.change(screen.getByTestId('publication-date'), { target: { value: '2099-12-20' } })
+      // Seuls les appels de l'envoi comptent (pas la vérification du partage à l'ajout).
+      checkDriveFiles.mockClear()
+      savePublication.mockClear()
+    }
+
+    it('les médias sont relus avant l’enregistrement final, puis l’envoi', async () => {
+      await readyToSend()
+      fireEvent.click(screen.getByTestId('decision-publish'))
+      await waitFor(() => expect(screen.getByText('fiche publication')).toBeInTheDocument())
+      expect(checkDriveFiles).toHaveBeenCalledTimes(1)
+      expect(checkDriveFiles).toHaveBeenCalledWith(['photo1aaaaaa'], { timeoutMs: DRIVE_CHECK_TIMEOUT_MS })
+      const checkedAt = checkDriveFiles.mock.invocationCallOrder[0]
+      expect(checkedAt).toBeLessThan(savePublication.mock.invocationCallOrder[0])
+      expect(checkedAt).toBeLessThan(submitPublication.mock.invocationCallOrder[0])
+      expect(toast).toHaveBeenCalledWith({
+        title: 'Envoyé au groupe',
+        description: 'Les membres peuvent valider chaque élément.',
+      })
+    })
+
+    it('révision indisponible : l’auteur est averti, l’envoi n’est pas bloqué', async () => {
+      await readyToSend()
+      checkDriveFiles.mockImplementationOnce(async (ids: string[]) =>
+        ids.map((id) => ({ id, status: 'ok', revision: 'indisponible' }))
+      )
+      fireEvent.click(screen.getByTestId('decision-publish'))
+      await waitFor(() => expect(screen.getByText('fiche publication')).toBeInTheDocument())
+      expect(submitPublication).toHaveBeenCalledTimes(1)
+      expect(toast).toHaveBeenCalledWith({
+        title: 'Envoyé au groupe',
+        description:
+          'Les membres peuvent valider chaque élément. Drive ne permet pas de suivre les modifications de « scene.jpg » : s’il change pendant la validation, le groupe ne sera pas prévenu.',
+        duration: SENT_WARNING_TOAST_MS,
+      })
+    })
+
+    it('drive-media ne répond pas : l’envoi part quand même, sans avertissement', async () => {
+      await readyToSend()
+      checkDriveFiles.mockRejectedValueOnce(new Error('drive-media: unavailable'))
+      fireEvent.click(screen.getByTestId('decision-publish'))
+      await waitFor(() => expect(screen.getByText('fiche publication')).toBeInTheDocument())
+      expect(submitPublication).toHaveBeenCalledTimes(1)
+      expect(toast).toHaveBeenCalledWith({
+        title: 'Envoyé au groupe',
+        description: 'Les membres peuvent valider chaque élément.',
+      })
+    })
   })
 })

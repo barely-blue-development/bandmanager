@@ -50,6 +50,13 @@ export const STATE_STYLES: Record<ElementDisplayState, { border: string; badge: 
     // Même terme que le bouton de vote et le parcours (§0) : « À modifier » (BAR-406).
     label: 'À modifier',
   },
+  // BAR-465 : le fichier Drive a changé depuis l'envoi. Pas une demande de modification d'un
+  // membre : libellé et icône propres (badge), mêmes couleurs ambre que « À modifier ».
+  content_changed: {
+    border: 'border-l-amber-500',
+    badge: 'border-transparent bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300',
+    label: 'Fichier modifié',
+  },
   blocked: {
     border: 'border-l-red-600 dark:border-l-red-500',
     badge: 'border-transparent bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300',
@@ -72,9 +79,40 @@ export function publicationDateLabel(iso: string): string {
   return `${weekday} ${formatParis(d, 'dayMonthTime')}`
 }
 
-/** Verdict affiché : uniquement pour Prête / Bloquée / Publié (état serveur). */
-export type PublicationOutcome = 'ready' | 'blocked' | 'published'
+/**
+ * Verdict affiché : uniquement pour Prête / Bloquée / Fichier Drive modifié / Publié (état
+ * serveur). `content_changed` (BAR-465) : comme un veto, il empêche de publier tant qu'une
+ * nouvelle version n'est pas envoyée.
+ */
+export type PublicationOutcome = 'ready' | 'blocked' | 'content_changed' | 'published'
+
+const OUTCOMES: ReadonlySet<PublicationState['state']> = new Set([
+  'ready',
+  'blocked',
+  'content_changed',
+  'published',
+])
 
 export function publicationOutcome(state: PublicationState['state']): PublicationOutcome | null {
-  return state === 'ready' || state === 'blocked' || state === 'published' ? state : null
+  return OUTCOMES.has(state) ? (state as PublicationOutcome) : null
+}
+
+/**
+ * BAR-465 : avertissement à l'auteur, après l'envoi, pour les fichiers dont Google ne donne
+ * pas de révision (drive-media/check : `revision: 'indisponible'`). L'envoi n'est pas bloqué.
+ */
+export function noRevisionWarning(names: string[]): string {
+  const files = names.map((n) => `« ${n || 'sans nom'} »`)
+  const list = files.length > 1 ? `${files.slice(0, -1).join(', ')} et ${files[files.length - 1]}` : files[0]
+  return `Drive ne permet pas de suivre les modifications de ${list} : ${
+    files.length > 1 ? 's’ils changent' : 's’il change'
+  } pendant la validation, le groupe ne sera pas prévenu.`
+}
+
+/** BAR-465 : message du verdict « Fichier Drive modifié » (mêmes mots que le refus de « publiée »). */
+export function contentChangedMessage(count: number, isAuthor: boolean): string {
+  const what = count > 1 ? `${count} fichiers Drive ont changé` : 'Le fichier Drive a changé'
+  return `${what} depuis la validation : ${
+    isAuthor ? 'renvoie' : 'l’auteur doit renvoyer'
+  } une nouvelle version au vote.`
 }

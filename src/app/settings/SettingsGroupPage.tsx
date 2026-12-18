@@ -89,7 +89,7 @@ export function SettingsGroupPage() {
                     </CardContent>
                     <CardFooter className="flex justify-end border-t border-dashed p-4">
                         <Button type="submit" disabled={isSaving}>
-                            <Save className="mr-2 h-4 w-4" />
+                            <Save className="h-4 w-4" />
                             {isSaving ? 'Enregistrement...' : 'Enregistrer'}
                         </Button>
                     </CardFooter>

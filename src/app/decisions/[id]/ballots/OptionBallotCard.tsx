@@ -227,7 +227,7 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
             }}
             data-testid="ballot-submit"
           >
-            {pending === 'vote' && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+            {pending === 'vote' && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
             {pending === 'vote' ? 'Envoi en cours…' : hasVote ? 'Valider ma modification' : 'Valider mon vote'}
           </Button>
         </BallotActionBar>

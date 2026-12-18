@@ -59,7 +59,7 @@ export function DecisionVersionsSection({
         <h2 className="text-lg font-bold">Versions</h2>
         {canManage && !isClosed && !lockedByAnonymousVote && (
           <Button variant="outline" className="min-h-11" onClick={onAdd} data-testid="add-version">
-            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Ajouter une version
           </Button>
         )}

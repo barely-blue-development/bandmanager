@@ -317,7 +317,7 @@ export default function ConcertPreparationPage() {
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" asChild className="-ml-2">
           <Link to={`/concerts/${concert.id}`}>
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="h-4 w-4" />
             Retour
           </Link>
         </Button>
@@ -419,7 +419,7 @@ export default function ConcertPreparationPage() {
               disabled={!selectedEquipmentId || isSaving}
               data-testid="preparation-add"
             >
-              <PackagePlus className="mr-2 h-4 w-4" />
+              <PackagePlus className="h-4 w-4" />
               Ajouter
             </Button>
           </CardTitle>
@@ -486,7 +486,7 @@ export default function ConcertPreparationPage() {
                       disabled={!canEdit || isSaving}
                       data-testid="preparation-status-ready"
                     >
-                      <CheckCircle2 className="mr-2 h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4" />
                       Prêt
                     </Button>
                     <Button
@@ -496,7 +496,7 @@ export default function ConcertPreparationPage() {
                       disabled={!canEdit || isSaving}
                       data-testid="preparation-status-issue"
                     >
-                      <AlertTriangle className="mr-2 h-4 w-4" />
+                      <AlertTriangle className="h-4 w-4" />
                       Problème
                     </Button>
                     <Button
@@ -506,7 +506,7 @@ export default function ConcertPreparationPage() {
                       disabled={!canEdit || isSaving}
                       data-testid="preparation-status-missing"
                     >
-                      <Ban className="mr-2 h-4 w-4" />
+                      <Ban className="h-4 w-4" />
                       Manquant
                     </Button>
                     <Button

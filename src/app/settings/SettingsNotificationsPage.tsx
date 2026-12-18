@@ -109,12 +109,12 @@ export function SettingsNotificationsPage() {
 
                             {isSubscribed ? (
                                 <Button variant="outline" disabled={isSaving} onClick={() => void togglePushNotifications(false)}>
-                                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                                     Désactiver
                                 </Button>
                             ) : (
                                 <Button disabled={isSaving} onClick={() => void togglePushNotifications(true)}>
-                                    {isSaving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
+                                    {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                                     Activer les notifications push
                                 </Button>
                             )}
