@@ -196,6 +196,14 @@ describe('vote anonyme : textes imposés (C10, BAR-413)', () => {
     expect(ANONYMOUS_OFFLINE_MESSAGE).not.toMatch(/[^\u00a0]:/)
   })
 
+  it('ligne d’aide sur l’unanimité : texte de Charles (BAR-426 §3, C10) mot pour mot, insécable compris (BAR-497)', () => {
+    expect(ANONYMOUS_LABELS.unanimityHint).toBe('Le résultat est un décompte\u00a0: si tout le monde vote pareil, chacun le verra.')
+    expect(ANONYMOUS_LABELS.unanimityHint.replace(/\u00a0/g, ' ')).toBe(
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.'
+    )
+    expect(ANONYMOUS_LABELS.unanimityHint).not.toMatch(/[^\u00a0]:/)
+  })
+
   it('clôture automatique en retard : texte validé par Charles (BAR-479 §3.2), fixe, insécables compris', () => {
     expect(CLOSING_LABELS.autoCloseFailed).toBe(
       "La clôture automatique n'a pas abouti\u00a0: clôture à la main dans le menu\u00a0⋯"

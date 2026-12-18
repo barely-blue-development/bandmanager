@@ -234,11 +234,28 @@ describe('Vote anonyme — fiche ouverte, avant le vote (BAR-413, S1)', () => {
     expect(document.body.textContent).not.toMatch(FORBIDDEN)
   })
 
-  it('la 2e ligne de l’encadré disparaît dès le 3e vote, sans compte à rebours', async () => {
+  /** Lignes de l'encadré « Résultat affiché après la clôture. », dans l'ordre, insécables lues comme des espaces. */
+  const pendingLines = () =>
+    Array.from(screen.getByTestId('anonymous-result-pending').querySelectorAll('p'), (p) => p.textContent?.replace(/\u00a0/g, ' '))
+
+  it('ligne d’aide sur l’unanimité juste sous « Résultat affiché après la clôture. », la ligne du seuil en dernier (BAR-497)', async () => {
+    await renderPage(anonymousDecision())
+    expect(pendingLines()).toEqual([
+      'Résultat affiché après la clôture.',
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.',
+      "Il faut au moins 3 votants pour qu'un résultat soit publié.",
+    ])
+  })
+
+  it('la ligne du seuil disparaît dès le 3e vote, sans compte à rebours ; la ligne d’aide reste', async () => {
     db.participations = ['leo@example.com', 'max@example.com', 'nina@example.com'].map(participation)
     await renderPage(anonymousDecision())
     expect(screen.getByTestId('participation-count')).toHaveTextContent('3/5 ont voté')
     expect(screen.getByTestId('anonymous-result-pending')).not.toHaveTextContent('Il faut au moins 3 votants')
+    expect(pendingLines()).toEqual([
+      'Résultat affiché après la clôture.',
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.',
+    ])
   })
 
   it('participation : « A voté » / « En attente », jamais la valeur', async () => {
@@ -343,6 +360,76 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
     expect(dialog).toHaveTextContent('Blue Hour')
     expect(dialog).toHaveTextContent('4/5')
     expect(dialog).toHaveTextContent('2/5')
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('Noter : un tap sur « Valider mon vote » incomplet amène le focus sur la première option non notée et centre sa ligne, sans rien ouvrir ni envoyer (R1, BAR-497)', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Blue Hour' }), option(2, { label: 'Rivière' }), option(3, { label: 'Néons' })]
+    await renderPage(anonymousDecision({ vote_system: 'rating', subject: 'options' }))
+    await user.click(screen.getByTestId('ballot-star-0-4'))
+    await user.click(screen.getByTestId('ballot-star-2-5'))
+    expect(screen.getByTestId('ballot-progress')).toHaveTextContent('2 options sur 3 notées')
+    const riviere = () => screen.getByRole('radiogroup', { name: 'Note pour Rivière' })
+    const firstStarOfRiviere = () => within(riviere()).getByRole('radio', { name: '1 étoile sur 5' })
+
+    // jsdom n'a pas scrollIntoView : posé le temps du test.
+    const nativeScrollIntoView = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, writable: true, value: scrollIntoView })
+    const matchMedia = window.matchMedia
+    // Restauré dans le `finally` : une assertion en échec ne doit pas laisser l'espion aux tests suivants.
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      // Au tap : le focus va sur Rivière (1re étoile, l'arrêt de tabulation de la ligne), anneau
+      // de focus demandé même après un tap (`focusVisible`). Pas de défilement natif, qui laisse
+      // l'étoile sous l'en-tête ou sous la barre : la ligne de Rivière est centrée, en douceur.
+      await user.click(submit())
+      expect(firstStarOfRiviere()).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(firstStarOfRiviere())
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
+      expect(scrollIntoView).toHaveBeenCalledTimes(1)
+      expect(scrollIntoView.mock.contexts[0]).toBe(riviere().closest('[data-ballot-option]'))
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' })
+      expect(sheet()).toBeNull()
+      expect(screen.queryByRole('alertdialog')).toBeNull()
+      expect(rpcMock).not.toHaveBeenCalled()
+
+      // Au clavier, Entrée sur le bouton fait de même (S3 : toujours rien d'envoyé). Mouvement
+      // réduit demandé par le téléphone : même centrage, sans animation.
+      window.matchMedia = ((query: string) => ({
+        ...matchMedia(query),
+        matches: query === '(prefers-reduced-motion: reduce)',
+      })) as typeof window.matchMedia
+      submit().focus()
+      expect(submit()).toHaveAttribute('aria-disabled', 'true')
+      await user.keyboard('{Enter}')
+      expect(firstStarOfRiviere()).toHaveFocus()
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
+      expect(scrollIntoView).toHaveBeenCalledTimes(2)
+      expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center', behavior: 'auto' })
+      expect(sheet()).toBeNull()
+    } finally {
+      focusSpy.mockRestore()
+      window.matchMedia = matchMedia
+      if (nativeScrollIntoView) Object.defineProperty(Element.prototype, 'scrollIntoView', nativeScrollIntoView)
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+    }
+
+    // Tout est noté : le tap ouvre la feuille, comme avant.
+    await user.click(screen.getByTestId('ballot-star-1-3'))
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    await user.click(submit())
+    expect(await screen.findByRole('alertdialog')).toHaveTextContent('Rivière')
+    expect(rpcMock).not.toHaveBeenCalled()
+  })
+
+  it('Pour / Contre, rien de choisi : un tap sur « Valider mon vote » ne fait toujours rien (R1 ne vise que Noter)', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    await user.click(submit())
+    expect(submit()).toHaveFocus()
+    expect(sheet()).toBeNull()
     expect(rpcMock).not.toHaveBeenCalled()
   })
 

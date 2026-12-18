@@ -429,6 +429,9 @@ export const ANONYMOUS_LABELS = {
   retry: 'Réessayer',
   // Participation et résultat
   resultPending: 'Résultat affiché après la clôture.',
+  // Ligne d'aide sur l'unanimité : texte de Charles (BAR-426 §3, validé en C10), retenu par Hugo (BAR-497).
+  // Espace insécable avant « : », jamais seul en début de ligne à 375 px.
+  unanimityHint: 'Le résultat est un décompte\u00a0: si tout le monde vote pareil, chacun le verra.',
   threshold: "Il faut au moins 3 votants pour qu'un résultat soit publié.",
   withheldHeadline: 'Pas de résultat publié',
   withheldBadge: 'Sans résultat',
