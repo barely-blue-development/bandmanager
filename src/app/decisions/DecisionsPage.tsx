@@ -192,9 +192,9 @@ export default function DecisionsPage() {
         <Button asChild className="h-11 rounded-full px-6 font-semibold">
           <Link to="/decisions/new" data-testid="decision-new">
             {draft ? (
-              <PencilLine className="mr-2 h-5 w-5" aria-hidden="true" />
+              <PencilLine className="h-5 w-5" aria-hidden="true" />
             ) : (
-              <Plus className="mr-2 h-5 w-5" aria-hidden="true" />
+              <Plus className="h-5 w-5" aria-hidden="true" />
             )}
             {draft ? 'Reprendre le brouillon' : 'Nouvelle décision'}
           </Link>

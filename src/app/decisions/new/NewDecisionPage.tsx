@@ -360,7 +360,7 @@ export function NewDecisionPage() {
                     className="min-h-11 w-full"
                     onClick={() => pickDriveFile((file) => update((prev) => ({ version: { content_files: [...prev.version.content_files, file] } })))}
                   >
-                    <Plus className="mr-1.5 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
+                    <Plus className="h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Ajouter un fichier Drive
                   </Button>
                 </div>
@@ -429,7 +429,7 @@ export function NewDecisionPage() {
                     className="min-h-11 w-full"
                     onClick={() => pickDriveFile((file) => update({ version: { drive_file: file } }))}
                   >
-                    <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
+                    <HardDrive className="h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Sélectionner depuis Google Drive
                   </Button>
                 )}

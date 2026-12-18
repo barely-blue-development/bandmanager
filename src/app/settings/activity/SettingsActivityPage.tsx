@@ -210,7 +210,7 @@ function ActivityJournal() {
               activeCount ? `Filtres, ${activeCount} actif${activeCount > 1 ? 's' : ''}` : 'Filtres'
             }
           >
-            <SlidersHorizontal aria-hidden="true" className="mr-1.5 h-4 w-4" />
+            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
             Filtres{activeCount ? ` (${activeCount})` : ''}
           </Button>
           <div role="group" aria-label="Période" className="flex gap-2">
@@ -360,7 +360,7 @@ function ActivityJournal() {
                 aria-describedby={!online ? 'activity-offline-hint' : undefined}
               >
                 {status === 'loading-more' && (
-                  <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                 )}
                 Charger plus
               </Button>

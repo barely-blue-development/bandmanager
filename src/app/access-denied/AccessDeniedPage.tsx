@@ -36,7 +36,7 @@ export function AccessDeniedPage() {
             className="w-full"
             data-testid="signout-button"
           >
-            <LogOut className="mr-2 h-4 w-4" />
+            <LogOut className="h-4 w-4" />
             Se déconnecter
           </Button>
         </CardContent>

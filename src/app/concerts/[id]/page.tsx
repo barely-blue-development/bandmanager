@@ -556,17 +556,17 @@ export default function ConcertDetailPage() {
     <div className="space-y-6" data-testid="concert-detail">
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" className="-ml-2" onClick={() => navigate('/concerts')}>
-          <ArrowLeft className="mr-2 h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" />
           Retour
         </Button>
 
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => setIsEditingConcert(true)} data-testid="concert-edit">
-            <Pencil className="mr-2 h-4 w-4" />
+            <Pencil className="h-4 w-4" />
             Modifier
           </Button>
           <Button variant="outline" onClick={() => void onDeleteConcert()} data-testid="concert-delete">
-            <Trash2 className="mr-2 h-4 w-4" />
+            <Trash2 className="h-4 w-4" />
             Supprimer
           </Button>
         </div>
@@ -624,7 +624,7 @@ export default function ConcertDetailPage() {
               </Select>
             </div>
 
-            <Button variant="outline" size="sm" className="h-9 gap-2 border-primary/20 bg-background hover:bg-primary/5 shadow-sm" asChild>
+            <Button variant="outline" size="sm" className="h-9 border-primary/20 bg-background hover:bg-primary/5 shadow-sm" asChild>
               <Link to={`/concerts/${concert.id}/preparation`} data-testid="concert-preparation-link">
                 <List className="h-4 w-4 text-primary" />
                 Checklist de préparation
@@ -741,7 +741,7 @@ export default function ConcertDetailPage() {
                     Captation
                   </span>
                   <Button size="sm" onClick={() => setIsCaptationOpen(true)} data-testid="captation-add">
-                    <Plus className="mr-2 h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Ajouter
                   </Button>
                 </CardTitle>
@@ -936,11 +936,11 @@ export default function ConcertDetailPage() {
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     <Button size="sm" variant="outline" className="border-green-600 text-green-700 hover:bg-green-50 hover:text-green-800 dark:border-green-700 dark:text-green-400 dark:hover:bg-green-950/40" onClick={() => openCreateTransaction('income')} data-testid="income-add">
-                      <Plus className="mr-2 h-4 w-4" />
+                      <Plus className="h-4 w-4" />
                       Entrée
                     </Button>
                     <Button size="sm" variant="outline" className="border-red-600 text-red-700 hover:bg-red-50 hover:text-red-800 dark:border-red-700 dark:text-red-400 dark:hover:bg-red-950/40" onClick={() => openCreateTransaction('expense')} data-testid="expense-add">
-                      <Plus className="mr-2 h-4 w-4" />
+                      <Plus className="h-4 w-4" />
                       Sortie
                     </Button>
                   </div>
@@ -1050,7 +1050,7 @@ export default function ConcertDetailPage() {
                     Line-up
                   </span>
                   <Button size="sm" onClick={() => setIsLineupOpen(true)} data-testid="lineup-add">
-                    <Plus className="mr-2 h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Ajouter
                   </Button>
                 </CardTitle>

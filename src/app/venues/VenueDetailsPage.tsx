@@ -206,17 +206,17 @@ export function VenueDetailsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3">
         <Button variant="ghost" className="-ml-2" onClick={() => navigate('/venues')}>
-          <ArrowLeft className="mr-2 h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" />
           Retour
         </Button>
 
         <div className="flex items-center gap-2">
           <Button variant="outline" onClick={() => setIsEditOpen(true)} data-testid="venue-edit">
-            <Pencil className="mr-2 h-4 w-4" />
+            <Pencil className="h-4 w-4" />
             Modifier
           </Button>
           <Button variant="outline" onClick={() => void onDeleteVenue()}>
-            <Trash2 className="mr-2 h-4 w-4" />
+            <Trash2 className="h-4 w-4" />
             Supprimer
           </Button>
         </div>
@@ -268,7 +268,7 @@ export function VenueDetailsPage() {
             <Popover open={isAssociateOpen} onOpenChange={setIsAssociateOpen}>
               <PopoverTrigger asChild>
                 <Button variant="outline" className="w-full justify-start text-muted-foreground" data-testid="venue-associate-trigger">
-                  <Plus className="mr-2 h-4 w-4" />
+                  <Plus className="h-4 w-4" />
                   Associer un contact...
                 </Button>
               </PopoverTrigger>
