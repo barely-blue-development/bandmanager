@@ -591,11 +591,13 @@ describe('BAR-213 : contenu et envoi', () => {
 
   it('échéance proposée la veille à 18:00 (Paris), 2 h avant à moins de 24 h ; modifiable ; avant la publication', async () => {
     expect(
-      await val<string>(db, `select public.publication_default_deadline('2026-12-20T20:00:00Z')::text as v`)
-    ).toMatch(/^2026-12-19 17:00:00/)
+      // Dates fixes lointaines : la règle « 2 h avant » s'applique à moins de 24 h de now(),
+      // une date proche finit donc par passer sous ce seuil (BAR-650 : le test a cassé le 19/12 à 20:00 UTC).
+      await val<string>(db, `select public.publication_default_deadline('2036-12-20T20:00:00Z')::text as v`)
+    ).toMatch(/^2036-12-19 17:00:00/) // hiver : 18:00 Paris = 17:00 UTC
     expect(
-      await val<string>(db, `select public.publication_default_deadline('2027-07-14T08:00:00Z')::text as v`)
-    ).toMatch(/^2027-07-13 16:00:00/) // été : 18:00 Paris = 16:00 UTC
+      await val<string>(db, `select public.publication_default_deadline('2037-07-14T08:00:00Z')::text as v`)
+    ).toMatch(/^2037-07-13 16:00:00/) // été : 18:00 Paris = 16:00 UTC
     const proche = new Date(Date.now() + 10 * 3_600_000).toISOString()
     expect(
       new Date(

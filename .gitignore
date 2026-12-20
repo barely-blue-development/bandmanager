@@ -86,3 +86,6 @@ supabase/.temp/
 /src/lib/build-info.js
 /src/lib/build-info.d.ts
 /captures/
+
+# Vidages mémoire de Chromium (runs Playwright des agents)
+core.*
