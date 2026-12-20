@@ -19,6 +19,17 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 
 const U_MEMBRE = '00000000-0000-0000-0000-000000035a01'
 
+// BAR-653 : les dates des tests sont posées deux ans plus tard que l'année en cours. Une date
+// figée (27/03/2027…) finit par passer, et create_decision la refuse (decision_deadline_in_past).
+// Juillet = heure d'été et décembre = heure d'hiver à Paris, quelle que soit l'année.
+const AN = new Date().getUTCFullYear() + 2
+/** Jour du dernier dimanche du mois (1 à 12) : changement d'heure en Europe (mars, octobre). */
+const dernierDimanche = (an: number, mois: number) => {
+  const dernierJour = new Date(Date.UTC(an, mois, 0))
+  return dernierJour.getUTCDate() - dernierJour.getUTCDay()
+}
+const jour = (mois: number, j: number) => `${AN}-${String(mois).padStart(2, '0')}-${String(j).padStart(2, '0')}`
+
 async function commeMembre<T>(db: PGlite, fn: () => Promise<T>) {
   await db.query(`select set_config('request.jwt.claims', $1, false)`, [
     JSON.stringify({ sub: U_MEMBRE, role: 'authenticated' }),
@@ -68,28 +79,33 @@ describe('BAR-35 : instant stocké pour une saisie à l’heure de Paris', () =>
   afterAll(() => db.close())
 
   it('une valeur brute sans fuseau est lue comme de l’UTC par la base (raison du correctif : 18:00Z = 19h00 à Paris)', async () => {
-    const r = await creer(db, '2027-12-10T18:00', '2027-12-10T18:00', '2027-12-10T18:00')
-    expect(r.deadline).toBe('2027-12-10T18:00Z')
+    const r = await creer(db, `${AN}-12-10T18:00`, `${AN}-12-10T18:00`, `${AN}-12-10T18:00`)
+    expect(r.deadline).toBe(`${AN}-12-10T18:00Z`)
   })
 
   it('18:00 en hiver → 17:00 UTC (échéance, date proposée, date de publication)', async () => {
-    const saisie = '2027-12-10T18:00'
+    const saisie = `${AN}-12-10T18:00`
     const r = await creer(db, parisInputToIso(saisie), parisInputToIso(saisie), parisInputToIso(saisie))
-    expect(r).toEqual({ deadline: '2027-12-10T17:00Z', date_option: '2027-12-10T17:00Z', publication_date: '2027-12-10T17:00Z' })
+    const attendu = `${AN}-12-10T17:00Z`
+    expect(r).toEqual({ deadline: attendu, date_option: attendu, publication_date: attendu })
     expect(isoToParisInput(r.deadline)).toBe(saisie)
   })
 
   it('18:00 en été → 16:00 UTC', async () => {
-    const saisie = '2027-07-10T18:00'
+    const saisie = `${AN}-07-10T18:00`
     const r = await creer(db, parisInputToIso(saisie), parisInputToIso(saisie), parisInputToIso(saisie))
-    expect(r).toEqual({ deadline: '2027-07-10T16:00Z', date_option: '2027-07-10T16:00Z', publication_date: '2027-07-10T16:00Z' })
+    const attendu = `${AN}-07-10T16:00Z`
+    expect(r).toEqual({ deadline: attendu, date_option: attendu, publication_date: attendu })
     expect(isoToParisInput(r.deadline)).toBe(saisie)
   })
 
-  it('autour des changements d’heure 2027 (28 mars, 31 octobre)', async () => {
-    expect((await creer(db, parisInputToIso('2027-03-27T18:00'), null, null)).deadline).toBe('2027-03-27T17:00Z')
-    expect((await creer(db, parisInputToIso('2027-03-28T18:00'), null, null)).deadline).toBe('2027-03-28T16:00Z')
-    expect((await creer(db, parisInputToIso('2027-10-30T18:00'), null, null)).deadline).toBe('2027-10-30T16:00Z')
-    expect((await creer(db, parisInputToIso('2027-10-31T18:00'), null, null)).deadline).toBe('2027-10-31T17:00Z')
+  it('autour des changements d’heure (derniers dimanches de mars et d’octobre)', async () => {
+    const mars = dernierDimanche(AN, 3)
+    const octobre = dernierDimanche(AN, 10)
+    const echeance = async (j: string) => (await creer(db, parisInputToIso(`${j}T18:00`), null, null)).deadline
+    expect(await echeance(jour(3, mars - 1))).toBe(`${jour(3, mars - 1)}T17:00Z`)
+    expect(await echeance(jour(3, mars))).toBe(`${jour(3, mars)}T16:00Z`)
+    expect(await echeance(jour(10, octobre - 1))).toBe(`${jour(10, octobre - 1)}T16:00Z`)
+    expect(await echeance(jour(10, octobre))).toBe(`${jour(10, octobre)}T17:00Z`)
   })
 })

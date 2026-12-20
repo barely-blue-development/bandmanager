@@ -104,6 +104,11 @@ const REVISIONS_CONNUES = `insert into public.drive_file_revisions (drive_file_i
   ('driveVideo1_CCCCCCCC', 'h:rev1', 'video/mp4');`
 
 const enJours = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString()
+// BAR-653 : les dates « fixes » des tests sont posées deux ans plus tard que l'année en cours.
+// Une date figée (2027-01-15…) finit par passer dans le passé, et la base applique alors une autre
+// règle (publication_date_in_past) et le test échoue à partir de ce jour. Le jour et l'heure restent
+// fixes (janvier et février = heure d'hiver à Paris).
+const AN = new Date().getUTCFullYear() + 2
 const PHOTO1 = 'drivePhoto1_AAAAAAAA'
 const PHOTO2 = 'drivePhoto2_BBBBBBBB'
 const VIDEO1 = 'driveVideo1_CCCCCCCC'
@@ -992,13 +997,13 @@ describe('BAR-213 : nouvelle version', () => {
   })
 
   it('changer le format remet le média à zéro ; changer l’ordre ne remet rien à zéro', async () => {
-    const { d, v } = await envoyee(db, contenu({ publication_date: '2027-01-15T18:00:00Z' }))
+    const { d, v } = await envoyee(db, contenu({ publication_date: `${AN}-01-15T18:00:00Z` }))
     await toutOk(db, U_M1, d, v)
     // Ordre inversé : ordre signalé, aucun vote perdu.
     const v2 = await enregistrer(
       db,
       U_AUTEUR,
-      contenu({ media: [photo(PHOTO2), photo(PHOTO1)], publication_date: '2027-01-15T18:00:00Z' }),
+      contenu({ media: [photo(PHOTO2), photo(PHOTO1)], publication_date: `${AN}-01-15T18:00:00Z` }),
       { decision: d }
     )
     expect((v2.diff as { order_changed: boolean; changed: unknown[] }).order_changed).toBe(true)
@@ -1017,7 +1022,7 @@ describe('BAR-213 : nouvelle version', () => {
       U_AUTEUR,
       contenu({
         media: [photo(PHOTO2, 'story'), photo(PHOTO1, 'story')],
-        publication_date: '2027-01-15T18:00:00Z',
+        publication_date: `${AN}-01-15T18:00:00Z`,
       }),
       { decision: d }
     )
@@ -1038,13 +1043,13 @@ describe('BAR-213 : nouvelle version', () => {
   })
 
   it('les empreintes ne dépendent pas du fuseau de la session ; la date de publication change = élément modifié', async () => {
-    const a = await enregistrer(db, U_AUTEUR, { publication_date: '2027-02-01T10:00:00+01:00' })
+    const a = await enregistrer(db, U_AUTEUR, { publication_date: `${AN}-02-01T10:00:00+01:00` })
     await db.exec(`set timezone = 'America/New_York'`)
-    const b = await enregistrer(db, U_AUTEUR, { publication_date: '2027-02-01T09:00:00Z' })
+    const b = await enregistrer(db, U_AUTEUR, { publication_date: `${AN}-02-01T09:00:00Z` })
     await db.exec(`reset timezone`)
     const fp = async (s: Sauvee) => (await elements(db, s.version_id))[0].fingerprint
     expect(await fp(a)).toBe(await fp(b))
-    const c = await enregistrer(db, U_AUTEUR, { publication_date: '2027-02-01T09:01:00Z' })
+    const c = await enregistrer(db, U_AUTEUR, { publication_date: `${AN}-02-01T09:01:00Z` })
     expect(await fp(c)).not.toBe(await fp(a))
   })
 })

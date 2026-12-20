@@ -26,6 +26,10 @@ vi.mock('@/lib/decision-systems', async (importOriginal) => ({
 
 import { NewDecisionPage } from '@/app/decisions/new/NewDecisionPage'
 
+// BAR-653 : échéance posée deux ans plus tard que l'année en cours (une date figée finit par passer
+// et la publication est alors bloquée). Le 18 décembre est toujours à l'heure d'hiver à Paris.
+const AN = new Date().getUTCFullYear() + 2
+
 function renderPage() {
   return render(
     <MemoryRouter initialEntries={['/decisions/new']}>
@@ -145,13 +149,13 @@ describe('NewDecisionPage (BAR-141)', () => {
 
   it('publication réussie : brouillon effacé, fiche ouverte', async () => {
     createDecision.mockResolvedValue({ id: 'dec-1' })
-    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche', deadline: '2030-12-18T20:00' })
+    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche', deadline: `${AN}-12-18T20:00` })
     renderPage()
     await act(async () => {
       fireEvent.click(publish())
     })
     expect(createDecision).toHaveBeenCalledTimes(1)
-    expect(createDecision.mock.calls[0][0]).toMatchObject({ title: 'Affiche', deadline: '2030-12-18T19:00:00.000Z' })
+    expect(createDecision.mock.calls[0][0]).toMatchObject({ title: 'Affiche', deadline: `${AN}-12-18T19:00:00.000Z` })
     expect(screen.getByText('fiche décision')).toBeInTheDocument()
     expect(loadDraft('uid-ines')).toBeNull()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Décision publiée' }))

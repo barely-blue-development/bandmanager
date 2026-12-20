@@ -80,7 +80,9 @@ create function pg_temp.contenu(legende text, media jsonb default null) returns 
                                {"drive_file_id":"drivePhoto2_BBBBBBBB","media_type":"photo","format":"post"}]'::jsonb),
     'caption', legende,
     'tags', '["#live"]'::jsonb,
-    'publication_date', '2027-03-01T18:00:00Z');
+    -- BAR-653 : 1er mars de l'année suivante, toujours dans le futur (une date figée finit par
+    -- passer et submit_publication la refuse : publication_date_in_past).
+    'publication_date', pg_catalog.to_char(pg_catalog.now() + interval '1 year', 'YYYY') || '-03-01T18:00:00Z');
 $$;
 -- Enregistre (crée si besoin) la publication k de l'auteur.
 create function pg_temp.enregistrer(k int, c jsonb) returns void language plpgsql as $$
