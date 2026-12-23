@@ -7,6 +7,7 @@
  * recalcule **aucun** verdict : les résultats des décisions closes sont figés dans les
  * données d'amorce, comme la base le ferait. Un bulletin envoyé ne clôt pas la décision.
  */
+import { ANONYMOUS_RESULT_THRESHOLD } from '@/lib/decision-constants'
 import { E2E_OTHER_MEMBERS, e2eStorageGet, e2eStorageSet, e2eUuid, getE2EUser } from '@/lib/e2e'
 import { seedE2EPublications, type E2EPublicationsDb } from '@/lib/e2e-publications'
 import type { Json } from '@/types/supabase'
@@ -541,6 +542,51 @@ export function e2eAddVersion(decisionId: string, version: DecisionVersionDraft)
   }
   db.versions.push(row)
   db.options.push(...options(decisionId, drafts ?? [], row.id))
+  writeE2EDecisions(db)
+  return row
+}
+
+/**
+ * RPC `close_decision` du harnais pour un vote anonyme (BAR-412, E2E 11) : **sous le seuil
+ * seulement**. Comme la base, la décision passe à `closed` et le résultat est `withheld`, avec
+ * le seul nombre de votants. À 3 votants ou plus, le harnais ne sait pas calculer de verdict
+ * (il oublie les bulletins, comme la base oublie le lien membre–choix) : il refuse plutôt que
+ * d'inventer un résultat. Le verdict est couvert par les tests SQL (C6, C7) et la recette.
+ */
+export function e2eCloseAnonymous(decisionId: string): DecisionResult {
+  const db = readE2EDecisions()
+  const d = db.decisions.find((x) => x.id === decisionId)
+  if (!d) throw pgError('P0002', 'decision_not_found')
+  if (d.status !== 'open') throw pgError('P0001', 'decision_closed')
+  const voters = (db.participations ?? []).filter((p) => p.decision_id === decisionId).length
+  if (voters >= ANONYMOUS_RESULT_THRESHOLD) {
+    throw new Error(`Harnais E2E : verdict anonyme non simulé (${voters} votants). Partir d'une décision close amorcée.`)
+  }
+  const latest = db.versions
+    .filter((v) => v.decision_id === decisionId)
+    .reduce<DecisionVersion | null>((a, v) => (!a || v.version_number > a.version_number ? v : a), null)
+  const active = 1 + E2E_OTHER_MEMBERS.length
+  const closedAt = new Date().toISOString()
+  const row = result(
+    decisionId,
+    d.vote_system,
+    'withheld',
+    { system: d.vote_system, voters },
+    {
+      version_id: latest?.id ?? `${decisionId}-v1`,
+      version_number: latest?.version_number ?? 1,
+      voters_count: voters,
+      active_members_count: active,
+      non_voters_count: active - voters,
+      close_reason: 'manual',
+      closed_by: getE2EUser().id,
+      closed_at: closedAt,
+      created_at: closedAt,
+      privacy: 'anonymous',
+    }
+  )
+  d.status = 'closed'
+  db.results = [...db.results.filter((r) => r.decision_id !== decisionId), row]
   writeE2EDecisions(db)
   return row
 }

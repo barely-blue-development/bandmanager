@@ -21,11 +21,8 @@ import {
 import type { DecisionVoteValue } from '@/lib/decisions'
 import type { Json } from '@/types/supabase'
 
-/**
- * Seuil de publication d'un résultat anonyme (BAR-410 §6) : en dessous, la base clôt avec le
- * verdict `withheld`. L'écran ne s'en sert que pour prévenir (encadré, confirmation de clôture).
- */
-export const ANONYMOUS_RESULT_THRESHOLD = 3
+/** Seuil de publication d'un résultat anonyme : défini dans un module feuille, partagé avec le harnais E2E. */
+export { ANONYMOUS_RESULT_THRESHOLD } from '@/lib/decision-constants'
 
 /** Ligne de `decision_participations` : qui a voté, jamais quoi. */
 export interface DecisionParticipationRow {

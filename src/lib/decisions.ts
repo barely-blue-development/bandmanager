@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eAddVersion, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import { e2eAddVersion, e2eCloseAnonymous, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -303,7 +303,8 @@ export async function updateDecision(
  */
 export async function closeDecision(id: string): Promise<DecisionResult> {
   if (isE2EMode()) {
-    // Harnais E2E : clôture d'une publication (verdict withdrawn) seulement.
+    // Harnais E2E : vote anonyme sous le seuil (BAR-412, E2E 11), sinon clôture d'une publication.
+    if (readE2EDecisions().decisions.find((d) => d.id === id)?.privacy === 'anonymous') return e2eCloseAnonymous(id)
     e2eWithdraw(id)
     return readE2EDecisions().results.find((r) => r.decision_id === id) as DecisionResult
   }
