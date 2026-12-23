@@ -97,9 +97,12 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await page.getByTestId('publication-wizard-next').click()
       await page.getByTestId('publication-wizard-next').click()
       await expect(page.getByTestId('publication-wizard')).toHaveAttribute('data-step', '3')
-      await page.getByTestId('publication-date').fill('2027-10-31')
+      // BAR-655 : 2038 a le même calendrier que 2027 (passage à l'heure d'hiver le dim. 31/10).
+      // Une date proche finirait à moins de 24 h de `now()` : l'échéance proposée deviendrait
+      // alors « publication − 2 h » (toujours le 30 oct.) et le test ne vérifierait plus la veille 18:00.
+      await page.getByTestId('publication-date').fill('2038-10-31')
       await page.getByTestId('publication-time').fill('00:30')
-      await expect(page.getByTestId('publication-deadline-suggestion')).toContainText('30 oct.')
+      await expect(page.getByTestId('publication-deadline-suggestion')).toContainText('30 oct. à 18h00')
     })
 
     test('[P1] média non partagé : alerte et passage à l’étape suivante bloqué', async ({ page }) => {
