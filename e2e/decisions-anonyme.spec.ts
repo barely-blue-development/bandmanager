@@ -8,7 +8,6 @@ import { test, expect, type ConsoleMessage, type Page } from '@playwright/test'
 // SQL (C6, C7), les attaques A16 et A18 et la recette sur la base de test.
 
 const IDS = {
-  open: 'e2e-anon-pour', // S1, Pour / Contre, 1 participation (Léo)
   openChoice: 'e2e-anon-choix', // S1, Choisir une option, aucune participation
   voted: 'e2e-anon-vote', // S2
   closed: 'e2e-anon-close', // S3
@@ -43,7 +42,7 @@ async function participations(page: Page, decisionId: string): Promise<string[]>
   )
 }
 
-/** Choix « Chemises à fleurs » de `e2e-anon-choix`… ou de toute décision : option n° index. */
+/** Identifiant de l'option n° `index` d'une décision, dans l'ordre d'affichage. */
 async function optionId(page: Page, decisionId: string, index: number): Promise<string> {
   return page.evaluate(
     ([key, id, i]) => {
@@ -349,6 +348,8 @@ test.describe('Décisions — vote anonyme (lot 5, E2E mode)', () => {
 
     // Retour du réseau : rien ne part tout seul (aucune file), le bulletin attend « Réessayer ».
     await context.setOffline(false)
+    // Attente fixe voulue (plan de test §2, E2E 10 : « retour du réseau + 5 s ») : on prouve
+    // qu'AUCUNE requête ne part seule. Une attente conditionnelle viderait le test de son sens.
     await page.waitForTimeout(5000)
     expect(await participations(page, IDS.openChoice)).toHaveLength(0)
     await expect(page.getByTestId('anonymous-vote-sent')).toHaveCount(0)

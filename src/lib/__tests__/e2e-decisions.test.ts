@@ -8,6 +8,7 @@ import {
   E2E_OVERDUE_DEADLINE,
   e2eAddVersion,
   e2eCastAnonymousBallot,
+  e2eCloseAnonymous,
   e2eListParticipations,
   readE2EDecisions,
   seedE2EDecisions,
@@ -453,5 +454,32 @@ describe('harnais E2E : add_decision_version en vote anonyme (BAR-413)', () => {
 
   it('décision close : decision_closed', () => {
     expect(refus(() => e2eAddVersion(ids.withheld, { title: 'V2' }))).toEqual({ code: 'P0001', message: 'decision_closed' })
+  })
+})
+
+describe('harnais E2E : close_decision anonyme (BAR-412)', () => {
+  it('sous le seuil : décision close, résultat `withheld` avec le seul nombre de votants', () => {
+    const row = e2eCloseAnonymous(ids.twoVotes)
+    expect(row).toMatchObject({ decision_id: ids.twoVotes, voters_count: 2, close_reason: 'manual', privacy: 'anonymous' })
+    expect(JSON.stringify(row)).toContain('withheld')
+    const db = readE2EDecisions()
+    expect(db.decisions.find((d) => d.id === ids.twoVotes)?.status).toBe('closed')
+    expect(db.results.filter((r) => r.decision_id === ids.twoVotes)).toEqual([row])
+  })
+
+  it('à 3 votants ou plus : refuse plutôt que d’inventer un verdict, rien n’est écrit', () => {
+    readE2EDecisions() // amorce écrite d'abord : on compare ensuite le stockage à l'octet près
+    const avant = stockage()
+    expect(avant).not.toBeNull()
+    expect(() => e2eCloseAnonymous(ids.threeVotes)).toThrow(/verdict anonyme non simulé \(3 votants\)/)
+    expect(stockage()).toBe(avant)
+  })
+
+  it('décision déjà close : decision_closed', () => {
+    expect(refus(() => e2eCloseAnonymous(ids.withheld))).toEqual({ code: 'P0001', message: 'decision_closed' })
+  })
+
+  it('décision inconnue : decision_not_found', () => {
+    expect(refus(() => e2eCloseAnonymous('inconnue'))).toEqual({ code: 'P0002', message: 'decision_not_found' })
   })
 })

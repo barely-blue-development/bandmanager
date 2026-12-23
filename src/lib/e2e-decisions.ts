@@ -7,6 +7,7 @@
  * recalcule **aucun** verdict : les résultats des décisions closes sont figés dans les
  * données d'amorce, comme la base le ferait. Un bulletin envoyé ne clôt pas la décision.
  */
+import { ANONYMOUS_RESULT_THRESHOLD } from '@/lib/decision-constants'
 import { E2E_OTHER_MEMBERS, e2eStorageGet, e2eStorageSet, e2eUuid, getE2EUser } from '@/lib/e2e'
 import { seedE2EPublications, type E2EPublicationsDb } from '@/lib/e2e-publications'
 import type { Json } from '@/types/supabase'
@@ -558,8 +559,7 @@ export function e2eCloseAnonymous(decisionId: string): DecisionResult {
   if (!d) throw pgError('P0002', 'decision_not_found')
   if (d.status !== 'open') throw pgError('P0001', 'decision_closed')
   const voters = (db.participations ?? []).filter((p) => p.decision_id === decisionId).length
-  // Seuil de publication (`ANONYMOUS_RESULT_THRESHOLD`, recopié : decision-participations importe ce fichier).
-  if (voters >= 3) {
+  if (voters >= ANONYMOUS_RESULT_THRESHOLD) {
     throw new Error(`Harnais E2E : verdict anonyme non simulé (${voters} votants). Partir d'une décision close amorcée.`)
   }
   const latest = db.versions
