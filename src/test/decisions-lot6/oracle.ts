@@ -2,7 +2,7 @@
  * Décisions lot 6 (BAR-880) : oracle de test des systèmes Mentions, Classer et Élimination.
  *
  * Implémentation de référence, écrite par la QA **directement à partir du cadrage**
- * (BAR-874, document « cadrage », §1 à §4), indépendante du code de production. Elle sert à :
+ * (BAR-874, document « cadrage », révision 2, §1 à §4 ; arbitrages de BAR-882), indépendante du code de production. Elle sert à :
  * - vérifier que les exemples chiffrés et les cas d'égalité de `vecteurs.json` sont cohérents ;
  * - comparer, sur des bulletins tirés au hasard, le calcul du serveur (RPC de Karim, BAR-877)
  *   à ce que dit le cadrage.
@@ -22,7 +22,12 @@ export type Verdict =
   | { kind: 'none' } // aucun vote, aucun résultat (B6)
   | { kind: 'winner'; option: string }
   | { kind: 'tie'; options: string[] } // égalité finale : aucune option retenue (B6)
-  | { kind: 'rejected_all' } // B5 (Mentions seulement)
+  /**
+   * B5, révision 2 (Mentions seulement) : la mieux placée, après départage, n'atteint pas
+   * « Passable ». `best` liste la ou les mieux placées (plusieurs si elles sont ex æquo sous
+   * le seuil : c'est « aucune option retenue », pas « égalité »), `mention` leur mention.
+   */
+  | { kind: 'rejected_all'; best: string[]; mention: Mention }
 
 // ---------------------------------------------------------------------------
 // Bornes (B4) et bulletins complets (B3)
@@ -31,7 +36,8 @@ export type Verdict =
 export type System = 'majority_judgment' | 'ranking' | 'elimination'
 
 export const OPTION_BOUNDS: Record<System, { min: number; max: number }> = {
-  majority_judgment: { min: 2, max: 10 },
+  // B4, révision 2 : de 3 à 10 options pour les trois systèmes.
+  majority_judgment: { min: 3, max: 10 },
   ranking: { min: 3, max: 10 },
   elimination: { min: 3, max: 10 },
 }
@@ -97,7 +103,10 @@ function compareSeq(a: Mention[], b: Mention[]): number {
 /** Compteurs Mentions : par option, nombre de votants pour chaque mention (index 0 à 5). */
 export type MentionCounters = Record<string, [number, number, number, number, number, number]>
 
-export function mentionCountersFromBallots(options: string[], ballots: Record<string, Mention>[]): MentionCounters {
+export function mentionCountersFromBallots(
+  options: string[],
+  ballots: Record<string, Mention>[]
+): MentionCounters {
   const c: MentionCounters = {}
   for (const o of options) c[o] = [0, 0, 0, 0, 0, 0]
   for (const b of ballots) for (const o of options) c[o][b[o]]++
@@ -114,6 +123,9 @@ export interface MentionResult {
   winnerSupport?: number
 }
 
+/** B5 : mention minimale pour qu'une option soit retenue (« Passable »). */
+export const MENTION_THRESHOLD: Mention = 2
+
 export function computeMentions(options: string[], counters: MentionCounters): MentionResult {
   const expand = (o: string): Mention[] =>
     counters[o].flatMap((n, m) => Array.from({ length: n }, () => m as Mention))
@@ -128,10 +140,11 @@ export function computeMentions(options: string[], counters: MentionCounters): M
   // Tri stable : à égalité parfaite, l'ordre des options (position) est conservé.
   const order = [...options].sort((a, b) => compareSeq(seq[a], seq[b]))
   const top = order[0]
-  // B5 : la mention majoritaire de l'option en tête est « À rejeter » (appliqué avant le
-  // départage : point à confirmer par Hugo, voir le plan de test §Q1).
-  if (majority[top] === 0) return { verdict: { kind: 'rejected_all' }, voters, order, majority }
   const tied = order.filter((o) => compareSeq(seq[o], seq[top]) === 0)
+  // B5 (révision 2) : appliqué **après** le départage, à la mieux placée. Des ex æquo sous
+  // le seuil donnent « aucune option retenue », pas « égalité ».
+  if (majority[top] < MENTION_THRESHOLD)
+    return { verdict: { kind: 'rejected_all', best: tied, mention: majority[top] }, voters, order, majority }
   if (tied.length > 1) return { verdict: { kind: 'tie', options: tied }, voters, order, majority }
   const winnerSupport = counters[top].slice(majority[top]).reduce((s, n) => s + n, 0)
   return { verdict: { kind: 'winner', option: top }, voters, order, majority, winnerSupport }
@@ -178,7 +191,8 @@ export function computeRanking(options: string[], counters: RankCounters): Ranki
   const best = ranking[0]
   const maxFirst = Math.max(...best.map((o) => firstPlaces[o]))
   const top = best.filter((o) => firstPlaces[o] === maxFirst)
-  const verdict: Verdict = top.length === 1 ? { kind: 'winner', option: top[0] } : { kind: 'tie', options: top }
+  const verdict: Verdict =
+    top.length === 1 ? { kind: 'winner', option: top[0] } : { kind: 'tie', options: top }
   return { verdict, voters, points, firstPlaces, maxPoints, ranking }
 }
 
@@ -196,7 +210,8 @@ export function pairCountersFromBallots(options: string[], ballots: string[][]):
     for (const b of options) if (a !== b) c[a][b] = 0
   }
   for (const ballot of ballots)
-    for (let i = 0; i < ballot.length; i++) for (let j = i + 1; j < ballot.length; j++) c[ballot[i]][ballot[j]]++
+    for (let i = 0; i < ballot.length; i++)
+      for (let j = i + 1; j < ballot.length; j++) c[ballot[i]][ballot[j]]++
   return c
 }
 

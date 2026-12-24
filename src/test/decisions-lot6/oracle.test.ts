@@ -8,6 +8,7 @@
  */
 import {
   MENTIONS,
+  MENTION_THRESHOLD,
   type Mention,
   OPTION_BOUNDS,
   type PairCounters,
@@ -22,6 +23,8 @@ import {
   optionCountAllowed,
   pairCountersFromBallots,
   rankCountersFromBallots,
+  type System,
+  type Verdict,
 } from './oracle'
 import vecteurs from './vecteurs.json'
 
@@ -37,6 +40,11 @@ function mentionBallots(options: string[], byOption: Record<string, string[]>): 
   return Array.from({ length: n }, (_, v) => Object.fromEntries(options.map((o) => [o, m(byOption[o][v])])))
 }
 
+/** Verdict attendu du JSON : la mention de B5 y est écrite en toutes lettres. */
+function verdictAttendu(v: { kind: string; mention?: string }): Verdict {
+  return (v.mention === undefined ? v : { ...v, mention: m(v.mention) }) as Verdict
+}
+
 describe('Mentions — vecteurs du cadrage §2', () => {
   for (const cas of vecteurs.mentions) {
     it(`${cas.id} — ${cas.regle}`, () => {
@@ -48,7 +56,7 @@ describe('Mentions — vecteurs du cadrage §2', () => {
         soutienGagnant?: number
         ordre?: string[]
       }
-      expect(r.verdict).toEqual(att.verdict)
+      expect(r.verdict).toEqual(verdictAttendu(att.verdict as { kind: string; mention?: string }))
       if (att.majorite)
         for (const [o, label] of Object.entries(att.majorite)) expect(MENTIONS[r.majority[o]]).toBe(label)
       if (att.soutienGagnant !== undefined) expect(r.winnerSupport).toBe(att.soutienGagnant)
@@ -64,7 +72,7 @@ describe('Mentions — vecteurs du cadrage §2', () => {
   })
 
   it('aucun vote : aucun résultat', () => {
-    const r = computeMentions(['A', 'B'], mentionCountersFromBallots(['A', 'B'], []))
+    const r = computeMentions(['A', 'B', 'C'], mentionCountersFromBallots(['A', 'B', 'C'], []))
     expect(r.verdict).toEqual({ kind: 'none' })
   })
 })
@@ -102,11 +110,13 @@ describe('Élimination — vecteurs du cadrage §4', () => {
       const att = cas.attendu as {
         verdict: unknown
         tours?: { points: Record<string, number>; elimine: string[] }[]
+        eliminesParTour?: string[][]
         duelFinal?: { adversaire: string; pour: number; contre: number }
       }
       expect(r.verdict).toEqual(att.verdict)
       if (att.tours)
         expect(r.rounds.map((t) => ({ points: t.points, elimine: t.eliminated }))).toEqual(att.tours)
+      if (att.eliminesParTour) expect(r.rounds.map((t) => t.eliminated)).toEqual(att.eliminesParTour)
       if (att.duelFinal)
         expect(r.finalDuel).toEqual({
           opponent: att.duelFinal.adversaire,
@@ -118,37 +128,73 @@ describe('Élimination — vecteurs du cadrage §4', () => {
 })
 
 describe('Bornes (B4) et bulletins complets (B3)', () => {
-  it('Mentions de 2 à 10 options ; Classer et Élimination de 3 à 10', () => {
-    expect(OPTION_BOUNDS).toEqual({
-      majority_judgment: { min: 2, max: 10 },
-      ranking: { min: 3, max: 10 },
-      elimination: { min: 3, max: 10 },
-    })
-    expect([1, 2, 10, 11].map((n) => optionCountAllowed('majority_judgment', n))).toEqual([false, true, true, false])
-    for (const s of ['ranking', 'elimination'] as const)
-      expect([2, 3, 10, 11].map((n) => optionCountAllowed(s, n))).toEqual([false, true, true, false])
+  const SYSTEMS: System[] = ['majority_judgment', 'ranking', 'elimination']
+
+  it('B4 révision 2 : de 3 à 10 options pour les trois systèmes', () => {
+    for (const s of SYSTEMS) {
+      expect(OPTION_BOUNDS[s]).toEqual({ min: 3, max: 10 })
+      expect([0, 1, 2, 3, 10, 11, 3.5].map((n) => optionCountAllowed(s, n))).toEqual([
+        false,
+        false,
+        false,
+        true,
+        true,
+        false,
+        false,
+      ])
+    }
   })
 
-  it('Mentions : refuse une mention manquante, en trop, hors échelle ou non entière', () => {
-    const o = ['A', 'B']
-    expect(isCompleteMentionBallot(o, { A: 5, B: 0 })).toBe(true)
-    expect(isCompleteMentionBallot(o, { A: 5 })).toBe(false)
-    expect(isCompleteMentionBallot(o, { A: 5, B: 1, Z: 2 })).toBe(false)
-    expect(isCompleteMentionBallot(o, { A: 6, B: 1 })).toBe(false)
-    expect(isCompleteMentionBallot(o, { A: -1, B: 1 })).toBe(false)
-    expect(isCompleteMentionBallot(o, { A: 2.5, B: 1 })).toBe(false)
-    expect(isCompleteMentionBallot(o, { A: null, B: 1 })).toBe(false)
+  it('B4 : chaque vecteur respecte les bornes de son système', () => {
+    const groupes: [System, { id: string; options: string[] }[]][] = [
+      ['majority_judgment', vecteurs.mentions],
+      ['ranking', vecteurs.classer],
+      ['elimination', vecteurs.elimination],
+    ]
+    for (const [s, cas] of groupes)
+      for (const c of cas) expect(optionCountAllowed(s, c.options.length), c.id).toBe(true)
+    // Les deux bornes sont couvertes pour chaque système.
+    for (const [, cas] of groupes) {
+      const tailles = cas.map((c) => c.options.length)
+      expect(Math.min(...tailles)).toBe(3)
+      expect(Math.max(...tailles)).toBe(10)
+    }
   })
 
-  it('Classer / Élimination : refuse un classement partiel, un doublon ou une option étrangère', () => {
+  it('B3 Mentions : refuse une mention manquante, en trop, hors échelle ou non entière', () => {
     const o = ['A', 'B', 'C']
-    expect(isCompleteRankingBallot(o, ['C', 'A', 'B'])).toBe(true)
-    expect(isCompleteRankingBallot(o, ['A', 'B'])).toBe(false)
-    expect(isCompleteRankingBallot(o, ['A', 'B', 'B'])).toBe(false)
-    expect(isCompleteRankingBallot(o, ['A', 'B', 'Z'])).toBe(false)
-    expect(isCompleteRankingBallot(o, ['A', 'B', 'C', 'D'])).toBe(false)
-    expect(isCompleteRankingBallot(o, [])).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: 5, B: 0, C: 2 })).toBe(true)
+    expect(isCompleteMentionBallot(o, { A: 5, B: 0 })).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: 5, B: 1, C: 2, Z: 2 })).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: 6, B: 1, C: 2 })).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: -1, B: 1, C: 2 })).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: 2.5, B: 1, C: 2 })).toBe(false)
+    expect(isCompleteMentionBallot(o, { A: null, B: 1, C: 2 })).toBe(false)
   })
+
+  it('B3 Mentions : chaque bulletin de `bulletinsRefuses.mentions` est refusé', () => {
+    const { mentionsOptions, mentions } = vecteurs.bulletinsRefuses
+    for (const { cas, bulletin } of mentions) {
+      // Libellé connu → index ; inconnu ou absent → laissé tel quel (donc invalide).
+      const converti = Object.fromEntries(
+        Object.entries(bulletin).map(([o, l]) => [o, MENTIONS.includes(l as never) ? m(l as string) : l])
+      )
+      expect(isCompleteMentionBallot(mentionsOptions, converti), cas).toBe(false)
+    }
+  })
+
+  for (const systeme of ['Classer', 'Élimination']) {
+    it(`B3 ${systeme} : chaque bulletin de \`bulletinsRefuses.classement\` est refusé (même bulletin, B2)`, () => {
+      const { classementOptions, classement, classement10 } = vecteurs.bulletinsRefuses
+      expect(isCompleteRankingBallot(classementOptions, ['C', 'A', 'B'])).toBe(true)
+      for (const { cas, bulletin } of classement)
+        expect(isCompleteRankingBallot(classementOptions, bulletin), cas).toBe(false)
+      expect(isCompleteRankingBallot(classement10.options, classement10.bulletin), classement10.cas).toBe(
+        false
+      )
+      expect(isCompleteRankingBallot(classement10.options, classement10.options)).toBe(true)
+    })
+  }
 })
 
 // ---------------------------------------------------------------------------
@@ -217,12 +263,49 @@ describe('Propriétés tirées du cadrage (bulletins aléatoires, graine fixe)',
     for (const { options, bulletins } of tirages.slice(0, 100)) {
       const autre = shuffle(bulletins, r2)
       expect(computeElimination(options, pairCountersFromBallots(options, autre))).toEqual(
-        computeElimination(options, pairCountersFromBallots(options, bulletins)),
+        computeElimination(options, pairCountersFromBallots(options, bulletins))
       )
       expect(computeRanking(options, rankCountersFromBallots(options, autre))).toEqual(
-        computeRanking(options, rankCountersFromBallots(options, bulletins)),
+        computeRanking(options, rankCountersFromBallots(options, bulletins))
       )
     }
+  })
+
+  it('Mentions, 3 à 10 options : B5 se déclenche si et seulement si la meilleure mention majoritaire est sous « Passable »', () => {
+    const r3 = rng(2412 + 880)
+    let rejets = 0
+    let gagnants = 0
+    let egalites = 0
+    for (let k = 0; k < 400; k++) {
+      const n = 3 + Math.floor(r3() * 8)
+      const options = LETTERS.slice(0, n)
+      const votants = 1 + Math.floor(r3() * 7)
+      // Mentions tirées plutôt basses, pour que B5 soit souvent en jeu.
+      const ballots = Array.from({ length: votants }, () =>
+        Object.fromEntries(options.map((o) => [o, Math.floor(r3() * r3() * 6) as Mention]))
+      )
+      const counters = mentionCountersFromBallots(options, ballots)
+      const res = computeMentions(options, counters)
+      const best = Math.max(...options.map((o) => res.majority[o]))
+      if (best < MENTION_THRESHOLD) {
+        rejets++
+        expect(res.verdict.kind).toBe('rejected_all')
+      } else {
+        expect(res.verdict.kind).not.toBe('rejected_all')
+        if (res.verdict.kind === 'winner') {
+          gagnants++
+          expect(res.majority[res.verdict.option]).toBe(best)
+        } else {
+          egalites++
+          expect(res.verdict.kind).toBe('tie')
+        }
+      }
+      // Anonymat : le résultat ne dépend que des compteurs, pas de l'ordre des votes.
+      expect(computeMentions(options, mentionCountersFromBallots(options, shuffle(ballots, r3)))).toEqual(res)
+    }
+    expect(rejets).toBeGreaterThan(20)
+    expect(gagnants).toBeGreaterThan(20)
+    expect(egalites).toBeGreaterThan(0)
   })
 
   it('§5 : en Élimination, au plus N(N−1) compteurs de duels (90 pour 10 options)', () => {
@@ -235,10 +318,22 @@ describe('Propriétés tirées du cadrage (bulletins aléatoires, graine fixe)',
     // Mêmes compteurs de duels (chaque duel à 1–1, donc mêmes points), 1res places différentes :
     // le verdict de Classer diffère. Il faut donc des compteurs par rang (au moins la 1re place).
     const o = ['A', 'B', 'C']
-    const p1 = [['A', 'B', 'C'], ['C', 'B', 'A']] // 1res places : A, C
-    const p2 = [['B', 'A', 'C'], ['C', 'A', 'B']] // 1res places : B, C
+    const p1 = [
+      ['A', 'B', 'C'],
+      ['C', 'B', 'A'],
+    ] // 1res places : A, C
+    const p2 = [
+      ['B', 'A', 'C'],
+      ['C', 'A', 'B'],
+    ] // 1res places : B, C
     expect(pairCountersFromBallots(o, p1)).toEqual(pairCountersFromBallots(o, p2))
-    expect(computeRanking(o, rankCountersFromBallots(o, p1)).verdict).toEqual({ kind: 'tie', options: ['A', 'C'] })
-    expect(computeRanking(o, rankCountersFromBallots(o, p2)).verdict).toEqual({ kind: 'tie', options: ['B', 'C'] })
+    expect(computeRanking(o, rankCountersFromBallots(o, p1)).verdict).toEqual({
+      kind: 'tie',
+      options: ['A', 'C'],
+    })
+    expect(computeRanking(o, rankCountersFromBallots(o, p2)).verdict).toEqual({
+      kind: 'tie',
+      options: ['B', 'C'],
+    })
   })
 })
