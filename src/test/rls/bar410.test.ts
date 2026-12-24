@@ -263,11 +263,13 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
         from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
        where p.pronamespace = 'private'::regnamespace and has_function_privilege(r.role, p.oid, 'execute')`)
     expect(fonctions.rows).toEqual([])
-    // Lot 6 (BAR-877) : + 3 fonctions de calcul pures (IMMUTABLE), qui ne lisent aucune table.
+    // Lot 6 (BAR-877) : + 3 fonctions de calcul pures (IMMUTABLE), qui ne lisent aucune table,
+    // + la liste des cases des compteurs anonymes (IMMUTABLE, aucune table lue).
     const fonctionsPrivees = await db.query<{ proname: string }>(
       `select proname from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
     expect(fonctionsPrivees.rows.map((r) => r.proname)).toEqual([
+      'decision_anonymous_lot6_cells',
       'decision_anonymous_open',
       'decision_elimination_result',
       'decision_freeze_anonymous',

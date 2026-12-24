@@ -115,16 +115,24 @@ const PROD_04_12 = {
 // la même version (fichier et ligne d'historique dans une transaction, md5 du
 // fichier identique) ; empreinte relevée identique au rejeu PGlite composante par
 // composante.
+// Puis 20261224200000_decisions_lot6_types, 20261224200100_decisions_lot6_nominatif
+// et 20261224200200_decisions_lot6_anonyme (BAR-877) : trois valeurs de
+// decision_vote_system, bornes, bulletins, calcul, lecture des bulletins (L6-9) et
+// vote anonyme par compteurs ; « contraintes », « fonctions », « politiques » et
+// « types » changent ; total e3bfbce734bb1bd95238d7d0202e0947. Appliquées sur la
+// base de test le 24/12/2026 aux mêmes versions (chaque fichier et sa ligne
+// d'historique dans une transaction, md5 des fichiers identiques) ; empreinte
+// relevée identique au rejeu PGlite composante par composante.
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
-  contraintes: '4a9952ca3de795b6a883ce536305e270',
-  fonctions: 'a487dd358a405972c4d578d234f661c2',
+  contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',
+  fonctions: '4d5c989b2dd1ec3dafd8b9b0c6a4ea64',
   index: '94a12defe3106a195b0fe061df04d835',
-  politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
+  politiques: 'a5148cb3188a233d9415ba74f20b9886',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
   triggers: '0344df7ba72f140c5a235962717bd0b3',
-  types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: 'b3c5165def57a2227e037f18ceb56701',
+  types: 'ce96baa7c60d1873794128a36267ea1a',
+  total: 'e3bfbce734bb1bd95238d7d0202e0947',
 }
 
 async function baseVierge() {

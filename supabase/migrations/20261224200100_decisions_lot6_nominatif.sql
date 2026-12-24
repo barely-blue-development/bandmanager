@@ -24,7 +24,8 @@
 --    construit les compteurs à partir des bulletins ; le mode anonyme
 --    (20261224200200) les lira dans ses compteurs privés.
 -- 4. B7 / L6-9 : pendant le vote, un membre ne lit que SON bulletin pour ces
---    trois systèmes (policy de lecture de decision_votes) ; la participation
+--    trois systèmes (policy de lecture de decision_votes, qui appelle
+--    decision_ballots_hidden, écrite pour échouer fermée) ; la participation
 --    (x/N, « A voté ») vient de decision_voters, sans contenu. Après la clôture,
 --    les bulletins redeviennent lisibles. Les autres systèmes gardent leur
 --    résultat provisoire.
@@ -521,6 +522,12 @@ begin
   return new;
 end;
 $$;
+
+comment on function public.cast_decision_ballot(uuid, uuid, jsonb) is
+  'Bulletin nominatif complet, remplace le précédent. Lot 6 (BAR-877) : Mentions {"mentions": {option_id: 0..5}} '
+  '(toutes les options, entier JSON), Classer et Élimination {"ranking": [option_id, …]} (toutes les options, '
+  'chacune une fois). Clés en double dans un objet JSON : jsonb les fusionne avant l''appel et la dernière '
+  'valeur l''emporte, une option garde donc une seule mention (accepté, avis sécurité BAR-878 §4).';
 
 -- ---------------------------------------------------------------------------
 -- 3. Calcul, à partir de compteurs additifs (cadrage §2 à §4)
@@ -1071,8 +1078,16 @@ $$;
 -- 4. B7 / L6-9 : bulletins masqués pendant le vote, participation sans contenu
 -- ---------------------------------------------------------------------------
 
--- Vrai pour une décision Mentions, Classer ou Élimination encore ouverte : ses
--- bulletins ne sont lisibles que par leur auteur.
+-- Vrai quand les bulletins d'une décision ne sont lisibles que par leur auteur :
+-- décision Mentions, Classer ou Élimination encore ouverte.
+-- Écrite pour échouer fermée (avis Charles, BAR-877 19:11) : elle vaut aussi
+-- vrai pour un appelant qui n'est pas membre actif, pour une décision absente et
+-- pour le brouillon d'un autre (mêmes filtres que decision_voters). Appelée par
+-- l'API sur un identifiant quelconque, elle n'apprend donc rien que la lecture
+-- de decisions ne donne déjà. Elle reste dans public : la policy l'évalue avec
+-- les droits de l'appelant, et aucune fonction de private n'est exécutable par
+-- un rôle de l'API (C2 du lot 5). SECURITY DEFINER : la décision est lue sans
+-- la RLS de decisions.
 create or replace function public.decision_ballots_hidden(p_decision_id uuid)
 returns boolean
 language sql
@@ -1080,15 +1095,17 @@ stable
 security definer
 set search_path = ''
 as $$
-  select exists (
+  select not exists (
     select 1 from public.decisions d
      where d.id = p_decision_id
-       and d.vote_system in ('majority_judgment', 'ranking', 'elimination')
-       and d.status <> 'closed');
+       and (select public.is_active_user())
+       and (d.status <> 'draft' or d.created_by = (select auth.uid()))
+       and not (d.vote_system in ('majority_judgment', 'ranking', 'elimination')
+                and d.status <> 'closed'));
 $$;
 
-revoke all on function public.decision_ballots_hidden(uuid) from public, anon;
-grant execute on function public.decision_ballots_hidden(uuid) to authenticated, service_role;
+revoke all on function public.decision_ballots_hidden(uuid) from public, anon, authenticated, service_role;
+grant execute on function public.decision_ballots_hidden(uuid) to authenticated;
 
 drop policy if exists "Active users can read decision_votes" on public.decision_votes;
 create policy "Members can read decision_votes"

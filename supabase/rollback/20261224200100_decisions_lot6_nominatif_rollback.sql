@@ -32,6 +32,7 @@ drop policy if exists "Members can read decision_votes" on public.decision_votes
 create policy "Active users can read decision_votes" on public.decision_votes
   as permissive for select to public using (is_active_user());
 drop function if exists public.decision_ballots_hidden(uuid);
+comment on function public.cast_decision_ballot(uuid, uuid, jsonb) is null;
 drop function if exists private.decision_mj_result(jsonb, integer[], integer);
 drop function if exists private.decision_ranking_result(jsonb, integer[], integer, boolean);
 drop function if exists private.decision_elimination_result(jsonb, integer[], integer);

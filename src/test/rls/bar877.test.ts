@@ -34,6 +34,7 @@ const LOT6_NOMINATIF = '20261224200100_decisions_lot6_nominatif.sql'
 const AVANT_LOT6 = MIGRATIONS.filter((f) => f < LOT6_NOMINATIF)
 const RB_NOMINATIF = read('supabase/rollback/20261224200100_decisions_lot6_nominatif_rollback.sql')
 const RB_TYPES = read('supabase/rollback/20261224200000_decisions_lot6_types_rollback.sql')
+const RB_ANONYME = read('supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000877${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)
@@ -1029,12 +1030,96 @@ describe('BAR-877 L6-9 : pendant le vote, chacun ne lit que son bulletin ; parti
     ).rejects.toThrow(/permission denied/)
   })
 
-  it('policy de lecture : une seule, pour authenticated', async () => {
-    const { rows } = await db.query<{ polname: string; roles: string }>(
-      `select polname, polroles::regrole[]::text as roles from pg_policy
-        where polrelid = 'public.decision_votes'::regclass and polcmd = 'r'`
+  it('K4 : une seule policy qui donne la lecture (SELECT ou ALL) sur decision_votes, pour authenticated', async () => {
+    const { rows } = await db.query<{ policyname: string; cmd: string; roles: string; permissive: string }>(
+      `select policyname, cmd, roles::text as roles, permissive from pg_policies
+        where schemaname = 'public' and tablename = 'decision_votes' and cmd in ('SELECT', 'ALL')`
     )
-    expect(rows).toEqual([{ polname: 'Members can read decision_votes', roles: '{authenticated}' }])
+    expect(rows).toEqual([
+      { policyname: 'Members can read decision_votes', cmd: 'SELECT', roles: '{authenticated}', permissive: 'PERMISSIVE' },
+    ])
+    // Aucune policy restrictive ni d'autre rôle qui rouvrirait la lecture.
+    expect(
+      await val(db, `select count(*)::int as v from pg_policies where tablename = 'decision_votes' and permissive <> 'PERMISSIVE'`)
+    ).toBe(0)
+    // Ni la RLS ni son forçage ne sont désactivés.
+    expect(
+      await val(db, `select relrowsecurity as v from pg_class where oid = 'public.decision_votes'::regclass`)
+    ).toBe(true)
+  })
+
+  it('K4 : la vue decision_current_votes suit la même règle (security_invoker)', async () => {
+    expect(
+      await val(
+        db,
+        `select coalesce(array_to_string(reloptions, ','), '') like '%security_invoker=true%' as v
+           from pg_class where oid = 'public.decision_current_votes'::regclass`
+      )
+    ).toBe(true)
+    for (const s of SYSTEMES) {
+      const d = await creer(db, s, ['A', 'B', 'C'])
+      const ballot =
+        s === 'majority_judgment'
+          ? { mentions: { [d.ids.A]: 4, [d.ids.B]: 2, [d.ids.C]: 1 } }
+          : { ranking: [d.ids.B, d.ids.C, d.ids.A] }
+      await voter(db, uid(2), d, ballot)
+      await voter(db, uid(3), d, ballot)
+      const vue = (who: string) =>
+        as(
+          db,
+          who,
+          async () =>
+            (
+              await db.query<{ voter_email: string; choice: unknown }>(
+                `select voter_email, choice from public.decision_current_votes where decision_id = $1 order by voter_email`,
+                [d.id]
+              )
+            ).rows
+        )
+      expect(await vue(uid(2)), s).toEqual([{ voter_email: email(uid(2)), choice: ballot }])
+      expect(await vue(uid(4)), s).toEqual([])
+      expect(await vue(U_ADMIN), s).toEqual([])
+      expect(await vue(U_ANCIEN), s).toEqual([])
+      await fermer(db, U_AUTEUR, d)
+      expect((await vue(uid(4))).map((x) => x.voter_email), s).toEqual([email(uid(2)), email(uid(3))])
+      expect(await vue(U_ANCIEN), s).toEqual([])
+    }
+  })
+
+  it('decision_ballots_hidden échoue fermée et n’apprend rien de plus que decisions', async () => {
+    const hidden = (who: string | null, id: string) =>
+      as(db, who, () => val<boolean>(db, `select public.decision_ballots_hidden($1) as v`, [id]))
+    const ouverte = await creer(db, 'ranking', ['A', 'B', 'C'])
+    const close = await creer(db, 'ranking', ['A', 'B', 'C'])
+    await fermer(db, U_AUTEUR, close)
+    const choix = await creer(db, 'choice', ['A', 'B', 'C'])
+    // Seule une publication peut être un brouillon (decisions_draft_element_review).
+    const brouillon = {
+      id: (await val<string>(
+        db,
+        `insert into public.decisions (title, subject, vote_system, status, created_by,
+                                       auto_close_when_all_voted, allow_multiple)
+         values ('Pub', 'social_post', 'element_review', 'draft', $1, false, false) returning id as v`,
+        [U_AUTEUR]
+      ))!,
+    }
+
+    expect(await hidden(uid(4), ouverte.id)).toBe(true)
+    expect(await hidden(uid(4), close.id)).toBe(false)
+    expect(await hidden(uid(4), choix.id)).toBe(false)
+    // Fermée : brouillon d'un autre, identifiant inconnu, membre inactif.
+    expect(await hidden(uid(4), brouillon.id)).toBe(true)
+    expect(await hidden(U_AUTEUR, brouillon.id)).toBe(false)
+    expect(await hidden(uid(4), '00000000-0000-0000-0000-000000000000')).toBe(true)
+    expect(await hidden(U_ANCIEN, close.id)).toBe(true)
+    expect(await hidden(U_ANCIEN, choix.id)).toBe(true)
+    await expect(hidden(null, close.id)).rejects.toThrow(/permission denied/)
+    expect(
+      await val(
+        db,
+        `select p.proacl::text as v from pg_proc p where p.oid = 'public.decision_ballots_hidden(uuid)'::regprocedure`
+      )
+    ).toBe('{postgres=X/postgres,authenticated=X/postgres}')
   })
 })
 
@@ -1049,6 +1134,7 @@ describe('BAR-877 retour arrière', () => {
     await db.exec('rollback')
     expect(await val(db, `select count(*)::int as v from pg_proc where proname = 'decision_voters'`)).toBe(1)
     await db.query(`delete from public.decisions where id = $1`, [d.id])
+    await db.exec(RB_ANONYME)
     await db.exec(RB_NOMINATIF)
     await db.exec(RB_TYPES)
     // Même schéma qu'avant le lot 6 (fonctions, policies), aux valeurs d'énumération près.
