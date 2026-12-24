@@ -1,11 +1,13 @@
 // push-notifications : statut, abonnement et désabonnement Web Push du membre appelant.
 // BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
 // actif → client service-role) et CORS limité aux origines autorisées.
+// BAR-849 : `status` accepte l'`endpoint` de l'appareil et répond alors pour la
+// ligne de CET appareil (toujours filtrée aussi par l'e-mail de l'appelant).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 
 type RequestBody =
-  | { action: "status" }
+  | { action: "status"; endpoint?: string | null }
   | {
       action: "subscribe";
       subscription: {
@@ -43,16 +45,36 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === "status") {
-    const { count, error } = await supabase
+    // `endpoint` absent, null ou vide : réponse d'avant BAR-849 (le membre a au moins une ligne).
+    const rawEndpoint = body.endpoint;
+    if (rawEndpoint !== undefined && rawEndpoint !== null && typeof rawEndpoint !== "string") {
+      return jsonResponse(req, { error: "Invalid endpoint" }, 400);
+    }
+    const endpoint = rawEndpoint?.trim() || null;
+
+    const memberRows = supabase
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("app_user_email", caller.email);
+    // Client service-role : on filtre toujours par l'appelant, jamais par l'endpoint seul
+    // (un même navigateur peut être abonné pour deux membres, clé unique (e-mail, endpoint)).
+    const deviceRow = endpoint
+      ? supabase
+        .from("push_subscriptions")
+        .select("id", { count: "exact", head: true })
+        .eq("app_user_email", caller.email)
+        .eq("endpoint", endpoint)
+      : null;
 
-    if (error) {
-      return jsonResponse(req, { error: error.message }, 500);
+    const [member, device] = await Promise.all([memberRows, deviceRow]);
+    // Message fixe (BAR-21) : ni détail Postgres ni endpoint dans la réponse.
+    if (member.error || device?.error) {
+      return jsonResponse(req, { error: "Push status unavailable" }, 500);
     }
 
-    return jsonResponse(req, { subscribed: (count ?? 0) > 0, subscriptionCount: count ?? 0 });
+    const subscriptionCount = member.count ?? 0;
+    const subscribed = device ? (device.count ?? 0) > 0 : subscriptionCount > 0;
+    return jsonResponse(req, { subscribed, subscriptionCount });
   }
 
   if (body.action === "subscribe") {

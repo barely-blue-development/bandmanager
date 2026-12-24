@@ -52,6 +52,26 @@ function unsupportedStatus(reason: string): PushNotificationStatus {
   }
 }
 
+/** Endpoint de l'abonnement push de ce navigateur, ou null s'il n'y en a pas (ou si le service worker ne répond pas). */
+async function getLocalPushEndpoint(): Promise<string | null> {
+  try {
+    const registration = await getServiceWorkerRegistration()
+    const subscription = await registration.pushManager.getSubscription()
+    return subscription?.endpoint || null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * État push de CET appareil (BAR-849) : « abonné » si la base a une ligne pour l'endpoint
+ * de ce navigateur, et non plus « le membre a au moins une ligne, tous appareils confondus ».
+ * Avant, après une purge (désactivation du membre, BAR-847) ou un 404/410, un appareil dont la
+ * ligne avait disparu s'affichait « activé » tant qu'un autre appareil du membre avait la sienne.
+ *
+ * Pas de réabonnement automatique : l'appareil se réinscrit seulement quand le membre clique
+ * sur « Activer » (choix BAR-847 : la réactivation d'un membre ne recrée aucun abonnement).
+ */
 export async function getPushNotificationStatus(): Promise<PushNotificationStatus> {
   if (isE2EMode()) {
     return {
@@ -74,24 +94,26 @@ export async function getPushNotificationStatus(): Promise<PushNotificationStatu
   }
 
   const permission = Notification.permission
+
+  // Sans abonnement dans ce navigateur, l'appareil ne peut rien recevoir : inutile d'interroger la base.
+  const endpoint = await getLocalPushEndpoint()
+  if (!endpoint) {
+    return { supported: true, subscribed: false, permission }
+  }
+
+  // `endpoint` : la fonction répond pour la ligne de cet appareil. Une version de la fonction qui
+  // l'ignore répond pour le membre (comportement d'avant BAR-849) : pas de régression dans l'ordre
+  // de déploiement front / fonction.
   const { data, error } = await supabase.functions.invoke('push-notifications', {
-    body: { action: 'status' },
+    body: { action: 'status', endpoint },
   })
 
   if (error) throw error
   if (data?.error) throw new Error(data.error)
 
-  let localSubscription = false
-  try {
-    const registration = await getServiceWorkerRegistration()
-    localSubscription = !!(await registration.pushManager.getSubscription())
-  } catch {
-    localSubscription = false
-  }
-
   return {
     supported: true,
-    subscribed: Boolean(data?.subscribed) && localSubscription,
+    subscribed: Boolean(data?.subscribed),
     permission,
   }
 }
@@ -169,9 +191,14 @@ export async function disablePushNotifications() {
   const subscription = await registration.pushManager.getSubscription()
   const endpoint = subscription?.endpoint
 
-  if (subscription) {
-    await subscription.unsubscribe()
+  // « Désactiver » ne vise que cet appareil (BAR-849). Sans abonnement local, on ne connaît pas
+  // son endpoint, et un `unsubscribe` sans endpoint supprimerait les lignes de TOUS les appareils
+  // du membre : on n'envoie rien.
+  if (!subscription || !endpoint) {
+    return getPushNotificationStatus()
   }
+
+  await subscription.unsubscribe()
 
   const { data, error } = await supabase.functions.invoke('push-notifications', {
     body: {
