@@ -625,6 +625,47 @@ describe('BAR-877 anonyme : compteurs (création, R1, suppression à la clôture
     expect(await compteurs(db, e)).toEqual([])
   })
 
+  it('A1 (xmin) pour les 3 modes de clôture × 3 systèmes : le résultat n’est jamais écrit dans la transaction d’un votant', async () => {
+    // BAR-908 suite 2 : manuelle, à l'échéance et « tous ont participé ». Le
+    // dernier bulletin n'écrit aucun résultat ; le résultat naît dans une autre
+    // transaction que toutes les participations et tous les compteurs.
+    const modes = ['manual', 'auto_deadline', 'auto_all_voted'] as const
+    for (const s of SYSTEMES)
+      for (const m of modes) {
+        const cle = `${s} / ${m}`
+        const d = await creer(db, s, ['A', 'B', 'C'], { autoClose: m === 'auto_all_voted' })
+        const b =
+          s === 'majority_judgment'
+            ? { mentions: { [d.ids.A]: 4, [d.ids.B]: 2, [d.ids.C]: 1 } }
+            : { ranking: [d.ids.A, d.ids.B, d.ids.C] }
+        const votants = m === 'auto_all_voted' ? MEMBRES_ACTIFS : [uid(2), uid(3), uid(4)]
+        for (const u of votants) await voterAnon(db, u, d, b)
+        expect(await resultat(db, d), cle).toBeNull()
+        const xminVotes = new Set([
+          ...(
+            await db.query<{ xmin: string }>(
+              `select xmin::text as xmin from public.decision_participations where decision_id = $1`,
+              [d.id]
+            )
+          ).rows.map((r) => r.xmin),
+          ...(await compteurs(db, d)).map((c) => c.xmin),
+        ])
+        expect(xminVotes.size, cle).toBe(votants.length)
+
+        if (m === 'manual') await fermer(db, U_AUTEUR, d)
+        else {
+          if (m === 'auto_deadline')
+            await db.query(`update public.decisions set deadline = now() - interval '1 minute' where id = $1`, [d.id])
+          expect(await val(db, `select public.decisions_close_due() as v`), cle).toBeGreaterThanOrEqual(1)
+        }
+        const r = (await resultat(db, d))!
+        expect([r.verdict, r.voters_count], cle).toEqual(['selected', votants.length])
+        expect(await val(db, `select close_reason::text as v from public.decision_results where decision_id = $1`, [d.id]), cle).toBe(m)
+        expect([...xminVotes], cle).not.toContain(r.xmin)
+        expect(await compteurs(db, d), cle).toEqual([])
+      }
+  })
+
   it('lecture et écriture des compteurs refusées : membre, admin, anon, service_role', async () => {
     const d = await creer(db, 'ranking', ['A', 'B', 'C'])
     for (const q of [

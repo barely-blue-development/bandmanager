@@ -659,8 +659,13 @@ $$;
 
 -- Classer (§3). p_counts[(i - 1) * N + r] = nombre de votants qui placent la
 -- i-ème option au rang r (1 = préférée). p_anonymous : nombre de 1res places
--- publié seulement pour les options à égalité de points en tête, et seulement
--- si le départage a tranché (L6-10) ; en nominatif, pour toutes.
+-- publié seulement pour les options à égalité de points en tête (P), et
+-- seulement si les 1res places ont servi au départage, c'est-à-dire si elles
+-- diffèrent entre ces options (first_places_tiebreak, L6-10, note de conception
+-- §5). Le départage peut n'être que partiel : A et B à 2 1res places, C à 1,
+-- donne le verdict tie [A, B] et publie les 1res places de A, B et C, qui
+-- expliquent le rang 3 de C. Égalité persistante sur toute P : rien de publié.
+-- En nominatif : pour toutes les options.
 create or replace function private.decision_ranking_result(
   p_options jsonb,
   p_counts integer[],

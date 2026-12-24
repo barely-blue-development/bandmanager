@@ -42,7 +42,7 @@ export const DECISION_VOTE_REFUS = [
   'decision_choice_required',
   'decision_choice_unknown_option',
   'decision_choice_invalid_value',
-  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 ; gardé pour les anciens clients
+  'decision_choice_incomplete', // lots 2-3 : plus émis depuis les règles rév. 2 ; lot 6 (BAR-877) : bulletin Mentions, Classer ou Élimination incomplet (B3)
   'decision_choice_single_only',
   'decision_rating_out_of_range',
   'decision_options_missing',
