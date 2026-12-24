@@ -50,6 +50,8 @@ export function getE2EAppUser(): AppUser {
     role: 'admin',
     is_active: true,
     color: null,
+    instruments: [],
+    phone: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
     ...e2eStorageGet<E2EProfileOverrides>(E2E_PROFILE_KEY, {}),
