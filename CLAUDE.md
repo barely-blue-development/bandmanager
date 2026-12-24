@@ -138,7 +138,7 @@ supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `f65599f54f5f2ce111d30af7ef591e3d` (09/12/2026, BAR-81).
+Last known prod fingerprint: `c8459011ff099d926b0e3bed504def40` (1120 objects, 24/12/2026, BAR-490): prod history ends at `20261217200000`, same value as the PGlite replay of `main` and as `BASE_TEST_08_12`. Rollback targets: `105a011de6b7c6ea58bc7ad7de39b38d` after rolling back BAR-490 (`20261217200000`), then `c286a33d92d2a44351af950e7bdad1fc` after rolling back BAR-466 (`20261217160000`, lot 5 alone, BAR-808).
 
 Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
 
