@@ -8,25 +8,10 @@ import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import type { AppUser } from '@/lib/app-users'
+import { MEMBER_COLOR_PRESETS } from '@/lib/member-colors'
 import { nameInitials } from '@/lib/utils'
 
 type UserRole = 'admin' | 'member'
-
-// Palette de couleurs prédéfinies harmonieuses
-const COLOR_PRESETS = [
-  '#6366f1', // Indigo
-  '#8b5cf6', // Violet
-  '#ec4899', // Pink
-  '#f43f5e', // Rose
-  '#ef4444', // Red
-  '#f97316', // Orange
-  '#eab308', // Yellow
-  '#22c55e', // Green
-  '#14b8a6', // Teal
-  '#06b6d4', // Cyan
-  '#3b82f6', // Blue
-  '#64748b', // Slate
-]
 
 function ColorPicker({
   color,
@@ -72,22 +57,23 @@ function ColorPicker({
         <div className="absolute right-0 z-50 mt-2 w-48 rounded-xl border bg-popover p-3 shadow-lg">
           <p className="mb-2 text-xs font-medium text-muted-foreground">Couleur du membre</p>
           <div className="grid grid-cols-6 gap-1.5">
-            {COLOR_PRESETS.map((preset) => (
+            {/* Préréglages partagés avec la page Profil, qui affiche leur nom (BAR-843). */}
+            {MEMBER_COLOR_PRESETS.map((preset) => (
               <button
-                key={preset}
+                key={preset.hex}
                 type="button"
                 onClick={() => {
-                  onChange(preset)
+                  onChange(preset.hex)
                   setIsOpen(false)
                 }}
                 className="h-6 w-6 rounded-full border-2 transition-all hover:scale-125 focus:outline-none"
                 style={{
-                  backgroundColor: preset,
-                  borderColor: preset === currentColor ? 'white' : 'transparent',
-                  boxShadow: preset === currentColor ? `0 0 0 2px ${preset}` : 'none',
+                  backgroundColor: preset.hex,
+                  borderColor: preset.hex === currentColor ? 'white' : 'transparent',
+                  boxShadow: preset.hex === currentColor ? `0 0 0 2px ${preset.hex}` : 'none',
                 }}
-                title={preset}
-                aria-label={`Couleur ${preset}`}
+                title={preset.name}
+                aria-label={`Couleur ${preset.name}`}
               />
             ))}
           </div>
