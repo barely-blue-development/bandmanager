@@ -138,7 +138,7 @@ supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `f65599f54f5f2ce111d30af7ef591e3d` (09/12/2026, BAR-81).
+Last known prod fingerprint: `c286a33d92d2a44351af950e7bdad1fc`, 1117 objects (24/12/2026, 17:05 UTC, BAR-808: Decisions lot 5, `20261217120000` and `20261217120100`). Prod history ends at `20261217120100`; `20261217160000` (BAR-466) and `20261217200000` (BAR-490) are in the folder but **not yet in prod**: they go with their own dry-run and go-ahead. Previous values: `9298b1bf1c63445419997967557182ef`, 1083 objects (17/12/2026, BAR-224); `f65599f54f5f2ce111d30af7ef591e3d` (09/12/2026, BAR-81).
 
 Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
 
