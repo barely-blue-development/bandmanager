@@ -38,6 +38,8 @@ export function getE2EAppUser(): AppUser {
     role: 'admin',
     is_active: true,
     color: null,
+    instruments: [],
+    phone: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }
