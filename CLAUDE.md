@@ -25,7 +25,7 @@ npm run test:e2e:headed  # Playwright headed
 npm run supabase:start    # Start local Supabase stack
 npm run supabase:stop
 npm run supabase:reset    # Reset DB + re-apply all migrations + seed
-npm run supabase:migrate  # supabase db push — prod only after --dry-run + human go-ahead (see "Migration history" below)
+npm run supabase:migrate  # supabase db push — prod only after --dry-run pasted in the task + Hugo's written decision (see "Migration history" below)
 npm run supabase:gen-types  # Regenerate src/types/supabase.ts from local schema
 ```
 
@@ -133,14 +133,21 @@ supabase migration list --linked            # Local and Remote identical up to t
 # Fingerprint check: run supabase/tests/harness/schema_fingerprint.sql on prod (execute_sql, read-only)
 # and compare with the last known prod fingerprint (latest value recorded in this section). Mismatch = stop, investigate.
 supabase db push --linked --dry-run         # paste the list of migrations it would apply in the task
-# then, ONLY after a separate explicit human go-ahead obtained via Tom for that task:
+# then, ONLY after Hugo's written decision on that task (review circuit passed, see the rules below):
 supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `f65599f54f5f2ce111d30af7ef591e3d` (09/12/2026, BAR-81).
+Last known prod fingerprint: `c8459011ff099d926b0e3bed504def40` (1120 objects, 24/12/2026, BAR-490): prod history ends at `20261217200000`, same value as the PGlite replay of `main` and as `BASE_TEST_08_12`. Rollback targets: `105a011de6b7c6ea58bc7ad7de39b38d` after rolling back BAR-490 (`20261217200000`), then `c286a33d92d2a44351af950e7bdad1fc` after rolling back BAR-466 (`20261217160000`, lot 5 alone, BAR-808).
 
-Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+Rules for a prod deploy (since 24/12/2026):
+- Covers: merging to `main`, `supabase db push` on prod, edge function deploys, Auth settings, non-secret Vercel variables.
+- Hugo decides alone, in writing on the task, once the circuit has passed: Victor's review, Rached's validation, + Charles for auth, RLS, secrets, edge functions or personal data, and the 4 required checks green (`npm run lint`, `npx tsc --noEmit`, `npm test -- --run`, `npm run build`). No human go-ahead card; Tom is informed afterwards. Hugo may lighten the circuit (e.g. a few-line fix); he says so on the task.
+- Hugo is read-only on Supabase (BAR-423): the push is run by Karim (migrations) or Jerome (releases), on Hugo's written decision.
+- Never use `--include-all`, never `migration repair` (BAR-81 was a one-off: if the history seems to need a repair, stop and report it on the task to Hugo).
+- Secrets (creation, rotation, deletion) stay with the user, who enters them in the Supabase dashboard or Paperclip Secrets: never in a task, PR, commit or log. Confirmation cards imposed by the platform (e.g. Supabase before destructive SQL) are answered by the user only.
+- After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+- If prod breaks: fix forward or roll back immediately (rollback fingerprints above), then report to Tom.
 
 ### Anonymous votes — operating rules (C11, BAR-411)
 
@@ -149,7 +156,7 @@ Lot 5 anonymous votes promise members that nobody sees their choice **in the app
 - **Never copy real vote data out of prod** (`vxjavwfqbtmaqayukaan`), nominative or anonymous, to the test DB, a Supabase branch or a local machine: no `db dump` with data (`--data-only`, `pg_dump` without `--schema-only`), no dashboard CSV export, no seed built from prod, no query results pasted into a task or PR. Schema-only reads stay allowed (`migration list`, `supabase db dump` without `--data-only` — it dumps the schema only by default, `schema_fingerprint.sql`, advisors). Test data is always synthetic (`@bandmanager.test`).
 - **Never read the anonymous-vote counter tables in prod** (non-exposed schema created by the lot 5 migration), whether the vote is open or closed, by any route: `execute_sql` (MCP or Composio), SQL editor, Table Editor, the Supabase dashboard AI assistant, psql, `pageinspect`, the planner statistics on that schema (`pg_stats`, `pg_statistic`, `pg_stats_ext`, `pg_statistic_ext_data`), which hold sample column values after an `ANALYZE`, and the cumulative statistics on that schema (`pg_stat_*_tables`, `pg_statio_*_tables`); the result published by the app (participant count only under the 3-voter threshold) is the only legitimate output. Catalogue queries (grants, triggers, `pg_publication_tables`, fingerprint — never `pg_stats`, `pg_statistic`, `pg_stats_ext`, `pg_statistic_ext_data`, `pg_stat_*_tables` or `pg_statio_*_tables` on that schema), participations and RPC error logs stay allowed; requirement for the vote RPCs (BAR-410, checked at review): no vote RPC may write a ballot value into an error message or a log. Post-deploy checks go through the UI, never through counter reads.
 - **Installing the `pg_graphql` extension**, on the test DB or in prod, requires replaying lot 5 attack A2 (`POST /graphql/v1`, BAR-412 test plan) and getting Charles's sign-off **before** the extension is left enabled in prod. It is absent from both DBs (17/12). The real protection remains the C2 `REVOKE` on the counter tables, never the absence of the extension.
-- If an incident seems to require touching those tables: stop and ask Tom. It needs an explicit go-ahead from the user, like any prod write.
+- If an incident seems to require touching those tables: stop and report it on the task: it needs Charles's review and Hugo's written decision.
 - Never change the member-facing anonymous-vote text (BAR-407, A7) without Charles.
 - When the prod access list changes (new agent, new connection, Supabase org member, plan change), tell Tom: the internal document `acces-prod-vote-anonyme` (BAR-411) must be updated. The list and the limits never go back into the repo.
 - Postgres logging settings and the Data API roles' timeouts: no change without a security review.

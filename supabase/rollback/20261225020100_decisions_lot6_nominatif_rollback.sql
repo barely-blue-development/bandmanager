@@ -1,4 +1,4 @@
--- Retour arrière de 20261224200100_decisions_lot6_nominatif.sql (BAR-877).
+-- Retour arrière de 20261225020100_decisions_lot6_nominatif.sql (BAR-877).
 -- Revient au moteur du lot 5 (état de dev après 20261224120000).
 --
 -- Préalable : aucune décision Mentions, Classer ou Élimination ne doit exister.
@@ -6,11 +6,11 @@
 -- ni valider ni calculer ces systèmes, et supprimer ces décisions ferait perdre
 -- leurs bulletins et leur résultat. Les traiter d'abord (suppression, sur
 -- décision écrite de Hugo).
--- Si 20261224200200_decisions_lot6_anonyme.sql est appliqué, lancer d'abord son
+-- Si 20261225020200_decisions_lot6_anonyme.sql est appliqué, lancer d'abord son
 -- propre retour arrière.
 -- Pertes : aucune si le préalable est respecté.
--- Puis : 20261224200000_decisions_lot6_types_rollback.sql, et
---   delete from supabase_migrations.schema_migrations where version = '20261224200100';
+-- Puis : 20261225020000_decisions_lot6_types_rollback.sql, et
+--   delete from supabase_migrations.schema_migrations where version = '20261225020100';
 
 begin;
 

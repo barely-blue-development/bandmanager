@@ -115,24 +115,28 @@ const PROD_04_12 = {
 // la même version (fichier et ligne d'historique dans une transaction, md5 du
 // fichier identique) ; empreinte relevée identique au rejeu PGlite composante par
 // composante.
-// Puis 20261224200000_decisions_lot6_types, 20261224200100_decisions_lot6_nominatif
-// et 20261224200200_decisions_lot6_anonyme (BAR-877) : trois valeurs de
+// Puis 20261224203000_fiche_membre_desactive (BAR-894) : politique « Users can
+// update their own profile » (membre actif exigé), une fonction et un déclencheur
+// sur app_users ; « fonctions », « politiques » et « triggers » changent ; total
+// 8d4d71035b81e0a480f37f05d212184b (rejeu PGlite).
+// Puis 20261225020000_decisions_lot6_types, 20261225020100_decisions_lot6_nominatif
+// et 20261225020200_decisions_lot6_anonyme (BAR-877) : trois valeurs de
 // decision_vote_system, bornes, bulletins, calcul, lecture des bulletins (L6-9) et
 // vote anonyme par compteurs ; « contraintes », « fonctions », « politiques » et
-// « types » changent ; total e3bfbce734bb1bd95238d7d0202e0947. Appliquées sur la
-// base de test le 24/12/2026 aux mêmes versions (chaque fichier et sa ligne
-// d'historique dans une transaction, md5 des fichiers identiques) ; empreinte
-// relevée identique au rejeu PGlite composante par composante.
+// « types » changent ; total 2e3bba10312288a094ae71a85080ed0a (rejeu PGlite).
+// D'abord numérotées 20261224200000 à 20261224200200, renumérotées le 25/12/2026
+// après 20261224203000, passée en prod la première (BAR-894) : la renumérotation
+// ne change que les noms et des commentaires hors des corps, pas l'empreinte.
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
   contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',
-  fonctions: '4d5c989b2dd1ec3dafd8b9b0c6a4ea64',
+  fonctions: 'ebe85820ede8780b5b57e591d790ddc0',
   index: '94a12defe3106a195b0fe061df04d835',
-  politiques: 'a5148cb3188a233d9415ba74f20b9886',
+  politiques: '3c1c4d5a2de637981a142504167f7c80',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
-  triggers: '0344df7ba72f140c5a235962717bd0b3',
+  triggers: '62179f42a7b3a9df3cfa89844104a68b',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'e3bfbce734bb1bd95238d7d0202e0947',
+  total: '2e3bba10312288a094ae71a85080ed0a',
 }
 
 async function baseVierge() {

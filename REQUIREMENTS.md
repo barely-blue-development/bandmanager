@@ -559,6 +559,7 @@ Toutes les tables doivent avoir RLS activé :
 
 3. **Départ d'un membre (BAR-834)**
    - Quand un membre quitte le groupe, son compte est désactivé et son nom reste dans l'historique (votes, matériel, encaissements…). On ne supprime pas sa fiche.
+   - Sa fiche est alors figée : il ne peut plus la modifier (seul un administrateur actif le peut). Son téléphone est effacé à la désactivation et n'est pas restauré s'il est réactivé ; son nom, ses instruments et sa couleur sont conservés (BAR-894).
 
 ### Critères d'acceptation
 
@@ -566,6 +567,7 @@ Toutes les tables doivent avoir RLS activé :
 - ✅ Provider token stocké en session pour APIs Google
 - ✅ Utilisateurs non actifs ne peuvent pas accéder à l'app
 - Un membre qui quitte le groupe est désactivé, pas supprimé : son nom reste affiché dans l'historique
+- Un membre désactivé ne peut plus modifier sa fiche, et son téléphone est effacé à la désactivation (vérifié dans la base : politique RLS et déclencheur)
 - ✅ Page d'accès refusé pour comptes non autorisés
 
 ---

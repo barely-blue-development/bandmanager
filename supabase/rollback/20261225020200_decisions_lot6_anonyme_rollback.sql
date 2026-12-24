@@ -1,5 +1,5 @@
--- Retour arrière de 20261224200200_decisions_lot6_anonyme.sql (BAR-877).
--- Revient au vote anonyme du lot 5 (état après 20261224200100_decisions_lot6_nominatif.sql) :
+-- Retour arrière de 20261225020200_decisions_lot6_anonyme.sql (BAR-877).
+-- Revient au vote anonyme du lot 5 (état après 20261225020100_decisions_lot6_nominatif.sql) :
 -- Mentions, Classer et Élimination redeviennent nominatifs seulement.
 --
 -- Préalable : aucune décision anonyme Mentions, Classer ou Élimination, ouverte
@@ -8,8 +8,8 @@
 -- compteurs ne seraient plus ni validés ni comptés. Les traiter d'abord
 -- (suppression, sur décision écrite de Hugo).
 -- Pertes : aucune si le préalable est respecté.
--- Puis : delete from supabase_migrations.schema_migrations where version = '20261224200200';
--- Ensuite seulement, si besoin : 20261224200100_decisions_lot6_nominatif_rollback.sql.
+-- Puis : delete from supabase_migrations.schema_migrations where version = '20261225020200';
+-- Ensuite seulement, si besoin : 20261225020100_decisions_lot6_nominatif_rollback.sql.
 
 begin;
 
@@ -47,7 +47,7 @@ comment on table private.decision_anonymous_tallies is
   'slot 1 à 30 : position de l''option dans la version. Créés à zéro quand la décision '
   'devient anonyme, incrémentés par public.cast_anonymous_ballot, supprimés à la clôture.';
 
--- 2. Fonctions du lot 5 (corps identiques à leur état avant 20261224200200,
+-- 2. Fonctions du lot 5 (corps identiques à leur état avant 20261225020200,
 --    lus dans le catalogue après rejeu des migrations : pg_get_functiondef ;
 --    droits inchangés par CREATE OR REPLACE)
 

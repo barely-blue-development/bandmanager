@@ -25,7 +25,7 @@
 --    puis calcul commun du lot 6 (private.decision_*_result).
 --
 -- Les décisions nominatives et les systèmes du lot 5 ne changent pas.
--- Retour arrière : supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql.
+-- Retour arrière : supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Compteurs

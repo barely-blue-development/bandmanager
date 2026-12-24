@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Tests BAR-877 : Décisions lot 6 côté base, mode ANONYME (migration
-// 20261224200200). Mentions, Classer, Élimination par compteurs additifs :
+// 20261225020200). Mentions, Classer, Élimination par compteurs additifs :
 // vecteurs du cadrage et tirages rejoués en anonyme (= nominatif, aux 1res places
 // près, L6-10), clés exactes de tally (L6-5), compteurs (L6-1, L6-2, R1, K2, K3,
 // C7), validation (L6-3, K1, encodages du plan §5.6-1), attaques (L6-7),
@@ -22,9 +22,9 @@ const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
-const LOT6_ANONYME = '20261224200200_decisions_lot6_anonyme.sql'
+const LOT6_ANONYME = '20261225020200_decisions_lot6_anonyme.sql'
 const AVANT_ANONYME = MIGRATIONS.filter((f) => f < LOT6_ANONYME)
-const RB_ANONYME = read('supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql')
+const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000878${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)
@@ -623,6 +623,47 @@ describe('BAR-877 anonyme : compteurs (création, R1, suppression à la clôture
     const re = (await resultat(db, e))!
     expect([re.verdict, re.voters_count, parLibelle(re.tally.top_option_ids, e)]).toEqual(['selected', 3, ['B']])
     expect(await compteurs(db, e)).toEqual([])
+  })
+
+  it('A1 (xmin) pour les 3 modes de clôture × 3 systèmes : le résultat n’est jamais écrit dans la transaction d’un votant', async () => {
+    // BAR-908 suite 2 : manuelle, à l'échéance et « tous ont participé ». Le
+    // dernier bulletin n'écrit aucun résultat ; le résultat naît dans une autre
+    // transaction que toutes les participations et tous les compteurs.
+    const modes = ['manual', 'auto_deadline', 'auto_all_voted'] as const
+    for (const s of SYSTEMES)
+      for (const m of modes) {
+        const cle = `${s} / ${m}`
+        const d = await creer(db, s, ['A', 'B', 'C'], { autoClose: m === 'auto_all_voted' })
+        const b =
+          s === 'majority_judgment'
+            ? { mentions: { [d.ids.A]: 4, [d.ids.B]: 2, [d.ids.C]: 1 } }
+            : { ranking: [d.ids.A, d.ids.B, d.ids.C] }
+        const votants = m === 'auto_all_voted' ? MEMBRES_ACTIFS : [uid(2), uid(3), uid(4)]
+        for (const u of votants) await voterAnon(db, u, d, b)
+        expect(await resultat(db, d), cle).toBeNull()
+        const xminVotes = new Set([
+          ...(
+            await db.query<{ xmin: string }>(
+              `select xmin::text as xmin from public.decision_participations where decision_id = $1`,
+              [d.id]
+            )
+          ).rows.map((r) => r.xmin),
+          ...(await compteurs(db, d)).map((c) => c.xmin),
+        ])
+        expect(xminVotes.size, cle).toBe(votants.length)
+
+        if (m === 'manual') await fermer(db, U_AUTEUR, d)
+        else {
+          if (m === 'auto_deadline')
+            await db.query(`update public.decisions set deadline = now() - interval '1 minute' where id = $1`, [d.id])
+          expect(await val(db, `select public.decisions_close_due() as v`), cle).toBeGreaterThanOrEqual(1)
+        }
+        const r = (await resultat(db, d))!
+        expect([r.verdict, r.voters_count], cle).toEqual(['selected', votants.length])
+        expect(await val(db, `select close_reason::text as v from public.decision_results where decision_id = $1`, [d.id]), cle).toBe(m)
+        expect([...xminVotes], cle).not.toContain(r.xmin)
+        expect(await compteurs(db, d), cle).toEqual([])
+      }
   })
 
   it('lecture et écriture des compteurs refusées : membre, admin, anon, service_role', async () => {

@@ -343,7 +343,7 @@ describe('BAR-181 : reprise et retour arrière', () => {
     await voter(d, U_A, x, 'approve')
     // Les retours arrière s'appliquent du plus récent au plus ancien : la policy de
     // lecture du lot 6 (BAR-877, L6-9) dépend de voter_email.
-    await d.exec(read('supabase/rollback/20261224200100_decisions_lot6_nominatif_rollback.sql'))
+    await d.exec(read('supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql'))
     await d.exec(ROLLBACK_185)
     await d.exec(ROLLBACK)
     expect(

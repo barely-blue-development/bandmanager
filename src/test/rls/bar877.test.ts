@@ -30,11 +30,11 @@ const SHELL = read('supabase/tests/harness/supabase_shell.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
-const LOT6_NOMINATIF = '20261224200100_decisions_lot6_nominatif.sql'
+const LOT6_NOMINATIF = '20261225020100_decisions_lot6_nominatif.sql'
 const AVANT_LOT6 = MIGRATIONS.filter((f) => f < LOT6_NOMINATIF)
-const RB_NOMINATIF = read('supabase/rollback/20261224200100_decisions_lot6_nominatif_rollback.sql')
-const RB_TYPES = read('supabase/rollback/20261224200000_decisions_lot6_types_rollback.sql')
-const RB_ANONYME = read('supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql')
+const RB_NOMINATIF = read('supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql')
+const RB_TYPES = read('supabase/rollback/20261225020000_decisions_lot6_types_rollback.sql')
+const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000877${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)
@@ -1017,6 +1017,33 @@ describe('BAR-877 L6-9 : pendant le vote, chacun ne lit que son bulletin ; parti
     expect((await lus(uid(4), d)).map((x) => x.voter_email)).toEqual([email(uid(2))])
   })
 
+  it('non-régression : « Pour / Contre » garde son résultat provisoire (bulletins lisibles)', async () => {
+    const id = await as(db, U_AUTEUR, async () =>
+      val<string>(
+        db,
+        `select (public.create_decision(
+           p_title => 'Décision', p_subject => 'question', p_vote_system => 'approve_reject',
+           p_privacy => 'nominative', p_versions => $1::jsonb, p_deadline => $2::timestamptz)).id as v`,
+        [JSON.stringify([{ title: 'Version 1' }]), enJours(7)]
+      )
+    )
+    const d = { id: id!, ...(await versionCourante(db, id!)) }
+    await as(db, uid(2), () => db.query(`select public.cast_decision_vote($1, 'approve', $2)`, [d.id, d.version]))
+    await as(db, uid(3), () => db.query(`select public.cast_decision_vote($1, 'reject', $2)`, [d.id, d.version]))
+    // B (uid 4) et l'admin lisent les deux bulletins pendant le vote, comme avant le lot 6.
+    for (const lecteur of [uid(4), U_ADMIN])
+      expect((await lus(lecteur, d)).map((x) => x.voter_email), lecteur).toEqual([email(uid(2)), email(uid(3))])
+    expect(
+      await as(db, uid(4), () =>
+        val<string>(
+          db,
+          `select string_agg(vote::text, ',' order by voter_email) as v from public.decision_votes where decision_id = $1`,
+          [d.id]
+        )
+      )
+    ).toBe('approve,reject')
+  })
+
   it('anon et membre inactif : rien', async () => {
     const d = await creer(db, 'ranking', ['A', 'B', 'C'])
     await voter(db, uid(2), d, { ranking: [d.ids.C, d.ids.A, d.ids.B] })
@@ -1121,6 +1148,72 @@ describe('BAR-877 L6-9 : pendant le vote, chacun ne lit que son bulletin ; parti
       )
     ).toBe('{postgres=X/postgres,authenticated=X/postgres}')
   })
+})
+
+// ---------------------------------------------------------------------------
+// Realtime (BAR-909 remarque 2, BAR-908 suite 3) : aucune table du module
+// Décisions ni du schéma private dans une publication. Une table publiée
+// enverrait ses lignes (bulletins, participations, compteurs) aux clients
+// abonnés, en dehors des RPC. Ajouter une telle table demande la revue de
+// Charles, puis la mise à jour de ce test.
+// ---------------------------------------------------------------------------
+const PUBLICATION = /\b(?:create|alter)\s+publication\b[\s\S]*?(?:;|$)/gi
+const PUBLICATION_INTERDITE = /\bfor\s+all\s+tables\b|\btables\s+in\s+schema\b|\bdecision\w*|\bprivate\b/i
+
+/** Instructions de publication qui exposeraient le module Décisions ou le schéma private. */
+function publicationsInterdites(sql: string): string[] {
+  const sansCommentaires = sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '')
+  return [...sansCommentaires.matchAll(PUBLICATION)]
+    .map((m) => m[0].replace(/\s+/g, ' ').trim())
+    .filter((x) => PUBLICATION_INTERDITE.test(x))
+}
+
+describe('BAR-877 Realtime : ni bulletins, ni participations, ni compteurs publiés', () => {
+  it('le contrôle détecte les formes à refuser et laisse passer les autres (témoins)', () => {
+    for (const x of [
+      'alter publication supabase_realtime add table public.decision_votes;',
+      'ALTER PUBLICATION supabase_realtime ADD TABLE "decision_participations", public.messages;',
+      'alter publication supabase_realtime set table public.decision_results;',
+      'create publication tout for all tables;',
+      'alter publication supabase_realtime add tables in schema public;',
+      'alter publication supabase_realtime add table private.decision_anonymous_tallies;',
+      "do $$ begin execute 'alter publication supabase_realtime add table public.decision_votes'; end $$;",
+    ])
+      expect(publicationsInterdites(x), x).toHaveLength(1)
+    for (const x of [
+      'alter publication supabase_realtime add table public.messages;',
+      '-- alter publication supabase_realtime add table public.decision_votes;',
+      '/* alter publication supabase_realtime add table public.decision_votes; */',
+      'create table public.publications (id uuid);',
+    ])
+      expect(publicationsInterdites(x), x).toEqual([])
+  })
+
+  it('aucune migration ni aucun retour arrière ne publie une table interdite', () => {
+    const fichiers = [
+      ...MIGRATIONS.map((f) => `supabase/migrations/${f}`),
+      ...readdirSync(join(process.cwd(), 'supabase/rollback'))
+        .filter((f) => f.endsWith('.sql'))
+        .map((f) => `supabase/rollback/${f}`),
+    ]
+    expect(fichiers.length).toBeGreaterThan(20)
+    const trouves = fichiers.flatMap((f) => publicationsInterdites(read(f)).map((x) => `${f} : ${x}`))
+    expect(trouves).toEqual([])
+  })
+
+  it('après le rejeu de toutes les migrations : aucune publication de ces tables', async () => {
+    const db = await base()
+    expect(await val(db, `select count(*)::int as v from pg_publication where puballtables`)).toBe(0)
+    expect(
+      (
+        await db.query(
+          `select pubname, schemaname, tablename from pg_publication_tables
+            where schemaname = 'private' or tablename like 'decision%'`
+        )
+      ).rows
+    ).toEqual([])
+    await db.close()
+  }, 120_000)
 })
 
 // ---------------------------------------------------------------------------
