@@ -405,6 +405,16 @@ describe('AuthContext', () => {
       )
     })
 
+    it('ne ferme que la session de cet appareil (scope local, BAR-843)', async () => {
+      await renderProvider()
+      await act(async () => {
+        await signOut?.()
+      })
+
+      // Sans argument, supabase-js prend `global` : tous les appareils seraient déconnectés.
+      expect(mockState.signOutMock).toHaveBeenCalledWith({ scope: 'local' })
+    })
+
     it('déconnecte quand même si la journalisation échoue', async () => {
       mockState.rpcMock.mockRejectedValueOnce(new Error('réseau'))
       await renderProvider()

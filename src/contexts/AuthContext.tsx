@@ -345,7 +345,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
     await logSignOut()
-    const { error } = await supabase.auth.signOut()
+    // `local` : « Se déconnecter » ne ferme que la session de cet appareil (BAR-843). Sans
+    // argument, supabase-js prend `global` et fermait aussi les autres appareils ; c'est
+    // désormais le rôle du bouton « Se déconnecter de tous les appareils » (Paramètres > Profil).
+    const { error } = await supabase.auth.signOut({ scope: 'local' })
     if (error) throw error
     syncTokenRef.current += 1
     resolvedUserIdRef.current = null
