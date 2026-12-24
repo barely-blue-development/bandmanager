@@ -171,7 +171,11 @@ export interface RankingResult {
   firstPlaces: Record<string, number>
   /** (N−1) × votants. */
   maxPoints: number
-  /** Classement final : groupes d'ex æquo par total de points décroissant. */
+  /**
+   * Classement final (cadrage révision 3, Q4) : groupes d'ex æquo. Le gagnant est seul en tête,
+   * même s'il a été départagé aux 1res places ; les autres suivent par total de points
+   * décroissant, ex æquo dans l'ordre des options. Sans gagnant : groupes par points.
+   */
   ranking: string[][]
 }
 
@@ -191,9 +195,18 @@ export function computeRanking(options: string[], counters: RankCounters): Ranki
   const best = ranking[0]
   const maxFirst = Math.max(...best.map((o) => firstPlaces[o]))
   const top = best.filter((o) => firstPlaces[o] === maxFirst)
-  const verdict: Verdict =
-    top.length === 1 ? { kind: 'winner', option: top[0] } : { kind: 'tie', options: top }
-  return { verdict, voters, points, firstPlaces, maxPoints, ranking }
+  if (top.length !== 1)
+    return { verdict: { kind: 'tie', options: top }, voters, points, firstPlaces, maxPoints, ranking }
+  const winner = top[0]
+  const others = ranking.map((g) => g.filter((o) => o !== winner)).filter((g) => g.length > 0)
+  return {
+    verdict: { kind: 'winner', option: winner },
+    voters,
+    points,
+    firstPlaces,
+    maxPoints,
+    ranking: [[winner], ...others],
+  }
 }
 
 // ---------------------------------------------------------------------------

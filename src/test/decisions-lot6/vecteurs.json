@@ -1,5 +1,5 @@
 {
-  "source": "BAR-874 document « cadrage », révision 2 (Hugo, 24/12), §1 à §4, et arbitrages de BAR-882. Vecteurs vérifiés à la main par Rached (BAR-880). Format : Mentions = pour chaque option, la mention de chaque votant V1…Vn ; Classer/Élimination = un bulletin par votant, de la préférée à la moins aimée. Un cas « aConfirmer » dépend d'une question ouverte du plan de test. Chaque cas respecte B4 (3 à 10 options). Le champ « texte » est la référence d'affichage pour l'écran (Inès, Zoé) et les specs E2E ; l'oracle ne le calcule pas. Les compteurs attendus (par mention, par rang, duels) se déduisent des bulletins avec les fonctions *CountersFromBallots de oracle.ts.",
+  "source": "BAR-874 document « cadrage », révision 3 (Hugo, 24/12), §1 à §4, et arbitrages de BAR-882. Vecteurs vérifiés à la main par Rached (BAR-880). Format : Mentions = pour chaque option, la mention de chaque votant V1…Vn ; Classer/Élimination = un bulletin par votant, de la préférée à la moins aimée. Chaque cas respecte B4 (3 à 10 options). Le champ « texte » est la référence d'affichage pour l'écran (Inès, Zoé) et les specs E2E ; l'oracle ne le calcule pas. Les compteurs attendus (par mention, par rang, duels) se déduisent des bulletins avec les fonctions *CountersFromBallots de oracle.ts.",
   "mentions": [
     {
       "id": "M1",
@@ -176,7 +176,7 @@
     },
     {
       "id": "C2",
-      "regle": "§3 égalité de points départagée par les 1res places",
+      "regle": "§3 égalité de points départagée par les 1res places ; classement révision 3 (Q4) : A seul en tête, puis B et C 2es ex æquo",
       "options": ["A", "B", "C"],
       "bulletins": [
         ["A", "B", "C"],
@@ -188,7 +188,8 @@
         "verdict": { "kind": "winner", "option": "A" },
         "points": { "A": 4, "B": 4, "C": 4 },
         "premieresPlaces": { "A": 2, "B": 1, "C": 1 },
-        "maxPoints": 8
+        "maxPoints": 8,
+        "classement": [["A"], ["B", "C"]]
       }
     },
     {
@@ -319,7 +320,6 @@
     {
       "id": "E4",
       "regle": "§4 égalité pour la dernière place entre 2 options, duel nul : éliminées ensemble ; B gagne sans duel final",
-      "aConfirmer": "Q3",
       "options": ["A", "B", "C"],
       "bulletins": [
         ["B", "A", "C"],
@@ -335,7 +335,6 @@
     {
       "id": "E5",
       "regle": "§4 égalité pour la dernière place entre 3 options (sur 4) : éliminées ensemble",
-      "aConfirmer": "Q3",
       "options": ["A", "B", "C", "D"],
       "bulletins": [
         ["C", "D", "A", "B"],
