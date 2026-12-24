@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '../../../contexts/AuthContext'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Switch } from '../../../components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
+import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover'
 import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import type { AppUser } from '@/lib/app-users'
 import { MEMBER_COLOR_PRESETS } from '@/lib/member-colors'
-import { nameInitials } from '@/lib/utils'
+import { cn, nameInitials } from '@/lib/utils'
 
 type UserRole = 'admin' | 'member'
+
+/** Cible tactile de 44 px autour d'une pastille plus petite (BAR-891). */
+const COLOR_TARGET =
+  'group flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function ColorPicker({
   color,
@@ -23,42 +28,36 @@ function ColorPicker({
   disabled: boolean
 }) {
   const [isOpen, setIsOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const customId = useId()
   const currentColor = color || '#6366f1'
 
-  useEffect(() => {
-    if (!isOpen) return
-    const handleClickOutside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        setIsOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [isOpen])
-
+  // Popover de shadcn : fermeture par Échap ou en touchant à côté, focus rendu au
+  // déclencheur, panneau gardé dans l'écran à 375 px.
   return (
-    <div className="relative" ref={ref}>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={() => !disabled && setIsOpen((v) => !v)}
-        className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-background shadow-sm ring-1 ring-border transition-all hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-40"
-        style={{ backgroundColor: currentColor }}
-        title={disabled ? 'Seul un administrateur peut modifier la couleur' : 'Choisir une couleur'}
-        aria-label="Sélecteur de couleur"
-      >
-        {!color && !disabled && (
-          <Palette className="h-3.5 w-3.5 text-white/80" />
-        )}
-      </button>
-
-      {isOpen && (
-        <div className="absolute right-0 z-50 mt-2 w-48 rounded-xl border bg-popover p-3 shadow-lg">
-          <p className="mb-2 text-xs font-medium text-muted-foreground">Couleur du membre</p>
-          <div className="grid grid-cols-6 gap-1.5">
-            {/* Préréglages partagés avec la page Profil, qui affiche leur nom (BAR-843). */}
-            {MEMBER_COLOR_PRESETS.map((preset) => (
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          className={cn(COLOR_TARGET, 'disabled:cursor-not-allowed disabled:opacity-40')}
+          title={disabled ? 'Seul un administrateur peut modifier la couleur' : 'Choisir une couleur'}
+          aria-label="Sélecteur de couleur"
+        >
+          <span
+            className="flex h-8 w-8 items-center justify-center rounded-full border-2 border-background shadow-sm ring-1 ring-border transition-transform group-hover:scale-110 group-disabled:scale-100"
+            style={{ backgroundColor: currentColor }}
+          >
+            {!color && !disabled && <Palette className="h-3.5 w-3.5 text-white/80" aria-hidden="true" />}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" collisionPadding={8} className="w-auto rounded-xl p-3">
+        <p className="mb-1 text-xs font-medium text-muted-foreground">Couleur du membre</p>
+        <div className="grid grid-cols-6">
+          {/* Préréglages partagés avec la page Profil, qui affiche leur nom (BAR-843). */}
+          {MEMBER_COLOR_PRESETS.map((preset) => {
+            const selected = preset.hex === currentColor
+            return (
               <button
                 key={preset.hex}
                 type="button"
@@ -66,30 +65,38 @@ function ColorPicker({
                   onChange(preset.hex)
                   setIsOpen(false)
                 }}
-                className="h-6 w-6 rounded-full border-2 transition-all hover:scale-125 focus:outline-none"
-                style={{
-                  backgroundColor: preset.hex,
-                  borderColor: preset.hex === currentColor ? 'white' : 'transparent',
-                  boxShadow: preset.hex === currentColor ? `0 0 0 2px ${preset.hex}` : 'none',
-                }}
+                className={COLOR_TARGET}
                 title={preset.name}
                 aria-label={`Couleur ${preset.name}`}
-              />
-            ))}
-          </div>
-          <div className="mt-2 flex items-center gap-2">
-            <label className="text-xs text-muted-foreground">Personnalisée</label>
-            <input
-              type="color"
-              value={currentColor}
-              onChange={(e) => onChange(e.target.value)}
-              className="h-6 w-8 cursor-pointer rounded border-0 bg-transparent p-0"
-              title="Couleur personnalisée"
-            />
-          </div>
+                aria-pressed={selected}
+              >
+                <span
+                  className="h-8 w-8 rounded-full border-2 transition-transform group-hover:scale-110"
+                  style={{
+                    backgroundColor: preset.hex,
+                    borderColor: selected ? 'white' : 'transparent',
+                    boxShadow: selected ? `0 0 0 2px ${preset.hex}` : 'none',
+                  }}
+                />
+              </button>
+            )
+          })}
         </div>
-      )}
-    </div>
+        <div className="mt-1 flex items-center gap-2">
+          <label htmlFor={customId} className="text-xs text-muted-foreground">
+            Personnalisée
+          </label>
+          <input
+            id={customId}
+            type="color"
+            value={currentColor}
+            onChange={(e) => onChange(e.target.value)}
+            className="h-11 w-11 cursor-pointer rounded border-0 bg-transparent p-0"
+            title="Couleur personnalisée"
+          />
+        </div>
+      </PopoverContent>
+    </Popover>
   )
 }
 
