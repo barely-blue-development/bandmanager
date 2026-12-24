@@ -369,8 +369,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAppUser(null)
       return
     }
-    // Chargé à la demande : le module (et celui des notifications push) reste hors du
-    // chunk d'entrée, il ne sert qu'à la page Profil.
+    // Import dynamique : le module (et celui des notifications push) reste hors du chunk
+    // d'entrée. La page Profil, seule à s'en servir, l'importe aussi (`SignOutEverywhereError`) :
+    // son petit chunk se charge donc avec elle, pas au clic sur le bouton.
     const { signOutEverywhere: run } = await import('@/lib/sign-out-everywhere')
     await run(options)
     syncTokenRef.current += 1

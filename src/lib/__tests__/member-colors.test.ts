@@ -1,6 +1,6 @@
 // BAR-843 : nom des couleurs de membre (spec BAR-838 § 6), partagé par Profil et Utilisateurs.
 import { describe, expect, it } from 'vitest'
-import { CUSTOM_COLOR_NAME, MEMBER_COLOR_PRESETS, memberColorName } from '../member-colors'
+import { CUSTOM_COLOR_NAME, MEMBER_COLOR_PRESETS, memberColorName, normalizeMemberColor } from '../member-colors'
 
 describe('memberColorName', () => {
   it.each([
@@ -39,5 +39,22 @@ describe('memberColorName', () => {
     expect(MEMBER_COLOR_PRESETS).toHaveLength(12)
     expect(new Set(MEMBER_COLOR_PRESETS.map((p) => p.hex)).size).toBe(12)
     expect(new Set(MEMBER_COLOR_PRESETS.map((p) => p.name)).size).toBe(12)
+  })
+})
+
+describe('normalizeMemberColor', () => {
+  it('ramène le hex en minuscules, sans espaces, pour le comparer aux préréglages', () => {
+    expect(normalizeMemberColor(' #6366F1 ')).toBe('#6366f1')
+    expect(normalizeMemberColor('#3b82f6')).toBe('#3b82f6')
+  })
+
+  it('sans couleur : null', () => {
+    expect(normalizeMemberColor(null)).toBeNull()
+    expect(normalizeMemberColor(undefined)).toBeNull()
+    expect(normalizeMemberColor('   ')).toBeNull()
+  })
+
+  it('tous les préréglages sont déjà sous leur forme normalisée', () => {
+    for (const preset of MEMBER_COLOR_PRESETS) expect(normalizeMemberColor(preset.hex)).toBe(preset.hex)
   })
 })

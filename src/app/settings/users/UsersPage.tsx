@@ -9,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/
 import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
 import type { AppUser } from '@/lib/app-users'
-import { MEMBER_COLOR_PRESETS } from '@/lib/member-colors'
+import { MEMBER_COLOR_PRESETS, normalizeMemberColor } from '@/lib/member-colors'
 import { cn, nameInitials } from '@/lib/utils'
 
 type UserRole = 'admin' | 'member'
@@ -29,7 +29,8 @@ function ColorPicker({
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const customId = useId()
-  const currentColor = color || '#6366f1'
+  // Même normalisation que la page Profil : `#6366F1` coche bien la pastille Indigo.
+  const currentColor = normalizeMemberColor(color) ?? '#6366f1'
 
   // Popover de shadcn : fermeture par Échap ou en touchant à côté, focus rendu au
   // déclencheur, panneau gardé dans l'écran à 375 px.

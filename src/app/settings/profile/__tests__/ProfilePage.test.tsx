@@ -86,8 +86,8 @@ function setDesktop(matches: boolean) {
   )
 }
 
-function renderProfile(path = '/settings/profile') {
-  return render(
+function profileTree(path = '/settings/profile') {
+  return (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/settings/profile/*" element={<ProfileRoutes />} />
@@ -96,6 +96,10 @@ function renderProfile(path = '/settings/profile') {
       </Routes>
     </MemoryRouter>
   )
+}
+
+function renderProfile(path = '/settings/profile') {
+  return render(profileTree(path))
 }
 
 const row = (name: string) => screen.getByTestId(`profile-row-${name}`)
@@ -211,6 +215,27 @@ describe('Page Profil (écrans 01 à 03)', () => {
     await waitFor(() => expect(row('previous-login')).toHaveTextContent('Indisponible'))
     await waitFor(() => expect(row('notifications')).toHaveTextContent('Indisponible'))
     expect(row('name')).toHaveTextContent('Max')
+  })
+
+  it('changement de compte : la connexion précédente de l’ancien compte ne reste pas affichée', async () => {
+    const previous = '2026-12-20T21:14:00.000Z'
+    mocks.fetchPreviousLogin.mockResolvedValueOnce(previous)
+    const view = renderProfile()
+    const shown = formatPreviousLogin(previous).replace(/\s+/g, ' ')
+    await waitFor(() => expect(row('previous-login')).toHaveTextContent(shown))
+
+    // Autre compte : sa réponse n'est pas encore arrivée.
+    let resolve: (value: string | null) => void = () => {}
+    mocks.fetchPreviousLogin.mockReturnValueOnce(new Promise<string | null>((r) => (resolve = r)))
+    auth.appUser = { ...MAX, email: 'lea@exemple.fr', name: 'Léa' }
+    view.rerender(profileTree())
+
+    expect(row('previous-login')).toHaveTextContent('Chargement…')
+    expect(row('previous-login')).not.toHaveTextContent(shown)
+    expect(mocks.fetchPreviousLogin).toHaveBeenLastCalledWith('lea@exemple.fr')
+
+    await act(async () => resolve(null))
+    expect(row('previous-login')).toHaveTextContent('Aucune')
   })
 
   it('les routes inconnues du profil reviennent à la page', () => {

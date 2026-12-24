@@ -31,11 +31,19 @@ export const MEMBER_COLOR_PRESETS: readonly MemberColorPreset[] = [
 export const CUSTOM_COLOR_NAME = 'Personnalisée'
 
 /**
+ * Couleur de membre comparable aux préréglages : hex sans espaces et en minuscules,
+ * `null` sans couleur. La base accepte n'importe quelle casse (`#6366F1`).
+ */
+export function normalizeMemberColor(color: string | null | undefined): string | null {
+  return color?.trim().toLowerCase() || null
+}
+
+/**
  * Nom affiché d'une couleur de membre : celui du préréglage (sans tenir compte de la
  * casse ni des espaces), « Personnalisée » pour tout autre hex, `null` sans couleur.
  */
 export function memberColorName(color: string | null | undefined): string | null {
-  const hex = color?.trim().toLowerCase()
+  const hex = normalizeMemberColor(color)
   if (!hex) return null
   return MEMBER_COLOR_PRESETS.find((preset) => preset.hex === hex)?.name ?? CUSTOM_COLOR_NAME
 }

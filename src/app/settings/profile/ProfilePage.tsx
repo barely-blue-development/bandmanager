@@ -53,26 +53,32 @@ const isPlainClick = (event: MouseEvent) =>
 
 type Loadable<T> = { status: 'loading' } | { status: 'error' } | { status: 'ready'; value: T }
 
-/** Donnée chargée à part de la page, relue quand `key` change (`null` : rien à charger). */
+const LOADING: Loadable<never> = { status: 'loading' }
+
+/**
+ * Donnée chargée à part de la page, relue quand `key` change (`null` : rien à charger).
+ * Le résultat est rangé avec sa clé : quand `key` change (autre compte), l'ancienne valeur
+ * disparaît et la ligne repasse en chargement jusqu'à la réponse pour la nouvelle clé.
+ */
 function useLoadable<T>(key: string | null, load: (key: string) => Promise<T>, context: string): Loadable<T> {
-  const [state, setState] = useState<Loadable<T>>({ status: 'loading' })
+  const [result, setResult] = useState<{ key: string; state: Loadable<T> } | null>(null)
   useEffect(() => {
     if (key === null) return
     let cancelled = false
     load(key).then(
       (value) => {
-        if (!cancelled) setState({ status: 'ready', value })
+        if (!cancelled) setResult({ key, state: { status: 'ready', value } })
       },
       (error) => {
         console.error(`[Profil] ${context} indisponible`, error)
-        if (!cancelled) setState({ status: 'error' })
+        if (!cancelled) setResult({ key, state: { status: 'error' } })
       }
     )
     return () => {
       cancelled = true
     }
   }, [key, load, context])
-  return state
+  return result !== null && result.key === key ? result.state : LOADING
 }
 
 /** Valeur chargée à part : barre de squelette, puis la valeur, ou « Indisponible » (écran 05). */

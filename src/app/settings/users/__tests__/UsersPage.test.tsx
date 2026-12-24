@@ -73,6 +73,21 @@ describe('UsersPage, couleur des membres', () => {
     expect(screen.getByRole('button', { name: 'Couleur Indigo' })).toHaveAttribute('aria-pressed', 'false')
   })
 
+  it('une couleur enregistrée en majuscules coche aussi son préréglage, comme le nom sur le profil', async () => {
+    mocks.order.mockResolvedValue({
+      data: [
+        { email: 'max@exemple.fr', name: 'Max', role: 'member', is_active: true, color: ' #3B82F6 ', created_at: null, updated_at: null },
+      ],
+      error: null,
+    })
+    const user = userEvent.setup()
+    render(<UsersPage />)
+    await openPicker(user)
+
+    expect(screen.getByRole('button', { name: 'Couleur Bleu' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Personnalisée')).toHaveValue('#3b82f6')
+  })
+
   it('choisir une couleur l’enregistre et referme le sélecteur', async () => {
     const user = userEvent.setup()
     render(<UsersPage />)
