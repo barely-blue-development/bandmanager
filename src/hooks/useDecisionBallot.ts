@@ -10,7 +10,7 @@ import {
   isBallotEmpty,
   type Ballot,
   type BallotProgress,
-  type OptionSystem,
+  type BallotSystem,
 } from '@/lib/decision-systems'
 import {
   MESSAGE_DECISION_CLOSE,
@@ -38,7 +38,7 @@ interface Options {
   decisionId: string | undefined
   userId: string | undefined
   versionId: string | null
-  system: OptionSystem
+  system: BallotSystem
   optionIds: readonly string[]
   allowMultiple: boolean
   /** Bulletin connu du serveur pour la dernière version (vide si pas de vote). */
@@ -50,7 +50,8 @@ interface Options {
 export interface DecisionBallotState {
   /**
    * Enregistrement à chaque tap (Disponibilités, Noter — règles de verdict rév. 2, BAR-203) :
-   * pas de bouton « Valider », un bulletin partiel est accepté. Faux pour Choisir une option.
+   * pas de bouton « Valider », un bulletin partiel est accepté. Faux pour Choisir une option
+   * et pour les systèmes du lot 6 (bulletin complet envoyé par « Valider mon vote », B3).
    */
   instant: boolean
   /** Bulletin affiché (saisie en cours, ou bulletin enregistré hors modification). */
@@ -109,7 +110,7 @@ export function useDecisionBallot({
   serverBallot,
   onChanged,
 }: Options): DecisionBallotState {
-  const instant = system !== 'choice'
+  const instant = system === 'availability' || system === 'rating'
   const [confirmed, setConfirmed] = useState<Ballot>(serverBallot)
   const [syncedFrom, setSyncedFrom] = useState<Ballot>(serverBallot)
   const [draft, setDraft] = useState<Ballot>(serverBallot)
@@ -255,7 +256,8 @@ export function useDecisionBallot({
       onChanged?.()
     } catch (err) {
       const refusal = refusDecision(err) ?? undefined
-      setFailure({ action: 'vote', refusal })
+      // Le bulletin composé reste à l'écran (parcours de Zoé BAR-875, lot 6) : seul le message change.
+      setFailure({ action: 'vote', refusal, offline: messageErreurDecision(err) === MESSAGE_RESEAU })
       if (votesFermes(refusal)) onChanged?.()
     } finally {
       busy.current = false

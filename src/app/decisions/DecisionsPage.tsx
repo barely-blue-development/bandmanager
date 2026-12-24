@@ -16,6 +16,7 @@ import {
   groupDecisionsForUser,
   listAllDecisionVotes,
   listDecisionResults,
+  listDecisionVoters,
   listDecisions,
   listMyDecisionVoteHistory,
   TEMPLATE_CONFIG,
@@ -32,6 +33,7 @@ import {
   type DecisionParticipationSummary,
 } from '@/lib/decision-participations'
 import { messageErreurDecision } from '@/lib/decision-errors'
+import { isPreferenceSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DecisionCard } from './DecisionCard'
@@ -53,6 +55,9 @@ export default function DecisionsPage() {
   const [votedBefore, setVotedBefore] = useState<Set<string>>(new Set())
   // Lot 5 (BAR-413) : votes anonymes, qui a voté (jamais quoi).
   const [participations, setParticipations] = useState<DecisionParticipationSummary[]>([])
+  // Lot 6 (B7) : Mentions, Classer, Élimination en nominatif ouvert — la base ne renvoie que ton
+  // bulletin ; « 3/5 ont voté » vient de decision_voters (qui a voté, jamais quoi).
+  const [voterLists, setVoterLists] = useState<Map<string, string[]>>(new Map())
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -75,7 +80,8 @@ export default function DecisionsPage() {
       setLoadError(null)
       try {
         const [d, v, m] = await Promise.all([listDecisions(), listAllDecisionVotes(), listActiveMembers()])
-        const [pa, [r, h]] = await Promise.all([
+        const preferenceOpen = d.filter((x) => x.privacy !== 'anonymous' && x.status !== 'closed' && isPreferenceSystem(x.vote_system))
+        const [pa, [r, h], vl] = await Promise.all([
           // Vote anonyme : la participation remplace les votes. Bloquante comme eux : sans elle,
           // une décision déjà votée s'afficherait « À voter ». Une seule requête de plus, et
           // seulement s'il existe une décision anonyme.
@@ -85,9 +91,19 @@ export default function DecisionsPage() {
             listDecisionResults(),
             userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
           ]),
+          // Non bloquant : sans la liste, la carte compte les bulletins lisibles (le tien).
+          Promise.allSettled(preferenceOpen.map((x) => listDecisionVoters(x.id))),
         ])
         if (cancelled) return
         setParticipations(pa)
+        setVoterLists(
+          new Map(
+            preferenceOpen.flatMap((x, i) => {
+              const res = vl[i]
+              return res?.status === 'fulfilled' ? [[x.id, res.value] as const] : []
+            })
+          )
+        )
         setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
         setVotedBefore(new Set((h.status === 'fulfilled' ? h.value : []).map((x) => x.decision_id)))
         setDecisions(d)
@@ -162,9 +178,14 @@ export default function DecisionsPage() {
   const renderCard = (d: Decision, highlight = false) => {
     const anonymous = d.privacy === 'anonymous'
     const parts = participationsByDecision.get(d.id) ?? []
+    const voters = voterLists.get(d.id)
     const p = anonymous
       ? computeParticipation(members.members, participationsAsVotes(parts), true)
-      : computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
+      : computeParticipation(
+          members.members,
+          voters ? voters.map((email) => ({ user_id: '', voter_email: email, vote: null })) : (votesByDecision.get(d.id) ?? []),
+          members.identitiesComplete
+        )
     const mine = anonymous ? null : ((votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null)
     const result = results.get(d.id) ?? null
     return (

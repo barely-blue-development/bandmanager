@@ -31,6 +31,7 @@ import {
   listDecisionComments,
   listDecisionVersions,
   listDecisionVoteHistory,
+  listDecisionVoters,
   listDecisionVotes,
   type Decision,
   type DecisionComment,
@@ -43,7 +44,9 @@ import { messageErreurDecision } from '@/lib/decision-errors'
 import {
   decodeBallot,
   isAnonymousSystem,
+  isBallotEmpty,
   isOptionSystem,
+  isPreferenceSystem,
   listDecisionOptions,
   provisionalTally,
   type DecisionOption,
@@ -58,10 +61,13 @@ import {
 import { resultRows, votersLabel } from '../decision-results-ui'
 import { OptionResults } from './OptionResults'
 import { OptionVoteSection } from './OptionVoteSection'
+import { PreferenceVoteSection } from './PreferenceVoteSection'
+import { isPreferenceBallot, preferenceBallotLine } from './ballots/preference-ballot'
+import type { EachVoteLine } from './PreferenceResults'
 import { AddVersionDialog, type VersionDraft } from '../AddVersionDialog'
 import { AnonymousNotice } from '../AnonymousNotice'
 import { ConfirmDialog } from '../ConfirmDialog'
-import { formatDeadline, isDeadlineSoon, isDeadlinePassed } from '../decision-ui'
+import { ANONYMOUS_LABELS, formatDeadline, isDeadlineSoon, isDeadlinePassed } from '../decision-ui'
 import { DecisionActionsMenu } from './DecisionActionsMenu'
 import { DecisionComments } from './DecisionComments'
 import { DecisionHeader } from './DecisionHeader'
@@ -78,6 +84,14 @@ import { lazyNamedPage } from '@/lib/lazy-page'
 
 // Lot 4 (BAR-214) : fiche d'une publication, chargée seulement pour ce système de vote.
 const PublicationDetail = lazyNamedPage(() => import('../publication/PublicationDetail'), 'PublicationDetail')
+
+/**
+ * Lot 6 en nominatif, décision ouverte : la base ne renvoie que ton bulletin (L6-9, B7) ; la
+ * participation se lit par la RPC decision_voters (qui a voté, jamais quoi).
+ */
+function needsVoterList(d: Decision | null | undefined): boolean {
+  return !!d && d.privacy !== 'anonymous' && d.status !== 'closed' && isPreferenceSystem(d.vote_system)
+}
 
 function errorToast(e: unknown) {
   toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
@@ -121,6 +135,9 @@ export default function DecisionDetailPage() {
   const [optionsError, setOptionsError] = useState(false)
   // Lot 5 (BAR-413) : vote anonyme, qui a voté (jamais quoi).
   const [participations, setParticipations] = useState<DecisionParticipationRow[]>([])
+  // Lot 6 (B7) : Mentions, Classer, Élimination en nominatif ouvert — qui a voté, sans le bulletin
+  // (RPC decision_voters) ; `null` si la liste n'a pas pu être lue.
+  const [voterEmails, setVoterEmails] = useState<string[] | null>(null)
   // « Réessayer » sur un bloc en erreur (options, verdict) : relecture en cours (BAR-174).
   const [isRetrying, setIsRetrying] = useState(false)
 
@@ -154,16 +171,18 @@ export default function DecisionDetailPage() {
         // Le résultat figé et l'historique ne bloquent pas la fiche : en cas d'échec,
         // le verdict affiche « Impossible d'afficher le résultat » (jamais un verdict par défaut).
         // Vote anonyme : sans la participation, on ne saurait pas si tu as voté → erreur de fiche.
-        const [[r, h, o], parts] = await Promise.all([
+        const [[r, h, o, vr], parts] = await Promise.all([
           Promise.allSettled([
             d?.status === 'closed' ? getDecisionResult(id) : Promise.resolve(null),
             listDecisionVoteHistory(id),
             listDecisionOptions(id),
+            needsVoterList(d) ? listDecisionVoters(id) : Promise.resolve(null),
           ]),
           d?.privacy === 'anonymous' ? listDecisionParticipations(id) : Promise.resolve([]),
         ])
         if (cancelled) return
         setParticipations(parts)
+        setVoterEmails(vr.status === 'fulfilled' ? vr.value : null)
         setOptions(o.status === 'fulfilled' ? o.value : [])
         setOptionsError(o.status === 'rejected')
         setResult(r.status === 'fulfilled' ? r.value : null)
@@ -199,16 +218,18 @@ export default function DecisionDetailPage() {
   const reloadVotes = useCallback(async () => {
     if (!id) return
     const seq = ++reloadSeq.current
-    const [vt, d, v, h, o, p] = await Promise.allSettled([
+    const [vt, d, v, h, o, p, vr] = await Promise.allSettled([
       listDecisionVotes(id),
       getDecision(id),
       listDecisionVersions(id),
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
       isAnonymous ? listDecisionParticipations(id) : Promise.resolve(null),
+      needsVoterList(decision) ? listDecisionVoters(id) : Promise.resolve(null),
     ])
     if (seq !== reloadSeq.current) return
     if (p.status === 'fulfilled' && p.value) setParticipations(p.value)
+    if (vr.status === 'fulfilled' && vr.value) setVoterEmails(vr.value)
     if (o.status === 'fulfilled') {
       setOptions(o.value)
       setOptionsError(false)
@@ -234,7 +255,7 @@ export default function DecisionDetailPage() {
         }
       }
     }
-  }, [id, versions, isAnonymous])
+  }, [id, versions, isAnonymous, decision])
 
   // Réponse inconnue après un envoi anonyme : ma participation existe-t-elle ? (`null` : illisible)
   const recheckParticipation = useCallback(async () => {
@@ -281,20 +302,30 @@ export default function DecisionDetailPage() {
   )
   // Systèmes à options (lot 3) : la valeur `vote` n'y a pas de sens, on ne l'affiche pas.
   const optionSystem = decision && isOptionSystem(decision.vote_system) ? decision.vote_system : null
+  // Lot 6 : Mentions, Classer, Élimination (bulletin complet, aucun résultat avant la clôture, B7).
+  const preferenceSystem = decision && isPreferenceSystem(decision.vote_system) ? decision.vote_system : null
+  const ballotSystem = optionSystem ?? preferenceSystem
   const allowMultiple = !!decision?.allow_multiple
   const latestOptions = useMemo(() => options.filter((o) => o.version_id === latestVersion?.id), [options, latestVersion])
+  // Lot 6 nominatif ouvert : la base ne renvoie que ton bulletin (L6-9) ; qui a voté vient de
+  // decision_voters. Si la liste n'a pas pu être lue, on se rabat sur les bulletins lisibles.
+  const voterRows = useMemo(
+    () =>
+      preferenceSystem && voterEmails && decision?.status !== 'closed'
+        ? voterEmails.map((email) => ({ user_id: '', voter_email: email, vote: null }))
+        : votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })),
+    [preferenceSystem, voterEmails, decision?.status, votes]
+  )
   const participation = useMemo(
     () =>
       isAnonymous
         ? // Vote anonyme : une ligne par votant, rattachée à son e-mail de membre, sans valeur.
           computeParticipation(activeMembers.members, participationsAsVotes(participations), true)
-        : computeParticipation(
-            activeMembers.members,
-            optionSystem ? votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })) : votes,
-            activeMembers.identitiesComplete
-          ),
-    [activeMembers, votes, optionSystem, isAnonymous, participations]
+        : computeParticipation(activeMembers.members, ballotSystem ? voterRows : votes, activeMembers.identitiesComplete),
+    [activeMembers, votes, ballotSystem, voterRows, isAnonymous, participations]
   )
+  // Votes de la dernière version : bulletins lisibles, ou votants du lot 6 nominatif (B7).
+  const currentVoteCount = preferenceSystem && !isAnonymous ? participation.voted : votes.length
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
     for (const v of votes) counts[v.vote]++
@@ -316,14 +347,14 @@ export default function DecisionDetailPage() {
     [votes, user, memberEmail]
   )
   const serverBallot = useMemo(
-    () => decodeBallot(optionSystem ?? 'availability', myChoice, optionIds),
-    [optionSystem, myChoice, optionIds]
+    () => decodeBallot(ballotSystem ?? 'availability', myChoice, optionIds),
+    [ballotSystem, myChoice, optionIds]
   )
   const ballotState = useDecisionBallot({
     decisionId: id,
     userId: user?.id,
     versionId: latestVersion?.id ?? null,
-    system: optionSystem ?? 'availability',
+    system: ballotSystem ?? 'availability',
     optionIds,
     allowMultiple,
     serverBallot,
@@ -367,7 +398,7 @@ export default function DecisionDetailPage() {
   // Ton dernier vote sur une version antérieure, quand tu n'as pas encore revoté (BAR-141).
   const previousVote = useMemo(() => {
     // Bandeau « revote » : Pour / Contre seulement (il cite la valeur du vote précédent).
-    if (!user || !latestVersion || serverVote || optionSystem) return null
+    if (!user || !latestVersion || serverVote || ballotSystem) return null
     const numberById = new Map(versions.map((v) => [v.id, v.version_number]))
     let best: { vote: DecisionVoteValue; version: number; versionId: string } | null = null
     for (const v of voteHistory) {
@@ -376,7 +407,26 @@ export default function DecisionDetailPage() {
       if (n !== undefined && (!best || n > best.version)) best = { vote: v.vote, version: n, versionId: v.version_id }
     }
     return best
-  }, [user, memberEmail, latestVersion, serverVote, optionSystem, versions, voteHistory])
+  }, [user, memberEmail, latestVersion, serverVote, ballotSystem, versions, voteHistory])
+
+  // « Voir le vote de chacun » (parcours de Zoé BAR-875 §5.4) : décision close et nominative
+  // seulement (C10-b) ; après la clôture, la base laisse lire tous les bulletins (L6-9).
+  const eachVote = useMemo<EachVoteLine[]>(() => {
+    if (!preferenceSystem || isAnonymous || decision?.status !== 'closed' || !result) return []
+    const frozen = options.filter((o) => !result.version_id || o.version_id === result.version_id)
+    const ids = frozen.map((o) => o.id)
+    const nameByEmail = new Map(activeMembers.members.map((m) => [m.email, m.name]))
+    const lines: EachVoteLine[] = []
+    for (const v of votes) {
+      if (result.version_id && v.version_id !== result.version_id) continue
+      const ballot = decodeBallot(preferenceSystem, v.choice, ids)
+      if (!isPreferenceBallot(ballot) || isBallotEmpty(ballot)) continue
+      const name =
+        (v.voter_email && nameByEmail.get(v.voter_email)) || userById.get(v.user_id)?.name || v.voter_email || 'Ancien membre'
+      lines.push({ key: v.id, name, line: preferenceBallotLine(ballot, frozen) })
+    }
+    return lines.sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+  }, [preferenceSystem, isAnonymous, decision?.status, result, options, votes, activeMembers, userById])
 
   // Clôture manuelle définitive (BAR-140) : la base fige le résultat et le renvoie.
   const closeNow = async () => {
@@ -439,7 +489,7 @@ export default function DecisionDetailPage() {
       // Les votes de la version précédente ne comptent plus (BAR-140).
       toast({
         title: `Version ${newVersion.version_number} publiée`,
-        description: votes.length > 0 ? 'Votes remis à zéro.' : undefined,
+        description: currentVoteCount > 0 ? 'Votes remis à zéro.' : undefined,
       })
       setIsAddVersionOpen(false)
       setActiveVersionId(newVersion.id)
@@ -524,6 +574,8 @@ export default function DecisionDetailPage() {
   // Décision close : le système affiché est celui du résultat figé (une décision « date »
   // reprise et close garde son verdict Pour / Contre d'origine, BAR-163).
   const shownSystem = isClosed ? (result && isOptionSystem(result.vote_system) ? result.vote_system : null) : optionSystem
+  // Lot 6 : sans résultat lisible, la section affiche « Impossible d'afficher le résultat ».
+  const shownPreference = isClosed && result && isPreferenceSystem(result.vote_system) ? result.vote_system : preferenceSystem
 
   const showPreviousVersion = () => {
     if (!previousVote) return
@@ -585,6 +637,22 @@ export default function DecisionDetailPage() {
             onRetry={() => void retryReload()}
           />
         </>
+      ) : shownPreference ? (
+        <PreferenceVoteSection
+          system={shownPreference}
+          options={options}
+          latestOptions={latestOptions}
+          optionsError={optionsError}
+          isClosed={isClosed}
+          result={result}
+          closedByName={result?.closed_by ? (userById.get(result.closed_by)?.name ?? null) : null}
+          ballotState={ballotState}
+          votesClosed={votesClosed}
+          versionNumber={versions.length > 1 ? (latestVersion?.version_number ?? null) : null}
+          eachVote={eachVote}
+          retrying={isRetrying}
+          onRetry={() => void retryReload()}
+        />
       ) : shownSystem && optionsError ? (
         <OptionsLoadError retrying={isRetrying} onRetry={() => void retryReload()} />
       ) : shownSystem ? (
@@ -625,6 +693,11 @@ export default function DecisionDetailPage() {
           {!isClosed && isAnonymous ? (
             // Aucun chiffre avant la clôture en anonyme (spec Susan BAR-409 §5.2).
             <AnonymousResultPending voters={participation.voted} />
+          ) : !isClosed && preferenceSystem ? (
+            // Lot 6 : rien avant la clôture, même en nominatif (B7, C10 mot pour mot, sans ligne du seuil).
+            <p className="text-sm text-muted-foreground" data-testid="result-pending">
+              {ANONYMOUS_LABELS.resultPending}
+            </p>
           ) : (
             !isClosed &&
             !(optionSystem && optionsError) &&
@@ -684,8 +757,8 @@ export default function DecisionDetailPage() {
         versionNumber={(latestVersion?.version_number ?? 0) + 1}
         onSubmit={submitVersion}
         isSubmitting={isSavingVersion}
-        currentVotes={votes.length}
-        optionSystem={optionSystem}
+        currentVotes={currentVoteCount}
+        optionSystem={ballotSystem}
         currentOptions={latestOptions}
       />
 

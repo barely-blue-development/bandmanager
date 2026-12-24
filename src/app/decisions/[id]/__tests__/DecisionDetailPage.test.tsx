@@ -13,6 +13,9 @@ const getDecisionResult = vi.fn()
 const closeDecision = vi.fn()
 const listDecisionVotes = vi.fn()
 const listDecisionVoteHistory = vi.fn()
+// Lot 6 (BAR-879) : qui a voté en nominatif ouvert (RPC decision_voters), membres actifs.
+const listDecisionVoters = vi.fn()
+const listActiveMembers = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
@@ -24,12 +27,13 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
   listDecisionVoteHistory: (...args: unknown[]) => listDecisionVoteHistory(...args),
   getDecisionResult: (...args: unknown[]) => getDecisionResult(...args),
   closeDecision: (...args: unknown[]) => closeDecision(...args),
+  listDecisionVoters: (...args: unknown[]) => listDecisionVoters(...args),
   listDecisionComments: () => Promise.resolve([]),
 }))
 vi.mock('@/lib/app-users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/app-users')>()),
   listAppUsersWithAuthUid: () => Promise.resolve([]),
-  listActiveMembers: () => Promise.resolve({ members: [], identitiesComplete: true }),
+  listActiveMembers: (...args: unknown[]) => listActiveMembers(...args),
 }))
 // Lot 3 (BAR-169) : options des systèmes Disponibilités / Choisir / Noter.
 const listDecisionOptions = vi.fn()
@@ -97,6 +101,8 @@ beforeEach(() => {
   listDecisionVoteHistory.mockReset().mockResolvedValue([])
   listDecisionOptions.mockReset().mockResolvedValue([])
   castDecisionBallot.mockReset().mockResolvedValue(undefined)
+  listDecisionVoters.mockReset().mockResolvedValue([])
+  listActiveMembers.mockReset().mockResolvedValue({ members: [], identitiesComplete: true })
 })
 
 const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
@@ -547,5 +553,89 @@ describe('DecisionDetailPage — template_type absent (BAR-198)', () => {
     getDecision.mockResolvedValue({ ...decision, template_type: null, subject: null } as unknown as Decision)
     await renderPage()
     expect(screen.queryByTestId('decision-kind')).toBeNull()
+  })
+})
+
+describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879)', () => {
+  const songs = [
+    { id: 'a', decision_id: 'd1', version_id: 'v2', position: 1, label: 'Intro', date_at: null },
+    { id: 'b', decision_id: 'd1', version_id: 'v2', position: 2, label: 'Ballade', date_at: null },
+    { id: 'c', decision_id: 'd1', version_id: 'v2', position: 3, label: 'Rappel', date_at: null },
+  ]
+  const ranking = { ...decision, subject: 'options' as const, vote_system: 'ranking' as const }
+  const members = {
+    members: [
+      { email: 'ines@groupe.fr', name: 'Inès', authUids: ['uid-ines'] },
+      { email: 'paul@groupe.fr', name: 'Paul', authUids: ['uid-paul'] },
+      { email: 'lea@groupe.fr', name: 'Léa', authUids: ['uid-lea'] },
+    ],
+    identitiesComplete: true,
+  }
+
+  it('ouverte en nominatif : bulletin, « Résultat affiché après la clôture. » et participation sans contenu (B7)', async () => {
+    getDecision.mockResolvedValue(ranking)
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    // La base ne renvoie que ton bulletin (L6-9) : la participation vient de decision_voters.
+    listDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockResolvedValue(['paul@groupe.fr', 'lea@groupe.fr'])
+    await renderPage()
+    expect(listDecisionVoters).toHaveBeenCalledWith('d1')
+    expect(screen.getByTestId('ballot-ranking')).toBeInTheDocument()
+    expect(screen.getByTestId('result-pending')).toHaveTextContent(/^Résultat affiché après la clôture\.$/)
+    expect(screen.queryByText('Résultats provisoires')).toBeNull()
+    expect(screen.queryByText(/votants? pour publier/)).toBeNull()
+    expect(screen.getByTestId('participation-count')).toHaveTextContent('2/3 ont voté')
+    expect(screen.queryByText('Voir le vote de chacun')).toBeNull()
+  })
+
+  it('close en nominatif : verdict figé, « Classement du groupe », « Voir le vote de chacun » et ton vote', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...ranking, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    listDecisionVotes.mockResolvedValue([
+      vote({ id: 'v-ines', version_id: 'v2', user_id: 'uid-ines', voter_email: 'ines@groupe.fr', choice: { ranking: ['b', 'a', 'c'] } }),
+      vote({ id: 'v-paul', version_id: 'v2', user_id: 'uid-paul', voter_email: 'paul@groupe.fr', choice: { ranking: ['a', 'b', 'c'] } }),
+    ])
+    getDecisionResult.mockResolvedValue(
+      result({
+        vote_system: 'ranking',
+        verdict: 'selected',
+        voters_count: 2,
+        active_members_count: 3,
+        non_voters_count: 1,
+        tally: {
+          system: 'ranking',
+          voters: 2,
+          max_points: 4,
+          top_option_ids: ['a'],
+          first_places_tiebreak: true,
+          options: [
+            { option_id: 'a', position: 1, label: 'Intro', date_at: null, rank: 1, points: 3, first_places: 1 },
+            { option_id: 'b', position: 2, label: 'Ballade', date_at: null, rank: 2, points: 3, first_places: 1 },
+            { option_id: 'c', position: 3, label: 'Rappel', date_at: null, rank: 3, points: 0, first_places: 0 },
+          ],
+        } as never,
+      })
+    )
+    await renderPage()
+    expect(listDecisionVoters).not.toHaveBeenCalled()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Retenu : Intro')
+    expect(screen.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'selected')
+    expect(screen.getByTestId('ranking-results')).toHaveTextContent('Classement du groupe')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Vote clos — ton vote : 1. Ballade · 2. Intro · 3. Rappel')
+    await user.click(screen.getByRole('button', { name: 'Voir le vote de chacun' }))
+    expect(screen.getByTestId('each-vote')).toHaveTextContent('Inès : 1. Ballade · 2. Intro · 3. Rappel')
+    expect(screen.getByTestId('each-vote')).toHaveTextContent('Paul : 1. Intro · 2. Ballade · 3. Rappel')
+  })
+
+  it('close sans résultat lisible : « Impossible d’afficher le résultat », jamais un verdict par défaut', async () => {
+    getDecision.mockResolvedValue({ ...ranking, vote_system: 'elimination' as const, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(songs)
+    getDecisionResult.mockRejectedValue(new Error('boom'))
+    await renderPage()
+    expect(screen.queryByTestId('decision-verdict')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
   })
 })

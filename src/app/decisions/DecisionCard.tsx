@@ -9,7 +9,7 @@ import {
   type DecisionResult,
   type DecisionVoteValue,
 } from '@/lib/decisions'
-import { isOptionSystem } from '@/lib/decision-systems'
+import { isBallotSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { cardVerdict } from './decision-results-ui'
 import { ANONYMOUS_LABELS, decisionKindBadge, formatDeadline, VERDICT_STYLES } from './decision-ui'
@@ -53,7 +53,7 @@ export function DecisionCard({
   const hasVoted = anonymous ? participated : myVote !== null
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
   const verdict = result ? cardVerdict(result) : null
-  const optionSystem = isOptionSystem(decision.vote_system)
+  const optionSystem = isBallotSystem(decision.vote_system)
   const VerdictIcon = verdict ? VERDICT_STYLES[verdict.outcome].icon : Lock
 
   return (
