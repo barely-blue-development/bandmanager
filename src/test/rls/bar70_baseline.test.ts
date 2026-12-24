@@ -119,16 +119,20 @@ const PROD_04_12 = {
 // update their own profile » (membre actif exigé), une fonction et un déclencheur
 // sur app_users ; « fonctions », « politiques » et « triggers » changent ; total
 // 8d4d71035b81e0a480f37f05d212184b (rejeu PGlite).
+// Puis 20261225010000_push_subscriptions_lecture_seule (BAR-916) : droits de table
+// de push_subscriptions (SELECT seul pour authenticated, rien pour anon) et une
+// seule politique SELECT ; « politiques » et « rls+droits tables » changent ; total
+// 7f914bf0ccc1efd73594710c9a71d9fe (rejeu PGlite, après BAR-894).
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
   contraintes: '4a9952ca3de795b6a883ce536305e270',
   fonctions: '3e3252cf78961142e89de51ab7d25c98',
   index: '94a12defe3106a195b0fe061df04d835',
-  politiques: 'bc7e4b51cd005df3845babdbb3f40d62',
-  'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
+  politiques: '28ae4bccff03cd2a59a097aacf5d0db6',
+  'rls+droits tables': 'b272171cd340c5395912946460e67f30',
   triggers: '62179f42a7b3a9df3cfa89844104a68b',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: '8d4d71035b81e0a480f37f05d212184b',
+  total: '7f914bf0ccc1efd73594710c9a71d9fe',
 }
 
 async function baseVierge() {
