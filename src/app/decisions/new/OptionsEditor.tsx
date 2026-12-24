@@ -5,7 +5,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import type { DraftDateOption } from '@/lib/decision-draft'
-import { formatCalendarDate, MAX_OPTIONS, MIN_OPTIONS } from '@/lib/decision-systems'
+import {
+  formatCalendarDate,
+  isPreferenceSystem,
+  MAX_OPTIONS,
+  MIN_OPTIONS,
+  minOptions,
+  type BallotSystem,
+} from '@/lib/decision-systems'
 
 const FIELD = 'h-11 text-base dark:[color-scheme:dark]'
 
@@ -81,26 +88,36 @@ export function DatesEditor({ dates, onChange }: { dates: DraftDateOption[]; onC
   )
 }
 
-/** Options à choisir ou à noter (maquettes BAR-167 §1.1), 2 à 10. */
+/**
+ * Options à choisir ou à noter (maquettes BAR-167 §1.1), 2 à 10 ; 3 à 10 pour Mentions, Classer
+ * et Élimination (B4, parcours de Zoé BAR-875 §1.1). Les lignes vides manquantes sont affichées
+ * sans toucher au brouillon : changer de système n'efface rien et n'ajoute rien.
+ */
 export function OptionsEditor({
   options,
   onChange,
   allowMultiple,
   onAllowMultipleChange,
+  system,
 }: {
   options: string[]
   onChange: (options: string[]) => void
   /** Choisir une option seulement : réglage « Plusieurs réponses possibles ». */
   allowMultiple?: boolean
   onAllowMultipleChange?: (value: boolean) => void
+  /** Système de la décision : fixe le minimum (2, ou 3 au lot 6) et les messages. */
+  system?: BallotSystem
 }) {
+  const min = minOptions(system)
+  const preference = isPreferenceSystem(system)
+  const rows = options.length >= min ? options : [...options, ...Array.from({ length: min - options.length }, () => '')]
   return (
     <section aria-labelledby="decision-options-title" className="space-y-2" data-testid="decision-new-options">
       <h2 id="decision-options-title" className="text-sm font-medium uppercase tracking-wide text-muted-foreground">
         Options
       </h2>
       <ul className="space-y-2">
-        {options.map((label, i) => (
+        {rows.map((label, i) => (
           <li key={i} className="flex items-center gap-2">
             <Input
               aria-label={`Option ${i + 1}`}
@@ -108,24 +125,24 @@ export function OptionsEditor({
               value={label}
               maxLength={120}
               enterKeyHint="next"
-              onChange={(e) => onChange(options.map((o, idx) => (idx === i ? e.target.value : o)))}
+              onChange={(e) => onChange(rows.map((o, idx) => (idx === i ? e.target.value : o)))}
               className={`${FIELD} min-w-0 flex-1`}
               data-testid={`decision-option-${i}`}
             />
-            {options.length > MIN_OPTIONS && (
-              <RemoveButton label={`Supprimer l'option ${i + 1}`} onClick={() => onChange(options.filter((_, idx) => idx !== i))} />
+            {rows.length > min && (
+              <RemoveButton label={`Supprimer l'option ${i + 1}`} onClick={() => onChange(rows.filter((_, idx) => idx !== i))} />
             )}
           </li>
         ))}
       </ul>
       <AddButton
         label="Ajouter une option"
-        max="10 options maximum"
-        count={options.length}
-        onClick={() => onChange([...options, ''])}
+        max={preference ? '10 options au plus pour ce système.' : '10 options maximum'}
+        count={rows.length}
+        onClick={() => onChange([...rows, ''])}
         testId="decision-add-option"
       />
-      <p className="text-sm text-muted-foreground">Au moins 2 options.</p>
+      <p className="text-sm text-muted-foreground">{`Au moins ${min} options.`}</p>
       {onAllowMultipleChange && (
         <div className="flex min-h-11 items-center justify-between gap-3 pt-2">
           <div className="space-y-0.5">

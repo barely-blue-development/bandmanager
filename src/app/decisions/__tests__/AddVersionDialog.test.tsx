@@ -45,3 +45,58 @@ describe('AddVersionDialog — votes remis à zéro (BAR-141)', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 })
+
+describe('AddVersionDialog — lot 6 : 3 à 10 options (BAR-879)', () => {
+  const option = (label: string, position: number) => ({
+    id: `opt-${position}`,
+    decision_id: 'dec-1',
+    version_id: 'ver-2',
+    position,
+    label,
+    date_at: null,
+  })
+
+  function renderLot6(system: 'majority_judgment' | 'ranking' | 'elimination', labels: string[]) {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(
+      <AddVersionDialog
+        open
+        onOpenChange={() => {}}
+        templateType="binary"
+        versionNumber={2}
+        onSubmit={onSubmit}
+        isSubmitting={false}
+        optionSystem={system}
+        currentOptions={labels.map((l, i) => option(l, i + 1))}
+      />
+    )
+    return onSubmit
+  }
+
+  it.each(['majority_judgment', 'ranking', 'elimination'] as const)(
+    '%s : repart des options en cours, 3 lignes au moins, publication bloquée sous 3 options',
+    async (system) => {
+      const onSubmit = renderLot6(system, ['Le Ferrailleur', 'La Cave'])
+      expect(screen.getByTestId('decision-option-0')).toHaveValue('Le Ferrailleur')
+      expect(screen.getByTestId('decision-option-1')).toHaveValue('La Cave')
+      expect(screen.getByTestId('decision-option-2')).toHaveValue('')
+      expect(screen.queryByRole('button', { name: "Supprimer l'option 1" })).toBeNull()
+      expect(screen.getByText('Au moins 3 options.')).toBeInTheDocument()
+      const publishButton = screen.getByRole('button', { name: 'Publier la version 2' })
+      expect(publishButton).toBeDisabled()
+
+      const user = userEvent.setup()
+      await user.type(screen.getByTestId('decision-option-2'), 'Le Petit Bain')
+      expect(publishButton).toBeEnabled()
+      await user.click(publishButton)
+      await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+      expect(onSubmit.mock.calls[0][0].options).toEqual([{ label: 'Le Ferrailleur' }, { label: 'La Cave' }, { label: 'Le Petit Bain' }])
+    }
+  )
+
+  it('10 options au plus pour ce système', () => {
+    renderLot6('ranking', Array.from({ length: 10 }, (_, i) => `Morceau ${i + 1}`))
+    expect(screen.getByTestId('decision-add-option')).toBeDisabled()
+    expect(screen.getByText('10 options au plus pour ce système.')).toBeInTheDocument()
+  })
+})

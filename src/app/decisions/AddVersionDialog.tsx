@@ -8,7 +8,16 @@ import { Textarea } from '@/components/ui/textarea'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
 import type { DraftDateOption } from '@/lib/decision-draft'
-import { MIN_OPTIONS, parisDateParts, parisDateToIso, type DecisionOption, type DecisionOptionDraft, type OptionSystem } from '@/lib/decision-systems'
+import {
+  isPreferenceSystem,
+  MIN_OPTIONS,
+  minOptions,
+  parisDateParts,
+  parisDateToIso,
+  type BallotSystem,
+  type DecisionOption,
+  type DecisionOptionDraft,
+} from '@/lib/decision-systems'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DatesEditor, OptionsEditor } from './new/OptionsEditor'
 
@@ -26,7 +35,7 @@ export interface VersionDraft {
   content_text: string
   music: string
   tags: string
-  /** Systèmes à options (lot 3) : dates ou options de la nouvelle version. */
+  /** Systèmes à options (lots 3 et 6) : dates ou options de la nouvelle version. */
   options?: DecisionOptionDraft[]
 }
 
@@ -40,8 +49,11 @@ interface Props {
   isSubmitting: boolean
   /** Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). */
   currentVotes?: number
-  /** Système à options de la décision (lot 3), ou null pour Pour / Contre. */
-  optionSystem?: OptionSystem | null
+  /**
+   * Système à options de la décision (lot 3, ou Mentions, Classer, Élimination du lot 6), ou
+   * null pour Pour / Contre.
+   */
+  optionSystem?: BallotSystem | null
   /** Options de la version en cours : point de départ de la nouvelle version. */
   currentOptions?: readonly DecisionOption[]
 }
@@ -52,9 +64,10 @@ function toDates(options: readonly DecisionOption[]): DraftDateOption[] {
   return dates
 }
 
-function toLabels(options: readonly DecisionOption[]): string[] {
+/** Libellés de départ, complétés de lignes vides jusqu'au minimum du système (3 au lot 6). */
+function toLabels(options: readonly DecisionOption[], min: number): string[] {
   const labels = options.map((o) => o.label ?? '').filter(Boolean)
-  while (labels.length < MIN_OPTIONS) labels.push('')
+  while (labels.length < min) labels.push('')
   return labels
 }
 
@@ -88,13 +101,14 @@ export function AddVersionDialog({
   const [music, setMusic] = useState('')
   const [tags, setTags] = useState('')
   const [dates, setDates] = useState<DraftDateOption[]>(() => toDates(currentOptions))
-  const [labels, setLabels] = useState<string[]>(() => toLabels(currentOptions))
+  const min = minOptions(optionSystem)
+  const [labels, setLabels] = useState<string[]>(() => toLabels(currentOptions, min))
 
   // À chaque ouverture, on repart des dates / options de la version en cours (départage, BAR-163).
   useEffect(() => {
     if (!open) return
     setDates(toDates(currentOptions))
-    setLabels(toLabels(currentOptions))
+    setLabels(toLabels(currentOptions, min))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement à l'ouverture
   }, [open])
 
@@ -107,7 +121,8 @@ export function AddVersionDialog({
       : optionSystem
         ? labels.map((l) => l.trim()).filter(Boolean).map((label) => ({ label }))
         : []
-  const missingOptions = !!optionSystem && optionDrafts.length < MIN_OPTIONS
+  // Lot 6 (B4) : 3 options au moins ; la base refuse aussi (`decision_options_bounds`).
+  const missingOptions = !!optionSystem && optionDrafts.length < min
 
   const { openPicker } = useGoogleDrivePicker()
   const pickerActiveRef = useRef(false)
@@ -228,7 +243,9 @@ export function AddVersionDialog({
           )}
 
           {optionSystem === 'availability' && <DatesEditor dates={dates} onChange={setDates} />}
-          {(optionSystem === 'choice' || optionSystem === 'rating') && <OptionsEditor options={labels} onChange={setLabels} />}
+          {(optionSystem === 'choice' || optionSystem === 'rating' || isPreferenceSystem(optionSystem)) && (
+            <OptionsEditor options={labels} onChange={setLabels} system={optionSystem} />
+          )}
 
           {templateType === 'date' && optionSystem !== 'availability' && (
             <div className="space-y-2">
