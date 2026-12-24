@@ -19,7 +19,6 @@ import {
   formatPreviousLogin,
   signInMethods,
   signInMethodsLabel,
-  type ProfileAppUser,
   type SignInMethods,
 } from '@/lib/profile'
 import { getPushNotificationStatus } from '@/lib/push-notifications'
@@ -159,10 +158,9 @@ export function ProfilePage() {
     )
   }
 
-  const profile = appUser as ProfileAppUser
-  const displayName = memberDisplayName(profile)
-  const instruments = formatInstruments(profile.instruments)
-  const color = profile.color?.trim() || null
+  const displayName = memberDisplayName(appUser)
+  const instruments = formatInstruments(appUser.instruments)
+  const color = appUser.color?.trim() || null
   const methods = signInMethods(user)
   const bandName = getStoredBandName()
   const avatarUrl = typeof user?.user_metadata?.avatar_url === 'string' ? user.user_metadata.avatar_url : undefined
@@ -245,7 +243,7 @@ export function ProfilePage() {
           style={color ? ({ '--tw-ring-color': color } as CSSProperties) : undefined}
         >
           <AvatarImage src={avatarUrl} alt="" />
-          <AvatarFallback className="text-2xl">{nameInitials(profile.name, profile.email[0]?.toUpperCase())}</AvatarFallback>
+          <AvatarFallback className="text-2xl">{nameInitials(appUser.name, appUser.email[0]?.toUpperCase())}</AvatarFallback>
         </Avatar>
         <div className="space-y-1">
           <p className="text-lg font-semibold leading-tight">{displayName}</p>
@@ -270,7 +268,7 @@ export function ProfilePage() {
           </ProfileHelp>
         }
       >
-        {editRow('name', 'Nom affiché', profile.name?.trim() ?? '')}
+        {editRow('name', 'Nom affiché', appUser.name?.trim() ?? '')}
         <ReadOnlyRow label="Ma couleur" describedBy={colorHelpId} testId="profile-row-color">
           <ColorSwatch color={color} />
           <span>{color ? memberColorName(color) : 'Non attribuée'}</span>
@@ -286,7 +284,7 @@ export function ProfilePage() {
         }
       >
         {editRow('instruments', 'Instrument(s)', instruments)}
-        {editRow('phone', 'Téléphone', formatPhoneForDisplay(profile.phone), phoneHelpId)}
+        {editRow('phone', 'Téléphone', formatPhoneForDisplay(appUser.phone), phoneHelpId)}
       </ProfileSectionBlock>
 
       <ProfileSectionBlock
@@ -298,7 +296,7 @@ export function ProfilePage() {
         }
       >
         <StackedRow label="E-mail" describedBy={emailHelpId} testId="profile-row-email">
-          {profile.email}
+          {appUser.email}
         </StackedRow>
         <ReadOnlyRow label="Connexion" testId="profile-row-sign-in">
           <SignInMethodValue methods={methods} />

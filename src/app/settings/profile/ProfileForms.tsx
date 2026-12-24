@@ -27,7 +27,6 @@ import {
   splitInstruments,
   updateOwnProfile,
   validateDisplayName,
-  type ProfileAppUser,
   type ProfileField,
   type ProfilePatch,
   type ProfileSaveFailure,
@@ -347,7 +346,7 @@ const sameList = (a: readonly string[], b: readonly string[]) =>
 
 export function InstrumentsForm({ layout, onSaved, onCancel }: ProfileFormProps) {
   const { appUser } = useAuth()
-  const [initial] = useState(() => splitInstruments((appUser as ProfileAppUser | null)?.instruments))
+  const [initial] = useState(() => splitInstruments(appUser?.instruments))
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(initial.selected))
   const [otherChecked, setOtherChecked] = useState(initial.other !== null)
   const [otherText, setOtherText] = useState(initial.other ?? '')
@@ -469,7 +468,7 @@ export function InstrumentsForm({ layout, onSaved, onCancel }: ProfileFormProps)
 
 export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
   const { appUser } = useAuth()
-  const initialPhone = (appUser as ProfileAppUser | null)?.phone ?? null
+  const initialPhone = appUser?.phone ?? null
   const [value, setValue] = useState(() => phoneToInputValue(initialPhone))
   const [error, setError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)

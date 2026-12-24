@@ -11,28 +11,8 @@ import { E2E_ADMINS_KEY, E2E_PREVIOUS_LOGIN_KEY, E2E_PROFILE_KEY, e2eStorageGet,
 import { memberDisplayName, type AppUser } from '@/lib/app-users'
 import { PARIS_TIME_ZONE } from '@/lib/paris-time'
 import { PHONE_ERROR_MESSAGE } from '@/lib/phone'
-import type { Database } from '@/types/supabase'
 
 const NBSP = '\u00a0'
-
-/**
- * Colonnes ajoutées par la migration de BAR-842 (Karim) : `app_users.instruments`,
- * `app_users.phone` et `app_user_identities.previous_login_at`. Tant que
- * `src/types/supabase.ts` n'est pas régénéré avec elles, elles sont déclarées ici,
- * et seulement ici. À retirer au profit des types générés à la fusion de BAR-842.
- */
-export interface ProfileColumns {
-  instruments: string[] | null
-  phone: string | null
-}
-
-export type ProfileAppUser = AppUser & Partial<ProfileColumns>
-
-type IdentityRow = Database['public']['Tables']['app_user_identities']['Row'] & {
-  previous_login_at?: string | null
-}
-
-type AppUserUpdate = Database['public']['Tables']['app_users']['Update']
 
 // ---------------------------------------------------------------------------
 // Nom affiché (écrans 07 et 08)
@@ -167,12 +147,7 @@ export async function updateOwnProfile(email: string, patch: ProfilePatch): Prom
     e2eStorageSet<E2EProfileOverrides>(E2E_PROFILE_KEY, { ...e2eStorageGet<E2EProfileOverrides>(E2E_PROFILE_KEY, {}), ...patch })
     return
   }
-  // BAR-842 : `instruments` et `phone` ne sont pas encore dans les types générés.
-  const { data, error } = await supabase
-    .from('app_users')
-    .update(patch as AppUserUpdate)
-    .eq('email', email)
-    .select('email')
+  const { data, error } = await supabase.from('app_users').update(patch).eq('email', email).select('email')
   if (error) throw error
   if (!data || data.length === 0) throw Object.assign(new Error('Profil non mis à jour.'), { code: PROFILE_NOT_UPDATED })
 }
@@ -248,9 +223,9 @@ export function latestPreviousLogin(rows: ReadonlyArray<{ previous_login_at?: st
  */
 export async function fetchPreviousLogin(email: string): Promise<string | null> {
   if (isE2EMode()) return e2eStorageGet<string | null>(E2E_PREVIOUS_LOGIN_KEY, null)
-  const { data, error } = await supabase.from('app_user_identities').select('*').eq('email', email)
+  const { data, error } = await supabase.from('app_user_identities').select('previous_login_at').eq('email', email)
   if (error) throw error
-  return latestPreviousLogin((data ?? []) as IdentityRow[])
+  return latestPreviousLogin(data ?? [])
 }
 
 const PARIS_PARTS = new Intl.DateTimeFormat('fr-FR', {

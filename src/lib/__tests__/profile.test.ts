@@ -259,19 +259,22 @@ describe('connexion précédente : plusieurs identités', () => {
     expect(latestPreviousLogin([{ previous_login_at: null }])).toBeNull()
   })
 
-  it('lit les identités du membre par son e-mail', async () => {
-    mocks.result.data = [
-      { auth_uid: 'a', email: 'max@exemple.fr', previous_login_at: '2026-12-21T10:00:00Z' },
-      { auth_uid: 'b', email: 'max@exemple.fr', previous_login_at: '2026-12-23T10:00:00Z' },
-    ]
+  it('lit la seule colonne utile des identités du membre, par son e-mail', async () => {
+    mocks.result.data = [{ previous_login_at: '2026-12-21T10:00:00Z' }, { previous_login_at: '2026-12-23T10:00:00Z' }]
     await expect(fetchPreviousLogin('max@exemple.fr')).resolves.toBe('2026-12-23T10:00:00Z')
     expect(mocks.from).toHaveBeenCalledWith('app_user_identities')
+    expect(mocks.chain.select).toHaveBeenCalledWith('previous_login_at')
     expect(mocks.chain.eq).toHaveBeenCalledWith('email', 'max@exemple.fr')
   })
 
-  it('colonne absente (migration BAR-842 pas encore appliquée) : « Aucune », pas d’erreur', async () => {
-    mocks.result.data = [{ auth_uid: 'a', email: 'max@exemple.fr', last_login_at: '2026-12-24T09:00:00Z' }]
+  it('aucune identité : null (la page affiche « Aucune »)', async () => {
+    mocks.result.data = []
     await expect(fetchPreviousLogin('max@exemple.fr')).resolves.toBeNull()
+  })
+
+  it('lecture refusée par la base : l’erreur remonte (la page affiche « Indisponible »)', async () => {
+    mocks.result.error = { code: '42703', message: 'column app_user_identities.previous_login_at does not exist' }
+    await expect(fetchPreviousLogin('max@exemple.fr')).rejects.toMatchObject({ code: '42703' })
   })
 })
 
