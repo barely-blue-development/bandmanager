@@ -104,8 +104,10 @@ const PROD_04_12 = {
 // total c8459011ff099d926b0e3bed504def40, identique au rejeu PGlite.
 // Puis 20261224120000_purge_push_subscriptions_on_deactivation (BAR-847) : une
 // fonction et un déclencheur sur app_users ; seules « fonctions » et « triggers »
-// changent ; total bcf763a1ce07c7f3e1f91e503058511f (rejeu PGlite du 24/12/2026),
-// à confirmer sur la base de test après application à la même version.
+// changent ; total bcf763a1ce07c7f3e1f91e503058511f. Appliquée sur la base de test
+// le 24/12/2026 à la même version (fichier et ligne d'historique dans une
+// transaction, md5 du fichier identique) ; empreinte relevée identique au rejeu
+// PGlite composante par composante.
 const BASE_TEST_08_12 = {
   colonnes: '1d6e56cafc42584c9134157e76886763',
   contraintes: '09e0ce38c9c908782bfc2b406379cc1f',
