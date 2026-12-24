@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Tests BAR-877 : Décisions lot 6 côté base, mode ANONYME (migration
-// 20261224200200). Mentions, Classer, Élimination par compteurs additifs :
+// 20261225020200). Mentions, Classer, Élimination par compteurs additifs :
 // vecteurs du cadrage et tirages rejoués en anonyme (= nominatif, aux 1res places
 // près, L6-10), clés exactes de tally (L6-5), compteurs (L6-1, L6-2, R1, K2, K3,
 // C7), validation (L6-3, K1, encodages du plan §5.6-1), attaques (L6-7),
@@ -22,9 +22,9 @@ const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
-const LOT6_ANONYME = '20261224200200_decisions_lot6_anonyme.sql'
+const LOT6_ANONYME = '20261225020200_decisions_lot6_anonyme.sql'
 const AVANT_ANONYME = MIGRATIONS.filter((f) => f < LOT6_ANONYME)
-const RB_ANONYME = read('supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql')
+const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000878${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)

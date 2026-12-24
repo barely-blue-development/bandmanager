@@ -30,11 +30,11 @@ const SHELL = read('supabase/tests/harness/supabase_shell.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
-const LOT6_NOMINATIF = '20261224200100_decisions_lot6_nominatif.sql'
+const LOT6_NOMINATIF = '20261225020100_decisions_lot6_nominatif.sql'
 const AVANT_LOT6 = MIGRATIONS.filter((f) => f < LOT6_NOMINATIF)
-const RB_NOMINATIF = read('supabase/rollback/20261224200100_decisions_lot6_nominatif_rollback.sql')
-const RB_TYPES = read('supabase/rollback/20261224200000_decisions_lot6_types_rollback.sql')
-const RB_ANONYME = read('supabase/rollback/20261224200200_decisions_lot6_anonyme_rollback.sql')
+const RB_NOMINATIF = read('supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql')
+const RB_TYPES = read('supabase/rollback/20261225020000_decisions_lot6_types_rollback.sql')
+const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000877${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)

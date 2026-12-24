@@ -22,7 +22,7 @@
 --    private.decision_mj_result, private.decision_ranking_result,
 --    private.decision_elimination_result. En nominatif, decision_compute_result
 --    construit les compteurs à partir des bulletins ; le mode anonyme
---    (20261224200200) les lira dans ses compteurs privés.
+--    (20261225020200) les lira dans ses compteurs privés.
 -- 4. B7 / L6-9 : pendant le vote, un membre ne lit que SON bulletin pour ces
 --    trois systèmes (policy de lecture de decision_votes, qui appelle
 --    decision_ballots_hidden, écrite pour échouer fermée) ; la participation
@@ -32,7 +32,7 @@
 --
 -- Compatibilité : additive pour les systèmes existants (mêmes contrôles, mêmes
 -- codes, même lecture). Retour arrière :
--- supabase/rollback/20261224200100_decisions_lot6_nominatif_rollback.sql.
+-- supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql.
 
 -- ---------------------------------------------------------------------------
 -- 1. Bornes B4

@@ -6,7 +6,7 @@
 --   ranking            Classer (points, §3)
 --   elimination        Élimination (points tour par tour, méthode de Baldwin, §4)
 --
--- Fichier séparé de 20261224200100_decisions_lot6_nominatif.sql : une valeur
+-- Fichier séparé de 20261225020100_decisions_lot6_nominatif.sql : une valeur
 -- ajoutée à une énumération ne peut pas servir dans la transaction qui l'ajoute.
 -- Aucun verdict nouveau : selected, tie, rejected (B5, Mentions) et no_result
 -- existent déjà (note de conception BAR-877 §0).
