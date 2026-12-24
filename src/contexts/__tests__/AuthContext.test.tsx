@@ -50,6 +50,11 @@ vi.mock('@/lib/supabase', () => ({
   },
 }))
 
+// « Se déconnecter de tous les appareils » (BAR-843, A4) : la séquence vit dans son module,
+// chargé à la demande par AuthContext.
+const signOutEverywhereRun = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/sign-out-everywhere', () => ({ signOutEverywhere: signOutEverywhereRun }))
+
 function TestComponent() {
   const { isLoading, isAuthenticated } = useAuth()
   return (
@@ -423,6 +428,46 @@ describe('AuthContext', () => {
       })
 
       expect(mockState.signOutMock).toHaveBeenCalledTimes(1)
+    })
+  })
+  describe('signOutEverywhere (BAR-843, A4)', () => {
+    let signOutEverywhere: ((options?: { skipLog?: boolean }) => Promise<void>) | undefined
+    function Probe() {
+      signOutEverywhere = useAuth().signOutEverywhere
+      return null
+    }
+
+    async function renderProvider() {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(signOutEverywhere).toBeDefined())
+    }
+
+    beforeEach(() => {
+      signOutEverywhereRun.mockReset()
+      signOutEverywhereRun.mockResolvedValue(undefined)
+    })
+
+    it('délègue la séquence au module dédié, avec ses options', async () => {
+      await renderProvider()
+      await act(async () => {
+        await signOutEverywhere?.({ skipLog: true })
+      })
+
+      expect(signOutEverywhereRun).toHaveBeenCalledWith({ skipLog: true })
+      // La séquence fait elle-même ses appels à Auth (autres sessions, puis cet appareil).
+      expect(mockState.signOutMock).not.toHaveBeenCalled()
+    })
+
+    it('propage l’échec : l’écran peut proposer « Réessayer », la session reste ouverte', async () => {
+      signOutEverywhereRun.mockRejectedValueOnce(new Error('push'))
+      await renderProvider()
+
+      await expect(signOutEverywhere?.()).rejects.toThrow('push')
+      expect(mockState.signOutMock).not.toHaveBeenCalled()
     })
   })
 })

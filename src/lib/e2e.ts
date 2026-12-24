@@ -1,5 +1,6 @@
 import type { User } from '@supabase/supabase-js'
 import type { AppUser } from '@/lib/app-users'
+import type { E2EProfileOverrides } from '@/lib/profile'
 
 const E2E_SESSION_KEY = 'bm_e2e'
 
@@ -17,16 +18,27 @@ export function isE2EMode() {
   }
 }
 
+/** Champs du profil modifiés dans le harnais (Paramètres > Profil, BAR-843). */
+export const E2E_PROFILE_KEY = 'bm_e2e_profile'
+/** Connexion précédente du harnais (ISO), absente par défaut (« Aucune »). */
+export const E2E_PREVIOUS_LOGIN_KEY = 'bm_e2e_previous_login'
+/** Moyens de connexion du compte du harnais (`['email']` par défaut, `['google']`…). */
+export const E2E_SIGN_IN_PROVIDERS_KEY = 'bm_e2e_providers'
+/** Autres administrateurs actifs, pour « Mes données » (aucun par défaut). */
+export const E2E_ADMINS_KEY = 'bm_e2e_admins'
+
 export function getE2EUser(): User {
+  // Compte e-mail + mot de passe par défaut : la page Profil propose « Changer mon mot de passe » (BAR-843).
+  const providers = e2eStorageGet<string[]>(E2E_SIGN_IN_PROVIDERS_KEY, ['email'])
   return {
     id: '00000000-0000-0000-0000-000000000001',
     aud: 'authenticated',
     role: 'authenticated',
     email: 'e2e@example.com',
-    app_metadata: {},
+    app_metadata: { provider: providers[0], providers },
     user_metadata: { full_name: 'E2E User' },
     created_at: new Date().toISOString(),
-    identities: [],
+    identities: providers.map((provider) => ({ provider })),
     factors: [],
   } as unknown as User
 }
@@ -40,6 +52,7 @@ export function getE2EAppUser(): AppUser {
     color: null,
     created_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
+    ...e2eStorageGet<E2EProfileOverrides>(E2E_PROFILE_KEY, {}),
   }
 }
 

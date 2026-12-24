@@ -33,6 +33,12 @@ interface AuthContextType extends AuthState {
   signInWithEmail: (email: string, password: string) => Promise<void>
   signUpWithEmail: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /**
+   * « Se déconnecter de tous les appareils » (BAR-843, A4) : autres sessions, notifications
+   * push de tous les appareils, puis cet appareil. Lève `SignOutEverywhereError` (étape en
+   * échec) : on reste alors connecté sur cet appareil.
+   */
+  signOutEverywhere: (options?: { skipLog?: boolean }) => Promise<void>
   refreshAppUser: () => Promise<void>
 }
 
@@ -355,6 +361,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAppUser(null)
   }
 
+  const signOutEverywhere = async (options?: { skipLog?: boolean }) => {
+    if (typeof window !== 'undefined' && isE2EMode()) {
+      window.sessionStorage.clear()
+      setSession(null)
+      setUser(null)
+      setAppUser(null)
+      return
+    }
+    // Chargé à la demande : le module (et celui des notifications push) reste hors du
+    // chunk d'entrée, il ne sert qu'à la page Profil.
+    const { signOutEverywhere: run } = await import('@/lib/sign-out-everywhere')
+    await run(options)
+    syncTokenRef.current += 1
+    resolvedUserIdRef.current = null
+    setAppUser(null)
+  }
+
   const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
   const isLoading = isAuthLoading || (!!user?.email && !isAppUserResolved)
   const isActive = !!appUser?.is_active
@@ -374,6 +397,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithEmail,
         signUpWithEmail,
         signOut,
+        signOutEverywhere,
         refreshAppUser,
       }}
     >

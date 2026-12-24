@@ -53,6 +53,8 @@ export type AppUserLookup =
 const NO_SINGLE_ROW_CODE = 'PGRST116'
 
 export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup> {
+  // Harnais E2E : `refreshAppUser()` relit le profil modifié dans le stockage local (BAR-843).
+  if (isE2EMode()) return { status: 'found', appUser: getE2EAppUser() }
   try {
     const { data, error } = await supabase.from('app_users').select('*').eq('email', email).single()
     if (error) {
