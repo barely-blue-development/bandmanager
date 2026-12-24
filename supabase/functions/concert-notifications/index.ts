@@ -1,6 +1,7 @@
-// concert-notifications : notification Web Push « concert créé » à tout le groupe.
+// concert-notifications : notification Web Push « concert créé » aux membres actifs.
 // BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
 // actif → client service-role) et CORS limité aux origines autorisées.
+// BAR-847 : destinataires limités aux abonnements de membres actifs.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
 import webpush from "npm:web-push@3.6.7";
@@ -15,6 +16,11 @@ if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
 }
 
 type RequestBody = { action: "concert-created"; concertId: string };
+
+const SUBSCRIPTION_COLUMNS = "id,app_user_email,endpoint,expiration_time,p256dh,auth";
+// Jointure interne nommée par sa clé étrangère : reste non ambiguë si une autre
+// relation vers app_users apparaît un jour.
+const ACTIVE_MEMBER_JOIN = "app_users!push_subscriptions_app_user_email_fkey!inner(is_active)";
 
 function formatConcertDate(dateStart: string) {
   try {
@@ -108,9 +114,15 @@ Deno.serve(async (req) => {
     },
   };
 
+  // BAR-847 : seuls les abonnements de membres actifs, comme
+  // concert-preparation-reminders. Le filtre est fait par la base (jointure
+  // interne sur app_users par la clé étrangère app_user_email → email) : les
+  // abonnements d'un membre désactivé ne sont jamais lus, donc ni envoyés, ni
+  // comptés dans `delivered`, ni modifiés (last_success_at…).
   const { data: subscriptions, error: subscriptionsError } = await supabase
     .from("push_subscriptions")
-    .select("id,app_user_email,endpoint,expiration_time,p256dh,auth");
+    .select(`${SUBSCRIPTION_COLUMNS},${ACTIVE_MEMBER_JOIN}`)
+    .eq("app_users.is_active", true);
 
   if (subscriptionsError) {
     return jsonResponse(req, { error: subscriptionsError.message }, 500);
