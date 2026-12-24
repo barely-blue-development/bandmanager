@@ -412,6 +412,21 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
   writeE2EDecisions(db)
 }
 
+/**
+ * RPC `decision_voters` du harnais (lot 6) : e-mails des votants de la dernière version, sans
+ * aucun contenu de bulletin.
+ */
+export function e2eListVoters(decisionId: string): string[] {
+  const db = readE2EDecisions()
+  const latest = db.versions
+    .filter((v) => v.decision_id === decisionId)
+    .reduce<DecisionVersion | null>((a, v) => (!a || v.version_number > a.version_number ? v : a), null)
+  return db.votes
+    .filter((v) => v.decision_id === decisionId && (!latest || v.version_id === latest.id) && v.voter_email)
+    .map((v) => v.voter_email as string)
+    .sort()
+}
+
 export function e2eRetractVote(decisionId: string) {
   const db = readE2EDecisions()
   const userId = getE2EUser().id

@@ -196,7 +196,7 @@ export function ChoiceBallot({
               </span>
             </span>
             <span className="min-w-0 flex-1 break-words">{optionLabel(option)}</span>
-            {checked && <span className="shrink-0 text-sm font-medium text-primary">{multiple ? 'Coché' : 'Choisi'}</span>}
+            {checked && <span className="shrink-0 text-sm font-medium text-foreground">{multiple ? 'Coché' : 'Choisi'}</span>}
           </button>
         )
       })}

@@ -1,18 +1,20 @@
 import { useId, useState } from 'react'
 import { ChevronRight, CircleHelp } from 'lucide-react'
 
-import type { OptionSystem } from '@/lib/decision-systems'
+import { isPreferenceSystem, type BallotSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
+import { PREFERENCE_HOW_COMPUTED } from './decision-preference-ui'
 import { COMMON_RULE, howComputed } from './decision-results-ui'
 
 /**
  * « Comment le résultat est calculé ? » (maquettes BAR-167 §5.2) : dépliant sur place,
- * disponible hors ligne. Textes validés par Zoé, alignés sur les règles de BAR-163.
+ * disponible hors ligne. Textes validés par Zoé, alignés sur les règles de BAR-163, et pour le
+ * lot 6 sur le cadrage BAR-874 (exemples chiffrés à 5 votants, parcours BAR-875 §5.6).
  */
-export function HowComputed({ system, allowMultiple }: { system: OptionSystem; allowMultiple: boolean }) {
+export function HowComputed({ system, allowMultiple = false }: { system: BallotSystem; allowMultiple?: boolean }) {
   const [open, setOpen] = useState(false)
   const panelId = useId()
-  const text = howComputed(system, allowMultiple)
+  const text = isPreferenceSystem(system) ? PREFERENCE_HOW_COMPUTED[system] : howComputed(system, allowMultiple)
   return (
     <div data-testid="decision-how-computed">
       <button

@@ -11,8 +11,13 @@ import {
   Film,
   FileText,
   FileWarning,
+  Flag,
+  Gauge,
   Image,
   ListChecks,
+  ListOrdered,
+  ListX,
+  Medal,
   Minus,
   Scale,
   Send,
@@ -40,7 +45,7 @@ import {
   type DecisionTemplateType,
   type DecisionVoteValue,
 } from '@/lib/decisions'
-import type { Availability, VoteSystem } from '@/lib/decision-systems'
+import type { Availability, MentionValue, PreferenceSystem, VoteSystem } from '@/lib/decision-systems'
 import { formatParis, type ParisDateStyle } from '@/lib/paris-time'
 
 /** Ordre d'affichage des boutons de vote (BAR-104 : système inchangé). */
@@ -281,7 +286,9 @@ export const VERDICT_STYLES: Record<VerdictOutcome, { icon: LucideIcon; border: 
 
 /**
  * Cartes « Comment décider ? » (maquettes BAR-167 §1, textes validés par Zoé le 11/12).
- * Ordre d'affichage : Disponibilités, Pour / Contre, Choisir une option, Noter.
+ * Ordre d'affichage : Disponibilités, Pour / Contre, Choisir une option, Noter, puis, derrière
+ * « Plus de systèmes », Mentions, Classer, Élimination (lot 6, parcours de Zoé BAR-875 §1.1,
+ * spec de Susan BAR-876 §1.1 et §0.3).
  */
 export const SYSTEM_CARDS: Record<VoteSystem, { label: string; description: string; example: string; icon: LucideIcon }> = {
   availability: {
@@ -308,15 +315,96 @@ export const SYSTEM_CARDS: Record<VoteSystem, { label: string; description: stri
     example: 'quel morceau en rappel ?',
     icon: Star,
   },
+  majority_judgment: {
+    label: 'Mentions',
+    description: 'Chacun donne une mention à chaque option, de « Très bien » à « À rejeter ».',
+    example: 'quelle salle pour la release ?',
+    icon: Gauge,
+  },
+  ranking: {
+    label: 'Classer',
+    description: "Chacun range les options de sa préférée à la moins aimée. On obtient l'ordre du groupe.",
+    example: "l'ordre de la setlist ?",
+    icon: ListOrdered,
+  },
+  elimination: {
+    label: 'Élimination',
+    description: 'Chacun range les options. À chaque tour, la moins bien classée est éliminée.',
+    example: "quel nom pour l'album ?",
+    icon: ListX,
+  },
 }
 
-export const SYSTEM_ORDER: readonly VoteSystem[] = ['availability', 'approve_reject', 'choice', 'rating']
+/** Les 7 systèmes, dans l'ordre d'affichage : les 4 du lot 3, puis les 3 de « Plus de systèmes ». */
+export const SYSTEM_ORDER: readonly VoteSystem[] = [
+  'availability',
+  'approve_reject',
+  'choice',
+  'rating',
+  'majority_judgment',
+  'ranking',
+  'elimination',
+]
 
-/** Icône du verdict « Retenu » propre au système (remplace l'emoji 📅 / ✅ / ⭐). */
+/** Systèmes rangés derrière « Plus de systèmes » (lot 6). */
+export const MORE_SYSTEMS: readonly PreferenceSystem[] = ['majority_judgment', 'ranking', 'elimination']
+
+/** Icône du verdict « Retenu » propre au système (remplace l'emoji 📅 / ✅ / ⭐ / 🏅 / 🏆 / 🏁). */
 export const SYSTEM_VERDICT_ICON: Record<Exclude<VoteSystem, 'approve_reject'>, LucideIcon> = {
   availability: CalendarCheck,
   choice: CircleCheck,
   rating: Star,
+  majority_judgment: Medal,
+  ranking: Trophy,
+  elimination: Flag,
+}
+
+// --- Mentions (lot 6, spec Susan BAR-876 §0.2) ---
+
+/** Clés d'affichage des mentions, **de la meilleure à la moins bonne**, partout. */
+export const MENTION_ORDER = ['excellent', 'good', 'fair', 'passable', 'poor', 'reject'] as const
+export type Mention = (typeof MENTION_ORDER)[number]
+
+export const MENTION_LABEL: Record<Mention, string> = {
+  excellent: 'Très bien',
+  good: 'Bien',
+  fair: 'Assez bien',
+  passable: 'Passable',
+  poor: 'Insuffisant',
+  reject: 'À rejeter',
+}
+
+/**
+ * Pastille et segment de profil : décoratifs, toujours doublés du libellé. Toutes au-dessus de
+ * 3:1 sur `card` dans les deux thèmes (spec §0.2). L'état choisi n'en dépend jamais.
+ */
+export const MENTION_DOT: Record<Mention, string> = {
+  excellent: 'bg-emerald-700 dark:bg-emerald-300',
+  good: 'bg-green-600 dark:bg-green-500',
+  fair: 'bg-lime-700 dark:bg-lime-400',
+  passable: 'bg-amber-600 dark:bg-amber-400',
+  poor: 'bg-orange-600 dark:bg-orange-400',
+  reject: 'bg-red-700 dark:bg-red-400',
+}
+
+/** Valeur envoyée à la base (BAR-877 §2) : 5 Très bien … 0 À rejeter. */
+export const MENTION_VALUE: Record<Mention, MentionValue> = {
+  excellent: 5,
+  good: 4,
+  fair: 3,
+  passable: 2,
+  poor: 1,
+  reject: 0,
+}
+
+/** Valeur de la base → clé d'affichage. */
+export function mentionOf(value: MentionValue): Mention {
+  return MENTION_ORDER[5 - value]
+}
+
+/** Valeur de la base → libellé (« Bien »). */
+export function mentionLabel(value: MentionValue): string {
+  return MENTION_LABEL[mentionOf(value)]
 }
 
 /**

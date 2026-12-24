@@ -1,6 +1,13 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eAddVersion, e2eCloseAnonymous, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import {
+  e2eAddVersion,
+  e2eCloseAnonymous,
+  e2eCreateDecision,
+  e2eListVoters,
+  e2eRetractVote,
+  readE2EDecisions,
+} from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -396,6 +403,19 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
     .eq('decision_id', decisionId)
   if (error) throw error
   return (data ?? []) as DecisionVote[]
+}
+
+/**
+ * Lot 6 (BAR-877 §3, L6-9) : e-mails des membres qui ont un bulletin sur la dernière version,
+ * **sans le contenu**. Pour Mentions, Classer et Élimination, la base ne rend à chacun que son
+ * propre bulletin tant que la décision est ouverte (B7) : « x/5 ont voté » et « A voté »
+ * viennent donc de cette RPC, et non de `listDecisionVotes`.
+ */
+export async function listDecisionVoters(decisionId: string): Promise<string[]> {
+  if (isE2EMode()) return e2eListVoters(decisionId)
+  const { data, error } = await supabase.rpc('decision_voters', { p_decision_id: decisionId })
+  if (error) throw error
+  return (data ?? []).map((row) => row.voter_email).filter((email): email is string => typeof email === 'string')
 }
 
 /**
