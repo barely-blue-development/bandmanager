@@ -22,7 +22,7 @@ import type {
   RankingTally,
 } from '@/lib/decision-preferences'
 import { joinNames, type HowComputedText } from './decision-results-ui'
-import { MENTION_LABEL, MENTION_ORDER, MENTION_VALUE, mentionLabel, type VerdictView } from './decision-ui'
+import { ANONYMOUS_LABELS, MENTION_LABEL, MENTION_ORDER, MENTION_VALUE, mentionLabel, type VerdictView } from './decision-ui'
 
 // --- Petits outils de texte ---
 
@@ -50,6 +50,13 @@ const NO_VOTE: VerdictView = { outcome: 'no_result', headline: 'Aucun vote', sum
 
 /** Égalité finale (B6) : aucune option retenue, la liste des ex æquo est dans le titre. */
 const TIE_SUMMARY = 'Aucune option retenue. À départager par une nouvelle version.'
+
+/**
+ * Vote anonyme clos sous le seuil (`withheld`, lot 5) : le décompte ne contient que
+ * `{ system, voters }`. Rien à mettre en phrases ici ; le bandeau du lot 5 (`withheldVerdict`)
+ * s'affiche à la place. Garde-fou : jamais « Retenu : option » ni « Aucun vote ».
+ */
+const WITHHELD: VerdictView = { outcome: 'withheld', headline: ANONYMOUS_LABELS.withheldHeadline, summary: '' }
 
 /** Libellé figé à la clôture, ou celui de l'option chargée. */
 function nameOf(option: FrozenOption | undefined, loaded: DecisionOption | undefined): string {
@@ -119,6 +126,7 @@ export function mentionsResult(input: {
   options: readonly DecisionOption[]
 }): MentionsResultView {
   const { verdict, tally, options } = input
+  if (verdict === 'withheld') return { view: WITHHELD, rows: [], voters: tally.voters }
   const name = namer(tally.options, options)
   const voters = tally.voters
   const rejected = verdict === 'rejected'
@@ -216,6 +224,7 @@ export function rankingResult(input: {
   anonymous: boolean
 }): RankingResultView {
   const { verdict, tally, options, anonymous } = input
+  if (verdict === 'withheld') return { view: WITHHELD, rows: [] }
   const name = namer(tally.options, options)
   const shared = sharedRanks(tally.options)
   const rows: RankingResultRow[] = tally.options.map((o) => {
@@ -258,8 +267,15 @@ export function rankingResult(input: {
   const tiedOnPoints = tally.options.filter((o) => o.option_id !== winner.option_id && o.points === winner.points)
   if (tally.firstPlacesTiebreak && tiedOnPoints.length > 0 && winner.firstPlaces !== null) {
     // Publié dans les deux modes : seulement pour les options à égalité en tête (L6-10).
-    const theirs = tiedOnPoints.map((o) => o.firstPlaces).filter((n): n is number => n !== null)
-    const against = theirs.length > 0 ? ` : ${winner.firstPlaces} contre ${joinNames(theirs.map(String))}` : ''
+    const theirs = tiedOnPoints.filter((o) => o.firstPlaces !== null)
+    let against = ''
+    if (theirs.length === 1) against = ` : ${winner.firstPlaces} contre ${theirs[0].firstPlaces}`
+    else if (theirs.length > 1 && theirs.every((o) => o.firstPlaces === theirs[0].firstPlaces)) {
+      // « 2 contre 1 chacune » plutôt que « 2 contre 1 et 1 ».
+      against = ` : ${winner.firstPlaces} contre ${theirs[0].firstPlaces} chacune`
+    } else if (theirs.length > 1) {
+      against = ` : ${winner.firstPlaces} contre ${joinNames(theirs.map((o) => `${o.firstPlaces} pour ${name(o.option_id)}`))}`
+    }
     summary = `${score}. À égalité avec ${joinNames(tiedOnPoints.map((o) => name(o.option_id)))}, départagé par les 1res places${against}.`
   } else if (!anonymous && winner.firstPlaces !== null && winner.firstPlaces >= 1) {
     summary = `${score} · 1re place pour ${pluriel(winner.firstPlaces, 'votant')} sur ${tally.voters}.`
@@ -287,6 +303,7 @@ export interface EliminationRoundRow {
   ratio: number
   /** « 6 pts », ou le nombre de votants pour un tour à deux (duel). */
   value: string
+  /** Éliminée à ce tour (pas la perdante du duel final, qui « perd » simplement le duel). */
   eliminated: boolean
   status: ResultStatus
 }
@@ -305,7 +322,7 @@ export interface EliminationRoundView {
   rows: EliminationRoundRow[]
   /** Égalité pour la dernière place (motif de la base). */
   tieBreak: string | null
-  /** Duel final : « 3 votants sur 5 la placent devant B ». */
+  /** Duel final : « 3 votants sur 5 la préfèrent à B » (parcours §5.3, spec §6.3). */
   duelLine: string | null
 }
 
@@ -313,6 +330,11 @@ export interface EliminationResultView {
   view: VerdictView
   /** Du dernier tour au premier (spec §6.3). */
   rounds: EliminationRoundView[]
+}
+
+/** « 3 votants sur 5 la préfèrent à B » : des votants, jamais des « voix » (C6-b). */
+function preferSentence(support: number, voters: number, opponent: string): string {
+  return `${pluriel(support, 'votant')} sur ${voters} ${support > 1 ? 'la préfèrent' : 'la préfère'} à ${opponent}`
 }
 
 function eliminatedPhrase(names: string[]): string {
@@ -333,7 +355,8 @@ function roundView(
   const ordered = [...r.points].sort((a, b) => b.points - a.points)
   const winnerId = verdict === 'selected' ? tally.top[0] : null
   const rows: EliminationRoundRow[] = ordered.map((p) => {
-    const eliminated = r.eliminated.includes(p.optionId)
+    // Duel final : la perdante n'est pas marquée « Éliminée », le tour se lit en votants (spec §6.3).
+    const eliminated = r.reason !== 'final_duel' && r.eliminated.includes(p.optionId)
     return {
       optionId: p.optionId,
       label: name(p.optionId),
@@ -359,7 +382,7 @@ function roundView(
     title = `Tour ${r.round} · égalité`
   } else if (r.reason === 'final_duel' && tally.finalDuel) {
     title = `Tour ${r.round} · ${name(tally.finalDuel.optionId)} l'emporte`
-    duelLine = `${pluriel(tally.finalDuel.for, 'votant')} sur ${voters} la placent devant ${name(tally.finalDuel.opponentId)}`
+    duelLine = preferSentence(tally.finalDuel.for, voters, name(tally.finalDuel.opponentId))
   } else {
     title = `Tour ${r.round} · ${eliminatedPhrase(eliminatedNames)}`
   }
@@ -399,6 +422,7 @@ export function eliminationResult(input: {
   options: readonly DecisionOption[]
 }): EliminationResultView {
   const { verdict, tally, options } = input
+  if (verdict === 'withheld') return { view: WITHHELD, rounds: [] }
   const name = namer(tally.options, options)
   if (verdict === 'no_result' || tally.voters === 0 || tally.rounds.length === 0) return { view: NO_VOTE, rounds: [] }
 
@@ -421,8 +445,7 @@ export function eliminationResult(input: {
   const headline = `Retenu : ${winnerId ? name(winnerId) : 'option'} au ${ordinalM(round)} tour`
   let summary: string
   if (tally.finalDuel) {
-    const verb = tally.finalDuel.for > 1 ? 'la préfèrent' : 'la préfère'
-    summary = `${pluriel(tally.finalDuel.for, 'votant')} sur ${tally.voters} ${verb} à ${name(tally.finalDuel.opponentId)}.`
+    summary = `${preferSentence(tally.finalDuel.for, tally.voters, name(tally.finalDuel.opponentId))}.`
   } else {
     // Élimination groupée qui laisse une seule option (cadrage §4, rév. 3).
     summary = `${joinNames(lastRound.eliminated.map(name))}, à égalité pour la dernière place, sont éliminées ensemble.`

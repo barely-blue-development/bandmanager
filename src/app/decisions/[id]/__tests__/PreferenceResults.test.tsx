@@ -216,7 +216,7 @@ describe('Verdict Élimination (parcours §5.3, spec §6.3)', () => {
     ])
     const last = within(rounds[0]).getAllByRole('button')[0]
     expect(last).toHaveAttribute('aria-expanded', 'true')
-    expect(rounds[0]).toHaveTextContent('3 votants sur 5 la placent devant B')
+    expect(rounds[0]).toHaveTextContent('3 votants sur 5 la préfèrent à B')
     const second = within(rounds[1]).getByRole('button')
     expect(second).toHaveAttribute('aria-expanded', 'false')
     expect(second).toHaveAccessibleName(/^Tour 2, C est éliminée\./)
