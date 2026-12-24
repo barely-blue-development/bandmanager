@@ -69,7 +69,17 @@ vi.mock('https://esm.sh/@supabase/supabase-js@2.47.0', () => {
       return this
     }
     private matches(row: Row) {
-      return this.filters.every(([c, v]) => row[c] === v)
+      return this.filters.every(([c, v]) => this.column(row, c) === v)
+    }
+    // Filtre sur une ressource embarquée (BAR-847 : concert-notifications,
+    // `app_users!…!inner(is_active)` + `app_users.is_active`) : on suit la clé
+    // étrangère push_subscriptions.app_user_email → app_users.email.
+    private column(row: Row, col: string) {
+      if (this.table === 'push_subscriptions' && col.startsWith('app_users.')) {
+        const member = (state.db.app_users ?? []).find((u) => u.email === row.app_user_email)
+        return member?.[col.slice('app_users.'.length)]
+      }
+      return row[col]
     }
     private exec() {
       const rows = (state.db[this.table] ??= [])
@@ -292,6 +302,14 @@ describe('membres confirmés : fonctionnement normal, limité à leurs propres d
 
   it('concert-notifications : un membre confirmé déclenche l’envoi', async () => {
     await loadFunction('concert-notifications')
+    // BAR-847 : l'abonnement d'un membre désactivé ne reçoit rien et n'est pas compté.
+    state.db.push_subscriptions.push({
+      id: 'sub-ancien',
+      app_user_email: 'ancien@groupe.test',
+      endpoint: 'https://push.test/ancien',
+      p256dh: 'k',
+      auth: 'a',
+    })
     const res = await call('tok-membre', { action: 'concert-created', concertId: 'concert-1' })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true, delivered: 1 })
