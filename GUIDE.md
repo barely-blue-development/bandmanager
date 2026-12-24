@@ -590,7 +590,7 @@ npm run test:e2e:ui
 npm run supabase:start
 ```
 
-Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx supabase db push` directement : suivez la procédure avec garde-fous de `CLAUDE.md`, section « Migration history (BAR-70) » (base de test d'abord, `migration list`, contrôle d'empreinte, `--dry-run`, feu vert humain).
+Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx supabase db push` directement : suivez la procédure avec garde-fous de `CLAUDE.md`, section « Migration history (BAR-70) » (base de test d'abord, `migration list`, contrôle d'empreinte, `--dry-run`, décision écrite de Hugo sur la tâche).
 
 ### 4. Tester l'Application
 
@@ -679,7 +679,7 @@ Restent autorisés :
 - la liste des participations, que les membres voient déjà dans l'app ;
 - les journaux d'erreurs des RPC. Exigence pour les RPC du vote (BAR-410, vérifiée en revue) : aucune n'écrit de valeur de bulletin dans un message d'erreur ni dans un journal.
 
-Les contrôles d'après mise en production passent par l'écran, jamais par une lecture des compteurs. Si un incident semble exiger de toucher à ces tables, on s'arrête et on demande à Tom : il faut le feu vert explicite de l'utilisateur, comme pour toute écriture en prod.
+Les contrôles d'après mise en production passent par l'écran, jamais par une lecture des compteurs. Si un incident semble exiger de toucher à ces tables, on s'arrête et on le signale sur la tâche : il faut la relecture de Charles et la décision écrite de Hugo.
 
 ### Règle 3 : installer `pg_graphql` oblige à rejouer l'attaque A2
 
@@ -749,7 +749,7 @@ Cause : les rôles PostgREST (`anon` / `authenticated`) n'ont pas les **GRANT** 
 Fix : les droits et politiques attendus sont dans la migration de référence [supabase/migrations/20261204190919_baseline_prod.sql](supabase/migrations/20261204190919_baseline_prod.sql) (BAR-70).
 
 - Supabase Local : `npm run supabase:reset` (rejoue `supabase/migrations/` + `seed.sql`)
-- Supabase Cloud : ne rien coller à la main en prod ; voir « Migration history » dans [CLAUDE.md](CLAUDE.md) et demander un feu vert humain
+- Supabase Cloud : ne rien coller à la main en prod ; voir « Migration history » dans [CLAUDE.md](CLAUDE.md) et attendre la décision écrite de Hugo sur la tâche (circuit de revue passé)
 
 ### Erreurs Google OAuth
 
@@ -952,7 +952,7 @@ vercel
 # Configurer les variables d'environnement dans Vercel Dashboard
 ```
 
-> **Les préversions utilisent la base de test (BAR-117).** Dans Vercel, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` et `VITE_SUPABASE_PUBLISHABLE_API_KEY` existent en deux exemplaires : cible `preview` → base « Band Manager – Test » (`fjicharmrcxzngaacgke`), cibles `production` + `development` → base de prod (`vxjavwfqbtmaqayukaan`). Pour modifier l'une de ces variables, éditer **uniquement** l'enregistrement de la cible voulue, sans changer les cases cochées de l'autre ; toute modification côté production passe par un feu vert humain via Tom.
+> **Les préversions utilisent la base de test (BAR-117).** Dans Vercel, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` et `VITE_SUPABASE_PUBLISHABLE_API_KEY` existent en deux exemplaires : cible `preview` → base « Band Manager – Test » (`fjicharmrcxzngaacgke`), cibles `production` + `development` → base de prod (`vxjavwfqbtmaqayukaan`). Pour modifier l'une de ces variables, éditer **uniquement** l'enregistrement de la cible voulue, sans changer les cases cochées de l'autre ; toute modification côté production se fait sur décision écrite de Hugo ; une valeur secrète (création, rotation) reste à l'utilisateur via Tom.
 
 ### Option B : Google Cloud Platform
 
