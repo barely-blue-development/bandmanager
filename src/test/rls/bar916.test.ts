@@ -67,10 +67,12 @@ async function visibles(db: PGlite, uid: string) {
   })
 }
 
-async function nouvelleBase({ jusqua = MIGRATIONS.length } = {}) {
+// `sauf` : rejoue le dossier entier moins ce fichier. Les migrations postérieures
+// (lot 6, BAR-877) s'appliquent des deux côtés de la comparaison du retour arrière.
+async function nouvelleBase({ sauf }: { sauf?: string } = {}) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
-  for (const f of MIGRATIONS.slice(0, jusqua)) await db.exec(read(`supabase/migrations/${f}`))
+  for (const f of MIGRATIONS) if (f !== sauf) await db.exec(read(`supabase/migrations/${f}`))
   await db.exec(`
     insert into public.app_users (email, name, role, is_active) values
       ('admin@t.test','Adam','admin',true),
@@ -371,14 +373,15 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
         ])
         expect(rows.every((r) => r.qual.includes('is_admin_user()'))).toBe(true)
 
-        // Empreinte de schéma (BAR-70) identique à celle du dossier sans cette migration :
-        // droits (relacl::text, ordre compris) et politiques reviennent à l'octet près.
+        // Empreinte de schéma (BAR-70) identique à celle du dossier entier moins cette
+        // migration : droits (relacl::text, ordre compris) et politiques reviennent à
+        // l'octet près.
         const empreinte = async (d: PGlite) => {
           const res = await d.exec(FINGERPRINT)
           const lignes = res.at(-1)!.rows as { part: string; h: string }[]
           return Object.fromEntries(lignes.map((r) => [r.part, r.h]))
         }
-        const avant = await nouvelleBase({ jusqua: MIGRATIONS.indexOf(FICHIER) })
+        const avant = await nouvelleBase({ sauf: FICHIER })
         try {
           expect(await empreinte(db)).toEqual(await empreinte(avant))
         } finally {
