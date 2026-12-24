@@ -1,5 +1,5 @@
 {
-  "source": "BAR-874 document « cadrage », révision 2 (Hugo, 24/12), §1 à §4, et arbitrages de BAR-882. Vecteurs vérifiés à la main par Rached (BAR-880). Format : Mentions = pour chaque option, la mention de chaque votant V1…Vn ; Classer/Élimination = un bulletin par votant, de la préférée à la moins aimée. Un cas « aConfirmer » dépend d'une question ouverte du plan de test. Chaque cas respecte B4 (3 à 10 options).",
+  "source": "BAR-874 document « cadrage », révision 2 (Hugo, 24/12), §1 à §4, et arbitrages de BAR-882. Vecteurs vérifiés à la main par Rached (BAR-880). Format : Mentions = pour chaque option, la mention de chaque votant V1…Vn ; Classer/Élimination = un bulletin par votant, de la préférée à la moins aimée. Un cas « aConfirmer » dépend d'une question ouverte du plan de test. Chaque cas respecte B4 (3 à 10 options). Le champ « texte » est la référence d'affichage pour l'écran (Inès, Zoé) et les specs E2E ; l'oracle ne le calcule pas. Les compteurs attendus (par mention, par rang, duels) se déduisent des bulletins avec les fonctions *CountersFromBallots de oracle.ts.",
   "mentions": [
     {
       "id": "M1",
