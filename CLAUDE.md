@@ -25,7 +25,7 @@ npm run test:e2e:headed  # Playwright headed
 npm run supabase:start    # Start local Supabase stack
 npm run supabase:stop
 npm run supabase:reset    # Reset DB + re-apply all migrations + seed
-npm run supabase:migrate  # supabase db push — prod only after --dry-run + human go-ahead (see "Migration history" below)
+npm run supabase:migrate  # supabase db push — prod only after --dry-run pasted in the task + Hugo's written decision (see "Migration history" below)
 npm run supabase:gen-types  # Regenerate src/types/supabase.ts from local schema
 ```
 
@@ -133,14 +133,18 @@ supabase migration list --linked            # Local and Remote identical up to t
 # Fingerprint check: run supabase/tests/harness/schema_fingerprint.sql on prod (execute_sql, read-only)
 # and compare with the last known prod fingerprint (latest value recorded in this section). Mismatch = stop, investigate.
 supabase db push --linked --dry-run         # paste the list of migrations it would apply in the task
-# then, ONLY after a separate explicit human go-ahead obtained via Tom for that task:
+# then, ONLY after Hugo's written decision on that task (review circuit passed, see the rules below):
 supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
 Last known prod fingerprint: `c8459011ff099d926b0e3bed504def40` (1120 objects, 24/12/2026, BAR-490): prod history ends at `20261217200000`, same value as the PGlite replay of `main` and as `BASE_TEST_08_12`. Rollback targets: `105a011de6b7c6ea58bc7ad7de39b38d` after rolling back BAR-490 (`20261217200000`), then `c286a33d92d2a44351af950e7bdad1fc` after rolling back BAR-466 (`20261217160000`, lot 5 alone, BAR-808).
 
-Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+Rules for a prod deploy (since 24/12/2026):
+- Hugo decides alone, in writing on the task, once the circuit has passed: Victor's review, Rached's validation, + Charles for auth, RLS, secrets, edge functions or personal data, and the 4 required checks green. No human go-ahead card; Tom is informed afterwards.
+- Never use `--include-all`, never `migration repair` (BAR-81 was a one-off: if the history seems to need a repair, stop and report it on the task to Hugo).
+- Secrets (creation, rotation, deletion) stay with the user, who enters them in the Supabase dashboard or Paperclip Secrets: never in a task, PR, commit or log. Confirmation cards imposed by the platform (e.g. Supabase before destructive SQL) are answered by the user only.
+- After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
 
 ### Anonymous votes — operating rules (C11, BAR-411)
 
