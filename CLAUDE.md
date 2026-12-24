@@ -138,7 +138,7 @@ supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `c8459011ff099d926b0e3bed504def40` (1120 objects, 24/12/2026, BAR-490): prod history ends at `20261217200000`, same value as the PGlite replay of `main` and as `BASE_TEST_08_12`. Rollback targets: `105a011de6b7c6ea58bc7ad7de39b38d` after rolling back BAR-490 (`20261217200000`), then `c286a33d92d2a44351af950e7bdad1fc` after rolling back BAR-466 (`20261217160000`, lot 5 alone, BAR-808).
+Last known prod fingerprint: `8d4d71035b81e0a480f37f05d212184b` (1133 objects, 24/12/2026, BAR-894): prod history ends at `20261224203000`, same value as the PGlite replay of `dev` and as `BASE_TEST_08_12`. Rollback target: `b3c5165def57a2227e037f18ceb56701` (1131 objects, prod after BAR-847 and BAR-842, history ending at `20261224180000`) after running `supabase/rollback/20261224203000_fiche_membre_desactive_rollback.sql` and deleting the `20261224203000` history row.
 
 Never use `--include-all`, never `migration repair` again without a go-ahead. After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
 
