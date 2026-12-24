@@ -58,6 +58,15 @@ describe('parsePhoneInput : saisie → E.164', () => {
       expect(result.ok && result.e164).toMatch(/^\+[1-9][0-9]{6,14}$/)
     }
   })
+
+  it('l’affichage groupé, recopié dans le champ, repart en E.164 sans espace (BAR-842)', () => {
+    for (const e164 of ['+33612345678', '+32470123456', '+41791234567']) {
+      for (const shown of [formatPhoneForDisplay(e164), phoneToInputValue(e164)]) {
+        expect(shown).not.toBe(e164)
+        expect(parsePhoneInput(shown)).toEqual({ ok: true, e164 })
+      }
+    }
+  })
 })
 
 describe('formatPhoneForDisplay : E.164 → affichage', () => {

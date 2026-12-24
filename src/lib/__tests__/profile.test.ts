@@ -17,10 +17,16 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: mocks.from } }))
 
 import {
   DATA_REQUEST_SUBJECT,
+  INSTRUMENT_OPTIONS,
+  INSTRUMENTS_MAX,
+  INSTRUMENTS_TOO_MANY_MESSAGE,
   NAME_EMPTY_MESSAGE,
   OTHER_INSTRUMENT_EMPTY_MESSAGE,
+  PROFILE_NOT_UPDATED,
+  PROFILE_SAVE_MESSAGES,
   buildDataRequestMailto,
   buildInstruments,
+  classifyProfileSaveError,
   fetchPreviousLogin,
   formatInstruments,
   formatPreviousLogin,
@@ -31,7 +37,9 @@ import {
   splitInstruments,
   updateOwnProfile,
   validateDisplayName,
+  validateInstrumentList,
 } from '../profile'
+import { PHONE_ERROR_MESSAGE } from '../phone'
 
 const NBSP = '\u00a0'
 
@@ -99,10 +107,100 @@ describe('instruments (écrans 09 et 10)', () => {
     expect(buildInstruments([], true, 'a'.repeat(31)).ok).toBe(false)
   })
 
+  it('toutes les puces et « Autre » restent sous le plafond de la base', () => {
+    const all = buildInstruments(INSTRUMENT_OPTIONS, true, 'Saxophone')
+    expect(all).toEqual({ ok: true, value: [...INSTRUMENT_OPTIONS, 'Saxophone'] })
+    expect(all.ok && all.value.length).toBeLessThanOrEqual(INSTRUMENTS_MAX)
+  })
+
   it('affichage : joints par « , »', () => {
     expect(formatInstruments(['Guitare', 'Chant'])).toBe('Guitare, Chant')
     expect(formatInstruments([])).toBe('')
     expect(formatInstruments(undefined)).toBe('')
+  })
+})
+
+describe('validateInstrumentList : contrainte app_users_instruments_check (BAR-842)', () => {
+  it('10 instruments de 30 caractères : accepté, valeurs limites de la base', () => {
+    const list = Array.from({ length: 10 }, (_, index) => `${index}`.padEnd(30, 'a'))
+    expect(validateInstrumentList(list)).toEqual({ ok: true, value: list })
+    expect(validateInstrumentList([])).toEqual({ ok: true, value: [] })
+  })
+
+  it('11 instruments : refusé', () => {
+    const list = Array.from({ length: 11 }, (_, index) => `Instrument ${index}`)
+    expect(validateInstrumentList(list)).toEqual({ ok: false, message: INSTRUMENTS_TOO_MANY_MESSAGE })
+    expect(INSTRUMENTS_TOO_MANY_MESSAGE).toBe('10 instruments au plus.')
+  })
+
+  it('un instrument de 31 caractères ou fait d’espaces : refusé', () => {
+    expect(validateInstrumentList(['Basse', 'a'.repeat(31)])).toEqual({ ok: false, message: '30 caractères au plus.' })
+    expect(validateInstrumentList(['Basse', '   '])).toEqual({ ok: false, message: OTHER_INSTRUMENT_EMPTY_MESSAGE })
+  })
+})
+
+describe('classifyProfileSaveError : refus de la base, messages lisibles (BAR-842)', () => {
+  const refusal = (code: string) => ({
+    code,
+    message: 'new row for relation "app_users" violates check constraint',
+    details: 'Failing row contains (max@exemple.fr, Max, …)',
+    hint: null,
+  })
+
+  it('23514 sur le nom : message sous le champ, qui redit la règle', () => {
+    expect(classifyProfileSaveError(refusal('23514'), 'name')).toEqual({
+      kind: 'field',
+      message: PROFILE_SAVE_MESSAGES.invalid.name,
+    })
+    expect(PROFILE_SAVE_MESSAGES.invalid.name).toBe(`Nom refusé${NBSP}: de 1 à 40 caractères.`)
+  })
+
+  it('23514 sur le téléphone : le message du format, sous le champ', () => {
+    expect(classifyProfileSaveError(refusal('23514'), 'phone')).toEqual({ kind: 'field', message: PHONE_ERROR_MESSAGE })
+  })
+
+  it('23514 sur les instruments : message général, faute de champ unique', () => {
+    expect(classifyProfileSaveError(refusal('23514'), 'instruments')).toEqual({
+      kind: 'form',
+      message: `Instruments refusés${NBSP}: 10 au plus, de 1 à 30 caractères chacun.`,
+    })
+  })
+
+  it('23502 (nom absent) : traité comme une contrainte', () => {
+    expect(classifyProfileSaveError(refusal('23502'), 'name')).toEqual({
+      kind: 'field',
+      message: PROFILE_SAVE_MESSAGES.invalid.name,
+    })
+  })
+
+  it('42501 (droit refusé) : message général, quel que soit le champ', () => {
+    for (const field of ['name', 'instruments', 'phone'] as const) {
+      expect(classifyProfileSaveError(refusal('42501'), field)).toEqual({
+        kind: 'form',
+        message: PROFILE_SAVE_MESSAGES.forbidden,
+      })
+    }
+  })
+
+  it('aucune ligne modifiée : même message que le droit refusé', () => {
+    expect(classifyProfileSaveError({ code: PROFILE_NOT_UPDATED }, 'name')).toEqual({
+      kind: 'form',
+      message: PROFILE_SAVE_MESSAGES.forbidden,
+    })
+  })
+
+  it('réseau, serveur ou code inconnu : notification « Réessayer »', () => {
+    expect(classifyProfileSaveError(new TypeError('Failed to fetch'), 'name')).toEqual({ kind: 'retry' })
+    expect(classifyProfileSaveError({ code: 'PGRST301', message: 'JWT expired' }, 'phone')).toEqual({ kind: 'retry' })
+    expect(classifyProfileSaveError({ code: '', message: 'TypeError: Failed to fetch' }, 'phone')).toEqual({ kind: 'retry' })
+    expect(classifyProfileSaveError(null, 'instruments')).toEqual({ kind: 'retry' })
+  })
+
+  it('aucun message ne montre de code brut', () => {
+    const messages = [...Object.values(PROFILE_SAVE_MESSAGES.invalid), PROFILE_SAVE_MESSAGES.forbidden]
+    for (const message of messages) {
+      expect(message).not.toMatch(/\b(23514|23502|42501|PGRST\w*)\b|profile_not_updated/)
+    }
   })
 })
 
@@ -190,9 +288,9 @@ describe('updateOwnProfile', () => {
     await expect(updateOwnProfile('max@exemple.fr', { name: 'Max' })).rejects.toMatchObject({ code: '23514' })
   })
 
-  it('lève si aucune ligne n’est modifiée (droits)', async () => {
+  it('lève si aucune ligne n’est modifiée (droits), avec un code reconnu par le formulaire', async () => {
     mocks.result.data = []
-    await expect(updateOwnProfile('max@exemple.fr', { name: 'Max' })).rejects.toThrow()
+    await expect(updateOwnProfile('max@exemple.fr', { name: 'Max' })).rejects.toMatchObject({ code: PROFILE_NOT_UPDATED })
   })
 })
 

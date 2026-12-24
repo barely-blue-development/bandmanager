@@ -23,15 +23,18 @@ import {
   NAME_MAX_LENGTH,
   OTHER_INSTRUMENT_MAX_LENGTH,
   buildInstruments,
+  classifyProfileSaveError,
   splitInstruments,
   updateOwnProfile,
   validateDisplayName,
   type ProfileAppUser,
+  type ProfileField,
   type ProfilePatch,
+  type ProfileSaveFailure,
 } from '@/lib/profile'
 import { PHONE_ERROR_MESSAGE, PHONE_PLACEHOLDER, parsePhoneInput, phoneToInputValue } from '@/lib/phone'
 import { cn } from '@/lib/utils'
-import { FIELD_ERROR_BORDER, FieldError, InfoBox } from './profile-ui'
+import { FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from './profile-ui'
 import { OFFLINE_INPUT_KEPT, showRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
@@ -51,11 +54,16 @@ function describedBy(...ids: Array<string | false | null | undefined>): string |
   return ids.filter(Boolean).join(' ') || undefined
 }
 
+/** Refus de la base, affiché par le formulaire (sous le champ, ou en message général). */
+type SaveRefusal = Exclude<ProfileSaveFailure, { kind: 'retry' }>
+
 /**
- * Enregistrement de sa propre fiche. Échec (hors connexion, erreur serveur) : on reste sur le
- * formulaire, la saisie est gardée, et la notification « Réessayer » relance l'envoi (écran 16).
+ * Enregistrement de sa propre fiche, un champ par envoi. En cas d'échec, on reste sur le
+ * formulaire et la saisie est gardée : hors connexion ou erreur serveur, la notification
+ * « Réessayer » relance l'envoi (écran 16) ; un refus de la base (contrainte 23514, droit
+ * 42501) passe à `onRefused`, avec un message lisible.
  */
-function useProfileSave(onSaved: () => void) {
+function useProfileSave(field: ProfileField, onSaved: () => void, onRefused: (refusal: SaveRefusal) => void) {
   const { appUser, refreshAppUser } = useAuth()
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
@@ -67,10 +75,14 @@ function useProfileSave(onSaved: () => void) {
     try {
       await updateOwnProfile(appUser.email, patch)
     } catch (error) {
-      console.error('[Profil] enregistrement impossible', error)
+      // Code et message seulement : le détail d'un refus 23514 recopie la ligne refusée.
+      const { code, message } = (error ?? {}) as { code?: unknown; message?: unknown }
+      console.error('[Profil] enregistrement impossible', { code, message })
       busy.current = false
       setSaving(false)
-      showRetryToast(OFFLINE_INPUT_KEPT, retry)
+      const failure = classifyProfileSaveError(error, field)
+      if (failure.kind === 'retry') showRetryToast(OFFLINE_INPUT_KEPT, retry)
+      else onRefused(failure)
       return
     }
     await refreshAppUser()
@@ -115,14 +127,40 @@ interface FrameProps {
   onCancel?: () => void
   saving: boolean
   unchanged: boolean
-  /** Préfixe des `data-testid` : `<préfixe>-form`, `-save`, `-cancel`. */
+  /** Message général (refus de la base), en tête du formulaire ; effacé au prochain envoi. */
+  formError?: string | null
+  /** Préfixe des `data-testid` : `<préfixe>-form`, `-save`, `-cancel`, `-alert`. */
   testId: string
   /** Bureau : texte à gauche des boutons (compteur, aide). */
   inlineNote?: ReactNode
   children: ReactNode
 }
 
-function ProfileFormFrame({ layout, formRef, onSubmit, onCancel, saving, unchanged, testId, inlineNote, children }: FrameProps) {
+function ProfileFormFrame({
+  layout,
+  formRef,
+  onSubmit,
+  onCancel,
+  saving,
+  unchanged,
+  formError = null,
+  testId,
+  inlineNote,
+  children,
+}: FrameProps) {
+  const alertRef = useRef<HTMLDivElement>(null)
+
+  // Le message général est amené dans la vue (spec § 3, « Message général »).
+  useEffect(() => {
+    if (formError) alertRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [formError])
+
+  const alert = formError ? (
+    <FormAlert ref={alertRef} className={layout === 'screen' ? 'mb-5' : undefined}>
+      <span data-testid={`${testId}-alert`}>{formError}</span>
+    </FormAlert>
+  ) : null
+
   const save = (
     <SubmitButton
       pending={saving}
@@ -150,6 +188,7 @@ function ProfileFormFrame({ layout, formRef, onSubmit, onCancel, saving, unchang
         className="space-y-3 bg-accent/40 px-3 py-3"
         data-testid={`${testId}-form`}
       >
+        {alert}
         {children}
         <div className="flex flex-wrap items-center justify-between gap-2">
           {inlineNote ? <span className="text-xs text-muted-foreground">{inlineNote}</span> : <span />}
@@ -166,6 +205,7 @@ function ProfileFormFrame({ layout, formRef, onSubmit, onCancel, saving, unchang
 
   return (
     <form ref={formRef} noValidate onSubmit={onSubmit} data-testid={`${testId}-form`}>
+      {alert}
       {children}
       <div className="mt-6">{save}</div>
     </form>
@@ -181,9 +221,17 @@ export function NameForm({ layout, onSaved, onCancel }: ProfileFormProps) {
   const initial = appUser?.name?.trim() ?? ''
   const [value, setValue] = useState(appUser?.name ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
-  const { saving, save } = useProfileSave(onSaved)
+  const { saving, save } = useProfileSave('name', onSaved, (refusal) => {
+    if (refusal.kind === 'form') {
+      setFormError(refusal.message)
+    } else {
+      setError(refusal.message)
+      inputRef.current?.focus()
+    }
+  })
   const id = useId()
   const inputId = `${id}-input`
   const errorId = `${id}-error`
@@ -191,6 +239,7 @@ export function NameForm({ layout, onSaved, onCancel }: ProfileFormProps) {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setFormError(null)
     const result = validateDisplayName(value)
     if (!result.ok) {
       setError(result.message)
@@ -228,6 +277,7 @@ export function NameForm({ layout, onSaved, onCancel }: ProfileFormProps) {
       onCancel={onCancel}
       saving={saving}
       unchanged={value.trim() === initial}
+      formError={formError}
       testId="profile-name"
       inlineNote={<span id={countId}>{count} · visible sur les votes, le matériel, les encaissements</span>}
     >
@@ -302,10 +352,12 @@ export function InstrumentsForm({ layout, onSaved, onCancel }: ProfileFormProps)
   const [otherChecked, setOtherChecked] = useState(initial.other !== null)
   const [otherText, setOtherText] = useState(initial.other ?? '')
   const [error, setError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const otherRef = useRef<HTMLInputElement>(null)
   const focusOther = useRef(false)
   const formRef = useRef<HTMLFormElement>(null)
-  const { saving, save } = useProfileSave(onSaved)
+  // Un refus de la base ne vise pas une puce en particulier : toujours en message général.
+  const { saving, save } = useProfileSave('instruments', onSaved, (refusal) => setFormError(refusal.message))
   const id = useId()
   const otherId = `${id}-other`
   const otherHelpId = `${id}-other-help`
@@ -339,10 +391,16 @@ export function InstrumentsForm({ layout, onSaved, onCancel }: ProfileFormProps)
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setFormError(null)
     const result = buildInstruments(selected, otherChecked, otherText)
     if (!result.ok) {
-      setError(result.message)
-      otherRef.current?.focus()
+      // Les erreurs de saisie portent sur « Autre », seul champ libre ; sinon, message général.
+      if (otherChecked) {
+        setError(result.message)
+        otherRef.current?.focus()
+      } else {
+        setFormError(result.message)
+      }
       return
     }
     void save({ instruments: result.value }, () => formRef.current?.requestSubmit())
@@ -356,6 +414,7 @@ export function InstrumentsForm({ layout, onSaved, onCancel }: ProfileFormProps)
       onCancel={onCancel}
       saving={saving}
       unchanged={unchanged}
+      formError={formError}
       testId="profile-instruments"
     >
       <fieldset className="space-y-3">
@@ -412,10 +471,18 @@ export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
   const { appUser } = useAuth()
   const initialPhone = (appUser as ProfileAppUser | null)?.phone ?? null
   const [value, setValue] = useState(() => phoneToInputValue(initialPhone))
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
-  const { saving, save } = useProfileSave(onSaved)
+  const { saving, save } = useProfileSave('phone', onSaved, (refusal) => {
+    if (refusal.kind === 'form') {
+      setFormError(refusal.message)
+    } else {
+      setError(refusal.message)
+      inputRef.current?.focus()
+    }
+  })
   const id = useId()
   const inputId = `${id}-input`
   const errorId = `${id}-error`
@@ -426,12 +493,14 @@ export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
 
   const onSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    setFormError(null)
     const result = parsePhoneInput(value)
     if (!result.ok) {
-      setError(true)
+      setError(PHONE_ERROR_MESSAGE)
       inputRef.current?.focus()
       return
     }
+    // Toujours le format E.164 (`+33612345678`), jamais l'affichage groupé.
     void save({ phone: result.e164 }, () => formRef.current?.requestSubmit())
   }
 
@@ -443,6 +512,7 @@ export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
       onCancel={onCancel}
       saving={saving}
       unchanged={unchanged}
+      formError={formError}
       testId="profile-phone"
     >
       <div className="space-y-2">
@@ -456,7 +526,7 @@ export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
           value={value}
           onChange={(event) => {
             setValue(event.target.value)
-            setError(false)
+            setError(null)
           }}
           placeholder={PHONE_PLACEHOLDER}
           autoFocus
@@ -465,7 +535,7 @@ export function PhoneForm({ layout, onSaved, onCancel }: ProfileFormProps) {
           className={cn(error && FIELD_ERROR_BORDER)}
           data-testid="profile-phone-input"
         />
-        {error && <FieldError id={errorId}>{PHONE_ERROR_MESSAGE}</FieldError>}
+        {error && <FieldError id={errorId}>{error}</FieldError>}
       </div>
       <InfoBox id={infoId} icon={Eye} className={layout === 'screen' ? 'mt-4' : undefined}>
         Visible par <span className="font-medium text-foreground">tous les membres du groupe</span>. Videz le champ puis

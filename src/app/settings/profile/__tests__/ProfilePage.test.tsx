@@ -382,6 +382,103 @@ describe('Téléphone (écrans 11 et 12)', () => {
   })
 })
 
+describe('Refus de la base (BAR-842) : messages lisibles, saisie gardée', () => {
+  // Erreur PostgREST telle que la renvoie supabase-js : le détail recopie la ligne refusée.
+  const refusal = (code: string) => ({
+    code,
+    message: 'new row for relation "app_users" violates check constraint "app_users_name_check"',
+    details: 'Failing row contains (max@exemple.fr, Max, +33612345678)',
+    hint: null,
+  })
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  it('23514 sur le nom : message sous le champ, focus dans le champ, rien n’est journalisé de la ligne', async () => {
+    const user = userEvent.setup()
+    mocks.updateOwnProfile.mockRejectedValueOnce(refusal('23514'))
+    renderProfile('/settings/profile/name')
+
+    const input = screen.getByTestId('profile-name-input')
+    await user.clear(input)
+    await user.type(input, 'Maxou')
+    await user.click(screen.getByTestId('profile-name-save'))
+
+    expect(await screen.findByText('Nom refusé : de 1 à 40 caractères.')).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveFocus()
+    expect(input).toHaveValue('Maxou')
+    expect(screen.queryByText(/23514/)).not.toBeInTheDocument()
+    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+    expect(screen.queryByTestId('profile-page')).not.toBeInTheDocument()
+    // Journal : code et message seulement, jamais le détail (e-mail, téléphone).
+    expect(console.error).toHaveBeenCalledWith('[Profil] enregistrement impossible', {
+      code: '23514',
+      message: expect.any(String),
+    })
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain('Failing row')
+  })
+
+  it('23514 sur le téléphone : le message du format, sous le champ', async () => {
+    const user = userEvent.setup()
+    mocks.updateOwnProfile.mockRejectedValueOnce(refusal('23514'))
+    auth.appUser = { ...MAX, phone: null }
+    renderProfile('/settings/profile/phone')
+
+    const input = screen.getByTestId('profile-phone-input')
+    await user.type(input, '06 12 34 56 78')
+    await user.click(screen.getByTestId('profile-phone-save'))
+
+    expect(
+      await screen.findByText('Numéro non reconnu. Exemple : 06 12 34 56 78 ou +33 6 12 34 56 78.')
+    ).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveFocus()
+    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+  })
+
+  it('23514 sur les instruments : message général en tête du formulaire', async () => {
+    const user = userEvent.setup()
+    mocks.updateOwnProfile.mockRejectedValueOnce(refusal('23514'))
+    renderProfile('/settings/profile/instruments')
+
+    await user.click(screen.getByTestId('profile-instrument-basse'))
+    await user.click(screen.getByTestId('profile-instruments-save'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Instruments refusés : 10 au plus, de 1 à 30 caractères chacun.')
+    expect(screen.getByTestId('profile-instrument-basse')).toHaveAttribute('aria-pressed', 'true')
+    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+  })
+
+  it('42501 : message général, sans « Réessayer » ; il disparaît au prochain envoi', async () => {
+    const user = userEvent.setup()
+    mocks.updateOwnProfile.mockRejectedValueOnce(refusal('42501'))
+    renderProfile('/settings/profile/name')
+
+    const input = screen.getByTestId('profile-name-input')
+    await user.clear(input)
+    await user.type(input, 'Maxou')
+    await user.click(screen.getByTestId('profile-name-save'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Modification refusée : vous n’avez pas les droits nécessaires. Si c’est une erreur, parlez-en à un administrateur du groupe.'
+    )
+    expect(screen.getByTestId('profile-name-form')).toContainElement(alert)
+    expect(alert).not.toHaveTextContent(/42501/)
+    expect(input).not.toHaveAttribute('aria-invalid')
+    expect(input).toHaveValue('Maxou')
+    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+
+    await user.click(screen.getByTestId('profile-name-save'))
+    await waitFor(() => expect(screen.getByTestId('profile-page')).toBeInTheDocument())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(mocks.updateOwnProfile).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('Bureau : modification sur place (écran 19)', () => {
   beforeEach(() => setDesktop(true))
 

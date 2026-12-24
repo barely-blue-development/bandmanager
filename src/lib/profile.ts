@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { E2E_ADMINS_KEY, E2E_PREVIOUS_LOGIN_KEY, E2E_PROFILE_KEY, e2eStorageGet, e2eStorageSet, isE2EMode } from '@/lib/e2e'
 import { memberDisplayName, type AppUser } from '@/lib/app-users'
 import { PARIS_TIME_ZONE } from '@/lib/paris-time'
+import { PHONE_ERROR_MESSAGE } from '@/lib/phone'
 import type { Database } from '@/types/supabase'
 
 const NBSP = '\u00a0'
@@ -62,7 +63,12 @@ export const INSTRUMENT_OPTIONS = ['Chant', 'Guitare', 'Basse', 'Batterie', 'Cla
 /** Longueur maximale de « Autre », alignée sur la contrainte SQL de BAR-842 (A5). */
 export const OTHER_INSTRUMENT_MAX_LENGTH = 30
 
+/** Nombre maximal d'instruments, aligné sur la contrainte SQL de BAR-842. */
+export const INSTRUMENTS_MAX = 10
+
 export const OTHER_INSTRUMENT_EMPTY_MESSAGE = `Précisez l’instrument ou désélectionnez «${NBSP}Autre${NBSP}».`
+
+export const INSTRUMENTS_TOO_MANY_MESSAGE = `${INSTRUMENTS_MAX} instruments au plus.`
 
 const optionMatching = (value: string) =>
   INSTRUMENT_OPTIONS.find((option) => option.localeCompare(value.trim(), 'fr', { sensitivity: 'base' }) === 0)
@@ -105,7 +111,24 @@ export function buildInstruments(
   if (otherOption) chosen.add(otherOption)
   const value: string[] = INSTRUMENT_OPTIONS.filter((option) => chosen.has(option))
   if (otherChecked && !otherOption) value.push(other)
-  return { ok: true, value }
+  return validateInstrumentList(value)
+}
+
+/**
+ * Liste prête à enregistrer → mêmes règles que la contrainte `app_users_instruments_check`
+ * de la base (BAR-842) : 10 instruments au plus, chacun non vide et de 30 caractères au
+ * plus. Les puces actuelles plafonnent à 9 ; le contrôle garde le formulaire juste si la
+ * liste s'allonge.
+ */
+export function validateInstrumentList(list: readonly string[]): FieldValidation<string[]> {
+  if (list.length > INSTRUMENTS_MAX) return { ok: false, message: INSTRUMENTS_TOO_MANY_MESSAGE }
+  for (const value of list) {
+    if (!value.trim()) return { ok: false, message: OTHER_INSTRUMENT_EMPTY_MESSAGE }
+    if (value.length > OTHER_INSTRUMENT_MAX_LENGTH) {
+      return { ok: false, message: `${OTHER_INSTRUMENT_MAX_LENGTH} caractères au plus.` }
+    }
+  }
+  return { ok: true, value: [...list] }
 }
 
 /** Instruments affichés sur une ligne (« Guitare, Chant »), chaîne vide s'il n'y en a pas. */
@@ -123,14 +146,21 @@ export interface ProfilePatch {
   phone?: string | null
 }
 
+/** Champ enregistré par un formulaire du profil : un seul par envoi. */
+export type ProfileField = keyof ProfilePatch
+
 /** Valeurs modifiées en mode E2E (harnais `?__e2e`), relues par `getE2EAppUser()`. */
 export type E2EProfileOverrides = ProfilePatch & Partial<Pick<AppUser, 'color' | 'role'>>
+
+/** Code de l'erreur levée quand la mise à jour ne touche aucune ligne (droits de la base). */
+export const PROFILE_NOT_UPDATED = 'profile_not_updated'
 
 /**
  * Met à jour la fiche du membre connecté. Les droits sont posés par la base : un
  * membre ne modifie que sa propre fiche, et ni sa couleur, ni son rôle, ni son statut
  * (`app_users_protect_sensitive_columns`, BAR-842). `updated_at` est tenu par un trigger.
- * Lève si la mise à jour échoue ou ne touche aucune ligne.
+ * Lève l'erreur de PostgREST (avec son `code`) si la base refuse, et une erreur de code
+ * `PROFILE_NOT_UPDATED` si aucune ligne n'est modifiée.
  */
 export async function updateOwnProfile(email: string, patch: ProfilePatch): Promise<void> {
   if (isE2EMode()) {
@@ -144,7 +174,54 @@ export async function updateOwnProfile(email: string, patch: ProfilePatch): Prom
     .eq('email', email)
     .select('email')
   if (error) throw error
-  if (!data || data.length === 0) throw new Error('Profil non mis à jour.')
+  if (!data || data.length === 0) throw Object.assign(new Error('Profil non mis à jour.'), { code: PROFILE_NOT_UPDATED })
+}
+
+/**
+ * Messages d'un refus de la base, sans code brut. Les contraintes (23514) reprennent les
+ * règles du formulaire, que la saisie a déjà passées : le refus signale un écart entre le
+ * navigateur et la base, et le message redit la règle.
+ */
+export const PROFILE_SAVE_MESSAGES = {
+  invalid: {
+    name: `Nom refusé${NBSP}: de 1 à ${NAME_MAX_LENGTH} caractères.`,
+    instruments: `Instruments refusés${NBSP}: ${INSTRUMENTS_MAX} au plus, de 1 à ${OTHER_INSTRUMENT_MAX_LENGTH} caractères chacun.`,
+    phone: PHONE_ERROR_MESSAGE,
+  } satisfies Record<ProfileField, string>,
+  forbidden: `Modification refusée${NBSP}: vous n’avez pas les droits nécessaires. Si c’est une erreur, parlez-en à un administrateur du groupe.`,
+} as const
+
+/**
+ * Échec d'enregistrement → ce que montre le formulaire (même découpage que le mot de passe,
+ * `classifyPasswordChangeError`) ; la saisie est gardée dans tous les cas :
+ * - `field` : message sous le champ, qui reçoit le focus ;
+ * - `form` : message général en tête du formulaire ;
+ * - `retry` : réseau, serveur, refus inconnu → notification « Réessayer » (écran 16).
+ */
+export type ProfileSaveFailure = { kind: 'field'; message: string } | { kind: 'form'; message: string } | { kind: 'retry' }
+
+const errorCode = (error: unknown): unknown =>
+  typeof error === 'object' && error !== null && 'code' in error ? (error as { code?: unknown }).code : undefined
+
+/**
+ * Codes de PostgreSQL relayés par PostgREST : 23514 (contrainte CHECK : nom, instruments,
+ * téléphone), 23502 (NOT NULL : nom absent), 42501 (droit refusé, par exemple la couleur,
+ * réservée aux admins). Aucune ligne modifiée compte comme un droit refusé.
+ */
+export function classifyProfileSaveError(error: unknown, field: ProfileField): ProfileSaveFailure {
+  switch (errorCode(error)) {
+    case '23514':
+    case '23502': {
+      const message = PROFILE_SAVE_MESSAGES.invalid[field]
+      // Les instruments n'ont pas un champ unique sous lequel placer le message.
+      return field === 'instruments' ? { kind: 'form', message } : { kind: 'field', message }
+    }
+    case '42501':
+    case PROFILE_NOT_UPDATED:
+      return { kind: 'form', message: PROFILE_SAVE_MESSAGES.forbidden }
+    default:
+      return { kind: 'retry' }
+  }
 }
 
 // ---------------------------------------------------------------------------
