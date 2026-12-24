@@ -115,16 +115,20 @@ const PROD_04_12 = {
 // la même version (fichier et ligne d'historique dans une transaction, md5 du
 // fichier identique) ; empreinte relevée identique au rejeu PGlite composante par
 // composante.
+// Puis 20261224203000_fiche_membre_desactive (BAR-894) : politique « Users can
+// update their own profile » (membre actif exigé), une fonction et un déclencheur
+// sur app_users ; « fonctions », « politiques » et « triggers » changent ; total
+// 8d4d71035b81e0a480f37f05d212184b (rejeu PGlite).
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
   contraintes: '4a9952ca3de795b6a883ce536305e270',
-  fonctions: 'a487dd358a405972c4d578d234f661c2',
+  fonctions: '3e3252cf78961142e89de51ab7d25c98',
   index: '94a12defe3106a195b0fe061df04d835',
-  politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
+  politiques: 'bc7e4b51cd005df3845babdbb3f40d62',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
-  triggers: '0344df7ba72f140c5a235962717bd0b3',
+  triggers: '62179f42a7b3a9df3cfa89844104a68b',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: 'b3c5165def57a2227e037f18ceb56701',
+  total: '8d4d71035b81e0a480f37f05d212184b',
 }
 
 async function baseVierge() {

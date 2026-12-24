@@ -194,12 +194,15 @@ describe('BAR-842 : profil lot 1 (migration 20261224180000)', () => {
       expect((await fiche(db, 'lea@t.test')).color).toBeNull()
     })
 
-    it('un administrateur désactivé redevient soumis à la protection', async () => {
+    it('un administrateur désactivé ne modifie plus sa couleur', async () => {
       await db.query(`update public.app_users set is_active = false where email = 'admin@t.test'`)
       try {
-        await expect(maj(db, U_ADMIN, 'admin@t.test', 'color', '#111111')).rejects.toMatchObject({
-          code: '42501',
-        })
+        // Depuis BAR-894 (20261224203000), la fiche d'un membre désactivé est
+        // figée : la RLS écarte la ligne (0 ligne) avant la protection des
+        // colonnes (42501 jusque-là).
+        const avant = (await fiche(db, 'admin@t.test')).color
+        expect(await maj(db, U_ADMIN, 'admin@t.test', 'color', '#111111')).toBe(0)
+        expect((await fiche(db, 'admin@t.test')).color).toBe(avant)
       } finally {
         await db.query(`update public.app_users set is_active = true where email = 'admin@t.test'`)
       }
