@@ -263,9 +263,25 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
         from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
        where p.pronamespace = 'private'::regnamespace and has_function_privilege(r.role, p.oid, 'execute')`)
     expect(fonctions.rows).toEqual([])
+    // Lot 6 (BAR-877) : + 3 fonctions de calcul pures (IMMUTABLE), qui ne lisent aucune table.
+    const fonctionsPrivees = await db.query<{ proname: string }>(
+      `select proname from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
+    )
+    expect(fonctionsPrivees.rows.map((r) => r.proname)).toEqual([
+      'decision_anonymous_open',
+      'decision_elimination_result',
+      'decision_freeze_anonymous',
+      'decision_mj_result',
+      'decision_participations_garde',
+      'decision_ranking_result',
+    ])
     expect(
-      await val(db, `select count(*)::int as v from pg_proc where pronamespace = 'private'::regnamespace`),
-    ).toBe(3)
+      await val(
+        db,
+        `select count(*)::int as v from pg_proc
+          where pronamespace = 'private'::regnamespace and proname like '%\\_result' and provolatile <> 'i'`,
+      ),
+    ).toBe(0)
     expect(
       await val(
         db,
@@ -324,7 +340,14 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
       select p.proname from pg_proc p
        where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'private\\.'
        order by 1`)
-    expect(rows.map((r) => r.proname)).toEqual(['cast_anonymous_ballot', 'decision_freeze_result'])
+    // decision_compute_result (lot 6, BAR-877) appelle les fonctions de calcul pures de
+    // private, sans lire les compteurs : seuls le vote et la clôture les lisent.
+    expect(rows.map((r) => r.proname)).toEqual(['cast_anonymous_ballot', 'decision_compute_result', 'decision_freeze_result'])
+    const { rows: lecteurs } = await db.query<{ proname: string }>(`
+      select p.proname from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'decision_anonymous_tallies'
+       order by 1`)
+    expect(lecteurs.map((r) => r.proname)).toEqual(['cast_anonymous_ballot'])
   })
 
   it('compteurs créés à zéro par la création, une ligne par position et par réponse', async () => {
