@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import { e2eAddVersion, e2eCloseAnonymous, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -15,16 +15,29 @@ export type DecisionVoteValue = 'approve' | 'reject' | 'abstain'
 export type DecisionSubject = 'question' | 'date' | 'options' | 'social_post' | 'document'
 /** Lot 3 (BAR-168 / BAR-169) : Disponibilités, Choisir une option, Noter. */
 export type DecisionVoteSystem = VoteSystem | 'element_review'
-/** `anonymous` est refusé par la base jusqu'au lot 5. */
+/**
+ * Lot 5 (BAR-410 / BAR-413) : `anonymous` pour Pour / Contre, Disponibilités, Choisir une
+ * option et Noter. Fixé dès le premier vote ; jamais de retour à `nominative`.
+ */
 export type DecisionPrivacy = 'nominative' | 'anonymous'
 /** Mode de clôture : manuelle (créateur / admin), à l'échéance, ou quand tous les membres actifs ont voté. */
 export type DecisionCloseReason = 'manual' | 'auto_deadline' | 'auto_all_voted'
 /**
  * `adopted` / `rejected` : Pour / Contre. `selected` / `tie` / `no_result` : systèmes à
  * options (lot 3) — option retenue, égalité en tête (aucun gagnant), aucun résultat.
+ * Lot 4 : `published` / `withdrawn` (publication marquée publiée / retirée avant publication).
+ * Lot 5 : `withheld` — vote anonyme clos avec moins de 3 votants, aucun résultat publié :
+ * décidé par la base (`decision_results_anonymat`), jamais déduit par l'écran.
  */
-/** Lot 4 : `published` / `withdrawn` (publication marquée publiée / retirée avant publication). */
-export type DecisionVerdict = 'adopted' | 'rejected' | 'selected' | 'tie' | 'no_result' | 'published' | 'withdrawn'
+export type DecisionVerdict =
+  | 'adopted'
+  | 'rejected'
+  | 'selected'
+  | 'tie'
+  | 'no_result'
+  | 'published'
+  | 'withdrawn'
+  | 'withheld'
 
 export interface Decision {
   id: string
@@ -86,6 +99,11 @@ export interface DecisionResult {
   closed_by: string | null
   /** Décision close avant le lot 2 : résultat calculé par la reprise. */
   migrated: boolean
+  /**
+   * Lot 5 : mode de la décision, recopié par la base. Anonyme : le `tally` ne contient que
+   * l'agrégat publié (BAR-410 §6), et rien du tout sous le seuil (`withheld`).
+   */
+  privacy?: DecisionPrivacy
   created_at: string
 }
 
@@ -285,7 +303,8 @@ export async function updateDecision(
  */
 export async function closeDecision(id: string): Promise<DecisionResult> {
   if (isE2EMode()) {
-    // Harnais E2E : clôture d'une publication (verdict withdrawn) seulement.
+    // Harnais E2E : vote anonyme sous le seuil (BAR-412, E2E 11), sinon clôture d'une publication.
+    if (readE2EDecisions().decisions.find((d) => d.id === id)?.privacy === 'anonymous') return e2eCloseAnonymous(id)
     e2eWithdraw(id)
     return readE2EDecisions().results.find((r) => r.decision_id === id) as DecisionResult
   }
@@ -335,12 +354,14 @@ export async function listDecisionVersions(decisionId: string): Promise<Decision
 
 /**
  * Ajoute une version (RPC add_decision_version, BAR-107) : le numéro et l'auteur
- * sont attribués par la base, sans collision entre deux ajouts simultanés.
+ * sont attribués par la base, sans collision entre deux ajouts simultanés. Vote anonyme :
+ * refusée dès le 1er vote (`decision_anonymous_version_locked`, un seul tour, A10).
  */
 export async function addDecisionVersion(
   decisionId: string,
   version: DecisionVersionDraft
 ): Promise<DecisionVersion> {
+  if (isE2EMode()) return e2eAddVersion(decisionId, version)
   const { data, error } = await supabase.rpc('add_decision_version', {
     p_decision_id: decisionId,
     p_version: version as unknown as Json,
@@ -577,6 +598,33 @@ export function isDecisionDeadlineReached(deadline: string | null, now: Date = n
   if (!deadline) return false
   const time = new Date(deadline).getTime()
   return !Number.isNaN(time) && now.getTime() > time
+}
+
+/**
+ * Délai laissé à la clôture automatique avant de signaler son échec (BAR-410 §5.4). La tâche
+ * planifiée passe chaque minute : au-delà de 5 min, elle n'a pas abouti.
+ */
+export const AUTO_CLOSE_GRACE_MS = 5 * 60 * 1000
+
+/**
+ * Clôture automatique d'un vote anonyme en retard (BAR-410 §5.4) : décision encore ouverte
+ * plus de 5 min après son échéance, ou après la dernière participation quand tous les membres
+ * actifs ont voté (`allVotedAt`, en ms ; `null` tant que quelqu'un n'a pas voté).
+ *
+ * Calcul fait à l'écran avec des données déjà publiques (échéance, heure des participations),
+ * sans aucune valeur de bulletin. Jamais en nominatif, ni une fois la décision close.
+ */
+export function isAutoCloseOverdue(
+  decision: Pick<Decision, 'status' | 'privacy' | 'deadline'>,
+  allVotedAt: number | null,
+  now: Date = new Date()
+): boolean {
+  if (decision.status !== 'open' || decision.privacy !== 'anonymous') return false
+  const since = [decision.deadline ? new Date(decision.deadline).getTime() : NaN, allVotedAt ?? NaN].filter(
+    (t) => !Number.isNaN(t)
+  )
+  // Le plus ancien des deux : la clôture était attendue dès le premier.
+  return since.length > 0 && now.getTime() - Math.min(...since) > AUTO_CLOSE_GRACE_MS
 }
 
 export interface GroupedDecisions<T extends Decision = Decision> {

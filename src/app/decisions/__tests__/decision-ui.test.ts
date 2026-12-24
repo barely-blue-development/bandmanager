@@ -1,13 +1,33 @@
 import { describe, expect, it } from 'vitest'
+import { EyeOff, Users } from 'lucide-react'
 
 import {
+  ANONYMOUS_LABELS,
+  ANONYMOUS_NOTICE,
+  ANONYMOUS_NOTICE_BODY,
+  ANONYMOUS_NOTICE_LEAD,
+  ANONYMOUS_OFFLINE_MESSAGE,
+  AVAILABILITY_STYLES,
+  CLOSING_LABELS,
+  PRIVACY_STYLES,
+  TEMPLATE_ICON_COLOR,
+  VERDICT_STYLES,
+  VOTE_STYLES,
   approveRejectVerdict,
   closeReasonLabel,
+  closeWithheldDescription,
   decisionKindBadge,
   isDateDecision,
   isDeadlinePassed,
   isDeadlineSoon,
+  withheldSummary,
+  withheldVerdict,
 } from '@/app/decisions/decision-ui'
+import {
+  MESSAGE_BULLETIN_REFUSE,
+  MESSAGE_NOUVELLE_VERSION_ANONYME,
+  messageErreurDecision,
+} from '@/lib/decision-errors'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -149,5 +169,167 @@ describe('decisionKindBadge / isDateDecision (BAR-198)', () => {
     expect(isDateDecision({ template_type: null, subject: 'date' })).toBe(true)
     expect(isDateDecision({ template_type: 'binary', subject: 'date' })).toBe(false)
     expect(isDateDecision({ template_type: null, subject: 'options' })).toBe(false)
+  })
+})
+
+describe('vote anonyme : textes imposés (C10, BAR-413)', () => {
+  // Cadrage BAR-407 (A7), recopié mot pour mot : toute retouche repasse par Charles.
+  const TEXTE_BAR_407 =
+    "Vote anonyme : personne ne voit votre choix dans l'application, administrateurs compris. Seuls la participation et le résultat final sont affichés, après la clôture. Les commentaires restent signés."
+  const PROSCRITS = /totalement anonyme|impossible à retrouver/i
+
+  it('bandeau : texte de BAR-407 mot pour mot, vouvoiement compris', () => {
+    expect(ANONYMOUS_NOTICE).toBe(TEXTE_BAR_407)
+  })
+
+  it('bandeau : le découpage pour la mise en gras redonne le texte exact', () => {
+    expect(ANONYMOUS_NOTICE_LEAD + ' ' + ANONYMOUS_NOTICE_BODY).toBe(ANONYMOUS_NOTICE)
+    expect(ANONYMOUS_NOTICE_LEAD).toBe('Vote anonyme :')
+  })
+
+  it('hors ligne : texte de Charles, avec exactement deux espaces insécables', () => {
+    expect(ANONYMOUS_OFFLINE_MESSAGE).toBe(
+      "Pas de connexion\u00a0: ton vote n'a peut-être pas été reçu. Reste sur cet écran et réessaie quand le réseau revient\u00a0: il ne comptera qu'une fois."
+    )
+    expect(ANONYMOUS_OFFLINE_MESSAGE.match(/\u00a0/g)).toHaveLength(2)
+    // Chaque « : » suit une espace insécable : jamais seul en début de ligne.
+    expect(ANONYMOUS_OFFLINE_MESSAGE).not.toMatch(/[^\u00a0]:/)
+  })
+
+  it('ligne d’aide sur l’unanimité : texte de Charles (BAR-426 §3, C10) mot pour mot, insécable compris (BAR-497)', () => {
+    expect(ANONYMOUS_LABELS.unanimityHint).toBe('Le résultat est un décompte\u00a0: si tout le monde vote pareil, chacun le verra.')
+    expect(ANONYMOUS_LABELS.unanimityHint.replace(/\u00a0/g, ' ')).toBe(
+      'Le résultat est un décompte : si tout le monde vote pareil, chacun le verra.'
+    )
+    expect(ANONYMOUS_LABELS.unanimityHint).not.toMatch(/[^\u00a0]:/)
+  })
+
+  it('clôture automatique en retard : texte validé par Charles (BAR-479 §3.2), fixe, insécables compris', () => {
+    expect(CLOSING_LABELS.autoCloseFailed).toBe(
+      "La clôture automatique n'a pas abouti\u00a0: clôture à la main dans le menu\u00a0⋯"
+    )
+    // Mot pour mot le texte validé, aux espaces insécables près (ni « : » ni « ⋯ » seul en début de ligne).
+    expect(CLOSING_LABELS.autoCloseFailed.replace(/\u00a0/g, ' ')).toBe(
+      "La clôture automatique n'a pas abouti : clôture à la main dans le menu ⋯"
+    )
+    // Pour tous, « résultat en cours de calcul » (validé en C10) ; jamais « Échéance » quand tous ont voté.
+    expect(CLOSING_LABELS.deadline).toBe('Échéance atteinte — résultat en cours de calcul')
+    expect(CLOSING_LABELS.allVoted).toMatch(/— résultat en cours de calcul$/)
+    expect(CLOSING_LABELS.allVoted).not.toMatch(/Échéance/)
+  })
+
+  it('aucune expression proscrite dans les textes, libellés et messages du vote anonyme', () => {
+    // Le filtre lui-même attrape bien les deux expressions, quelle que soit la casse.
+    expect('Vote TOTALEMENT anonyme').toMatch(PROSCRITS)
+    expect('Votre choix est impossible à retrouver.').toMatch(PROSCRITS)
+
+    const textes = [
+      ANONYMOUS_NOTICE,
+      ANONYMOUS_OFFLINE_MESSAGE,
+      ...Object.values(ANONYMOUS_LABELS),
+      ...Object.values(CLOSING_LABELS),
+      withheldSummary(2, 5),
+      closeWithheldDescription(1, 5),
+      withheldVerdict({ voters_count: 2, active_members_count: 5 }).headline,
+      MESSAGE_NOUVELLE_VERSION_ANONYME,
+      MESSAGE_BULLETIN_REFUSE,
+      ...[
+        'decision_already_voted',
+        'decision_not_anonymous',
+        'decision_anonymous_ballot_required',
+        'decision_anonymous_version_locked',
+        'decision_privacy_locked',
+        'decision_privacy_system_unavailable',
+        'decision_privacy_busy',
+        'decision_participation_immutable',
+        'decision_result_before_close',
+      ].map((code) => messageErreurDecision({ code: 'P0001', message: code })),
+    ]
+    expect(textes.length).toBeGreaterThan(30)
+    for (const texte of textes) {
+      expect(texte).not.toMatch(PROSCRITS)
+      // Parcours de Zoé (BAR-408 §8) : aucune mention de l'outil technique.
+      expect(texte).not.toMatch(/supabase|postgres/i)
+    }
+  })
+})
+
+describe('vote anonyme : résultat non publié sous 3 votants (withheld, BAR-413)', () => {
+  it('phrase « Moins de 3 personnes… », chiffres lus dans le résultat figé', () => {
+    expect(withheldSummary(2, 5)).toBe(
+      "Moins de 3 personnes ont voté (2 sur 5) : le résultat d'un vote anonyme n'est publié qu'à partir de 3 votants."
+    )
+    expect(withheldSummary(0, 4)).toContain('(0 sur 4)')
+  })
+
+  it('confirmation de clôture sans résultat : singulier pour un vote, pluriel au-delà', () => {
+    expect(closeWithheldDescription(1, 5)).toBe(
+      'Seulement 1 vote sur 5 : aucun résultat ne sera publié, et la clôture est définitive.'
+    )
+    expect(closeWithheldDescription(2, 5)).toBe(
+      'Seulement 2 votes sur 5 : aucun résultat ne sera publié, et la clôture est définitive.'
+    )
+    expect(closeWithheldDescription(0, 5)).toMatch(/^Seulement 0 vote sur 5 :/)
+  })
+
+  it('verdict de la fiche : titre neutre et phrase avec les chiffres du serveur', () => {
+    expect(withheldVerdict({ voters_count: 2, active_members_count: 5 })).toEqual({
+      outcome: 'withheld',
+      headline: 'Pas de résultat publié',
+      summary: withheldSummary(2, 5),
+    })
+  })
+
+  it('Pour / Contre sans résultat publié : jamais « Rejetée », même avec un décompte vide', () => {
+    // Sous le seuil, la base ne publie que `{ system, voters }` (BAR-410 §6).
+    for (const tally of [{ system: 'approve_reject', voters: 2 } as never, { approve: 0, reject: 0, abstain: 0 }]) {
+      const v = approveRejectVerdict({ verdict: 'withheld', tally })
+      expect(v.outcome).toBe('withheld')
+      expect(v.headline).toBe('Pas de résultat publié')
+      expect(`${v.headline} ${v.summary}`).not.toMatch(/rejet|adopt|égalité/i)
+    }
+  })
+
+  it('style neutre : ni vert ni rouge, icône œil barré', () => {
+    const s = VERDICT_STYLES.withheld
+    expect(s.icon).toBe(EyeOff)
+    expect(s.border).toBe('border-l-muted-foreground/40')
+    expect(s.text).toBe('text-foreground')
+    expect(`${s.border} ${s.text}`).not.toMatch(/emerald|green|red/)
+    expect(s.icon).not.toBe(VERDICT_STYLES.rejected.icon)
+    expect(s.icon).not.toBe(VERDICT_STYLES.no_result.icon)
+  })
+})
+
+describe('vote anonyme : couleurs du mode (spec Susan BAR-409 §0.1, BAR-413)', () => {
+  it('violet pour l’icône, le badge et le bandeau du mode anonyme, en clair et en sombre', () => {
+    const a = PRIVACY_STYLES.anonymous
+    expect(a.icon).toBe(EyeOff)
+    for (const classes of [a.iconColor, a.badge, a.notice]) {
+      expect(classes).toMatch(/(^| )text-violet-\d/)
+      expect(classes).toMatch(/(^| )dark:text-violet-\d/)
+    }
+  })
+
+  it('nominatif : aucune couleur, icône neutre (mode par défaut)', () => {
+    expect(PRIVACY_STYLES.nominative).toEqual({ icon: Users, iconColor: 'text-muted-foreground', badge: '', notice: '' })
+  })
+
+  it('le violet n’apparaît dans aucun autre style des décisions', () => {
+    const autres = [
+      PRIVACY_STYLES.nominative.iconColor,
+      ...Object.values(VERDICT_STYLES).flatMap((s) => [s.border, s.text]),
+      ...Object.values(VOTE_STYLES).flatMap((s) => [s.text, s.selected, s.bar]),
+      ...Object.values(AVAILABILITY_STYLES).flatMap((s) => [s.selected, s.bar]),
+      ...Object.values(TEMPLATE_ICON_COLOR),
+    ]
+    for (const classes of autres) expect(classes).not.toMatch(/violet/)
+  })
+
+  it('bandeau : jamais text-muted-foreground sur bg-violet-50 (contraste 4,34:1)', () => {
+    const { notice, badge } = PRIVACY_STYLES.anonymous
+    expect(notice).not.toMatch(/text-muted-foreground/)
+    expect(badge).not.toMatch(/text-muted-foreground/)
+    expect(notice.split(' ')).toEqual(expect.arrayContaining(['bg-violet-50', 'text-violet-950', 'dark:text-violet-100']))
   })
 })

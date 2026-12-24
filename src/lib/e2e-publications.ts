@@ -1,8 +1,9 @@
 /**
  * Harnais `?__e2e` des publications (BAR-214, specs BAR-216). Uniquement en mode E2E
  * (`isE2EMode()`, jamais en production). Joue le rôle de la base : états d'élément et de
- * publication selon les règles de BAR-213 (veto > à modifier > validé par tous les votants
- * attendus, auteur exclu), report des votes par empreinte, verdict figé à la publication.
+ * publication selon les règles de BAR-213 (veto > fichier Drive modifié [BAR-224] > à
+ * modifier > validé par tous les votants attendus, auteur exclu), report des votes par
+ * empreinte, verdict figé à la publication.
  * Stocké avec les décisions E2E (même clé localStorage).
  */
 import { getE2EUser } from '@/lib/e2e'
@@ -46,6 +47,14 @@ export const E2E_DRIVE_FILES = [
 export const isE2EPrivateFile = (id: string) => id.includes('Prive')
 /** Vidéo récente : Drive n'a pas encore de miniature (404 no_thumbnail → processing, BAR-237). */
 export const isE2EVideoWithoutThumbnail = (id: string) => id.includes('Video')
+/**
+ * Dernière révision observée par le serveur pour un fichier (drive_file_revisions, BAR-224),
+ * simulée : un id contenant « Modif » est passé en r2 après l'envoi au vote (BAR-465).
+ */
+function observedRevision(fileId: string | null): string | null {
+  if (!fileId) return null
+  return fileId.includes('Modif') ? 'h:r2' : 'h:r1'
+}
 
 export interface E2EPublicationsDb {
   elements: PublicationElement[]
@@ -59,7 +68,8 @@ type VersionRow = DecisionVersion & { is_draft?: boolean }
 function fingerprint(e: Partial<PublicationElement>): string {
   switch (e.kind) {
     case 'media':
-      return `media:${e.drive_file_id}:${e.format}`
+      // BAR-224 : la révision entre dans l'empreinte (fichier modifié = votes non reportés).
+      return `media:${e.drive_file_id}:${e.format}:${e.drive_revision}`
     case 'caption':
       return `caption:${e.caption}`
     case 'tags':
@@ -79,6 +89,7 @@ function row(decisionId: string, versionId: string, e: Partial<PublicationElemen
     kind: 'caption',
     position: 1,
     drive_file_id: null,
+    drive_revision: null,
     file_name: null,
     mime_type: null,
     media_type: null,
@@ -94,6 +105,9 @@ function row(decisionId: string, versionId: string, e: Partial<PublicationElemen
     created_at: CREATED,
     ...e,
   }
+  // Comme le déclencheur de la base : révision observée copiée à la création de l'élément.
+  if (base.kind === 'media' && base.drive_revision === null)
+    base.drive_revision = observedRevision(base.drive_file_id)
   return { ...base, fingerprint: fingerprint(base) }
 }
 
@@ -222,6 +236,22 @@ export function seedE2EPublications(): {
   })
   pubs.elementVotes.push(vote(find(expired, 'caption'), others[0], 'ok'))
 
+  // BAR-465 : un fichier Drive a changé depuis l'envoi. L'auteur voit « Fichier Drive modifié »
+  // au lieu de « Prête à publier » (tout le reste est validé) ; un votant voit la même alerte.
+  const changeFile = (els: PublicationElement[], position: number, id: string) => {
+    const media = els.find((e) => e.kind === 'media' && e.position === position)!
+    media.drive_file_id = id
+    media.drive_revision = 'h:r1' // révision à l'envoi ; observée depuis : r2
+    media.fingerprint = fingerprint(media)
+  }
+  const modified = add('e2e-pub-modifie', 'Carrousel de la release party', { created_by: me })
+  changeFile(modified, 2, 'e2eFouleModif02')
+  for (const el of modified) for (const m of others) pubs.elementVotes.push(vote(el, m, 'ok'))
+
+  const modifiedVote = add('e2e-pub-modifie-vote', 'Story des coulisses')
+  changeFile(modifiedVote, 1, 'e2eSceneModif01')
+  for (const el of modifiedVote) for (const m of others.slice(1)) pubs.elementVotes.push(vote(el, m, 'ok'))
+
   return { decisions, versions, pubs }
 }
 
@@ -279,11 +309,15 @@ function statesOf(db: ReturnType<typeof read>, d: Decision, versionId: string): 
         status:
           veto > 0
             ? 'blocked'
-            : change > 0
-              ? 'changes_requested'
-              : ok >= expected.length
-                ? 'validated'
-                : 'pending',
+            : e.kind === 'media' &&
+                e.drive_revision !== null &&
+                observedRevision(e.drive_file_id) !== e.drive_revision
+              ? 'content_changed'
+              : change > 0
+                ? 'changes_requested'
+                : ok >= expected.length
+                  ? 'validated'
+                  : 'pending',
         my_vote:
           db.elementVotes.find((x) => x.element_id === e.id && x.voter_email === E2E_EMAIL)?.value ?? null,
       } satisfies ElementState
@@ -307,13 +341,15 @@ export function e2eGetPublicationState(decisionId: string): PublicationState | n
         ? 'draft'
         : count('blocked') > 0
           ? 'blocked'
-          : count('changes_requested') > 0
-            ? 'changes_requested'
-            : states.length > 0 && count('validated') === states.length
-              ? 'ready'
-              : passed
-                ? 'deadline_passed'
-                : 'in_review'
+          : count('content_changed') > 0
+            ? 'content_changed'
+            : count('changes_requested') > 0
+              ? 'changes_requested'
+              : states.length > 0 && count('validated') === states.length
+                ? 'ready'
+                : passed
+                  ? 'deadline_passed'
+                  : 'in_review'
   const isAuthor = d.created_by === getE2EUser().id
   return {
     decision_id: d.id,
@@ -334,6 +370,7 @@ export function e2eGetPublicationState(decisionId: string): PublicationState | n
     closed_at: meta.published_at ?? null,
     published_url: meta.published_url ?? null,
     published_at: meta.published_at ?? null,
+    content_changed_count: count('content_changed'),
   }
 }
 
@@ -404,6 +441,8 @@ export function e2eApproveRemaining(decisionId: string, versionId: string): numb
 
 export function e2eMarkPublished(decisionId: string, url: string | null) {
   const state = e2eGetPublicationState(decisionId)
+  // Même ordre que la base (BAR-224) : fichier modifié, puis « pas prête ».
+  if (state && state.content_changed_count > 0) refuse('publication_media_changed')
   if (state?.state !== 'ready') refuse('publication_not_ready')
   const db = read()
   db.meta[decisionId] = { published_at: new Date().toISOString(), published_url: url }

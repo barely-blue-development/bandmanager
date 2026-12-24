@@ -1039,6 +1039,7 @@ export type Database = {
           created_at: string
           decision_id: string
           drive_file_id: string | null
+          drive_revision: string | null
           file_name: string | null
           fingerprint: string
           format: Database["public"]["Enums"]["publication_format"] | null
@@ -1062,6 +1063,7 @@ export type Database = {
           created_at?: string
           decision_id: string
           drive_file_id?: string | null
+          drive_revision?: string | null
           file_name?: string | null
           fingerprint: string
           format?: Database["public"]["Enums"]["publication_format"] | null
@@ -1083,6 +1085,7 @@ export type Database = {
           created_at?: string
           decision_id?: string
           drive_file_id?: string | null
+          drive_revision?: string | null
           file_name?: string | null
           fingerprint?: string
           format?: Database["public"]["Enums"]["publication_format"] | null
@@ -1159,6 +1162,40 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "decision_versions"
             referencedColumns: ["id", "decision_id"]
+          },
+        ]
+      }
+      decision_participations: {
+        Row: {
+          created_at: string
+          decision_id: string
+          voter_email: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          decision_id: string
+          voter_email: string
+        }
+        Update: {
+          created_at?: string
+          decision_id?: string
+          voter_email?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decision_participations_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decision_publication_states"
+            referencedColumns: ["decision_id"]
+          },
+          {
+            foreignKeyName: "decision_participations_decision_id_fkey"
+            columns: ["decision_id"]
+            isOneToOne: false
+            referencedRelation: "decisions"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -1264,6 +1301,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -1281,6 +1319,7 @@ export type Database = {
           decision_id: string
           migrated?: boolean
           non_voters_count: number
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id?: string | null
@@ -1297,6 +1336,7 @@ export type Database = {
           decision_id?: string
           migrated?: boolean
           non_voters_count?: number
+          privacy?: Database["public"]["Enums"]["decision_privacy"]
           tally?: NonNullable<Json>
           verdict?: Database["public"]["Enums"]["decision_verdict"]
           version_id?: string | null
@@ -1544,6 +1584,31 @@ export type Database = {
           title?: string
           updated_at?: string
           vote_system?: Database["public"]["Enums"]["decision_vote_system"]
+        }
+        Relationships: []
+      }
+      drive_file_revisions: {
+        Row: {
+          changed_at: string | null
+          drive_file_id: string
+          mime_type: string | null
+          observed_at: string
+          revision: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          changed_at?: string | null
+          drive_file_id: string
+          mime_type?: string | null
+          observed_at?: string
+          revision?: string | null
+        }
+        Update: {
+          changed_at?: string | null
+          drive_file_id?: string
+          mime_type?: string | null
+          observed_at?: string
+          revision?: string | null
         }
         Relationships: []
       }
@@ -2337,6 +2402,7 @@ export type Database = {
           blocked_count: number | null
           changes_count: number | null
           closed_at: string | null
+          content_changed_count: number | null
           created_by: string | null
           deadline: string | null
           deadline_passed: boolean | null
@@ -2426,6 +2492,10 @@ export type Database = {
         Args: { p_decision_id: string; p_version_id: string }
         Returns: number
       }
+      cast_anonymous_ballot: {
+        Args: { p_ballot: Json; p_decision_id: string; p_version_id: string }
+        Returns: undefined
+      }
       cast_decision_ballot: {
         Args: { p_choice: Json; p_decision_id: string; p_version_id: string }
         Returns: {
@@ -2510,6 +2580,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2610,6 +2681,14 @@ export type Database = {
         }
         Returns: Record<string, unknown>
       }
+      decision_element_content_changed: {
+        Args: {
+          p_created_at: string
+          p_drive_file_id: string
+          p_drive_revision: string
+        }
+        Returns: boolean
+      }
       decision_element_fingerprint: {
         Args: {
           e: Omit<
@@ -2618,6 +2697,13 @@ export type Database = {
           >
         }
         Returns: string
+      }
+      decision_element_media_type_invalid: {
+        Args: {
+          p_drive_file_id: string
+          p_media_type: Database["public"]["Enums"]["media_type"]
+        }
+        Returns: boolean
       }
       decision_element_review_counts: {
         Args: { p_version_id: string }
@@ -2671,6 +2757,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2702,6 +2789,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2734,6 +2822,7 @@ export type Database = {
         Returns: boolean
       }
       decisions_close_due: { Args: Record<PropertyKey, never>; Returns: number }
+      drive_media_record_revisions: { Args: { p_items: Json }; Returns: number }
       get_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -2787,6 +2876,7 @@ export type Database = {
           decision_id: string
           migrated: boolean
           non_voters_count: number
+          privacy: Database["public"]["Enums"]["decision_privacy"]
           tally: NonNullable<Json>
           verdict: Database["public"]["Enums"]["decision_verdict"]
           version_id: string | null
@@ -2887,6 +2977,7 @@ export type Database = {
         | "no_result"
         | "published"
         | "withdrawn"
+        | "withheld"
       decision_vote_system:
         | "approve_reject"
         | "availability"
@@ -3114,6 +3205,7 @@ export const Constants = {
         "no_result",
         "published",
         "withdrawn",
+        "withheld",
       ],
       decision_vote_system: [
         "approve_reject",

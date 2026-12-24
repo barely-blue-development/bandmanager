@@ -4,6 +4,7 @@ import {
   clearDraft,
   draftBlocker,
   draftKey,
+  draftPrivacy,
   draftSystem,
   draftToCreateInput,
   emptyDraft,
@@ -218,5 +219,42 @@ describe('lot 3 : système de vote dans le brouillon (BAR-169)', () => {
     expect(input.decision).not.toHaveProperty('vote_system')
     expect(input.decision).not.toHaveProperty('allow_multiple')
     expect(input.version).not.toHaveProperty('options')
+  })
+})
+
+describe('lot 5 : Nominatif / Anonyme dans le brouillon (BAR-413)', () => {
+  it('nominatif par défaut, et pour un brouillon enregistré avant le lot 5', () => {
+    expect(emptyDraft(NOW).privacy).toBe('nominative')
+    const avantLot5: Record<string, unknown> = { ...filled() }
+    delete avantLot5.privacy
+    expect(parseDraft(JSON.stringify(avantLot5))?.privacy).toBe('nominative')
+    expect(parseDraft(JSON.stringify({ ...filled(), privacy: 'secret' }))?.privacy).toBe('nominative')
+  })
+
+  it('garde le mode à l’aller-retour (c’est un réglage, pas un vote)', () => {
+    saveDraft('uid-ines', { ...filled(), privacy: 'anonymous' })
+    expect(loadDraft('uid-ines')?.privacy).toBe('anonymous')
+  })
+
+  it('anonyme envoyé pour les 4 systèmes qui l’acceptent', () => {
+    for (const system of ['approve_reject', 'availability', 'choice', 'rating'] as const) {
+      expect(draftPrivacy({ privacy: 'anonymous' }, system)).toBe('anonymous')
+    }
+    const input = draftToCreateInput({ ...filled(), privacy: 'anonymous' })
+    expect(input.decision).toMatchObject({ privacy: 'anonymous' })
+    const rating = draftToCreateInput({ ...filled(), system: 'rating', options: ['A', 'B'], privacy: 'anonymous' })
+    expect(rating.decision).toMatchObject({ vote_system: 'rating', privacy: 'anonymous' })
+  })
+
+  it('jamais anonyme pour un autre système (Valider un contenu)', () => {
+    expect(draftPrivacy({ privacy: 'anonymous' }, 'element_review' as never)).toBe('nominative')
+  })
+
+  it('nominatif : aucun champ du lot 5 envoyé, comme avant', () => {
+    expect(draftToCreateInput(filled()).decision).not.toHaveProperty('privacy')
+  })
+
+  it('base sans le lot 3 (donc sans le lot 5) : jamais anonyme', () => {
+    expect(draftToCreateInput({ ...filled(), privacy: 'anonymous' }, false).decision).not.toHaveProperty('privacy')
   })
 })

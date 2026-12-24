@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react'
 import { Check, Loader2, Star } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { VOTE_CONFIG, type DecisionVoteValue } from '@/lib/decisions'
 import {
   AVAILABILITY_LABEL,
   AVAILABILITY_ORDER,
@@ -10,7 +11,7 @@ import {
   type DecisionOption,
 } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
-import { AVAILABILITY_STYLES } from '../../decision-ui'
+import { AVAILABILITY_STYLES, VOTE_ICONS, VOTE_ORDER, VOTE_STYLES } from '../../decision-ui'
 
 /** Flèches dans un groupe radio : déplace le focus **et** la sélection (WAI-ARIA radiogroup). */
 function onRadioKeys(e: KeyboardEvent<HTMLElement>) {
@@ -40,6 +41,51 @@ interface RowStatusProps {
   savingOption?: string | null
   /** Contenu affiché sous la ligne (erreur + « Réessayer »). */
   renderRowStatus?: (optionId: string) => ReactNode
+}
+
+/**
+ * Pour / Contre : trois gros boutons (BAR-104), sélection annoncée par `aria-pressed`.
+ * `sendingValue` : bouton en cours d'envoi (nominatif, enregistrement au tap) ; jamais en
+ * anonyme, où le tap ne fait que sélectionner (spec Susan BAR-409 §4.2).
+ */
+export function ApproveRejectBallot({
+  value,
+  onSelect,
+  disabled,
+  sendingValue = null,
+}: {
+  value: DecisionVoteValue | null
+  onSelect: (value: DecisionVoteValue) => void
+  disabled?: boolean
+  sendingValue?: DecisionVoteValue | null
+}) {
+  return (
+    <div role="group" aria-label="Ton vote" className="grid grid-cols-3 gap-2">
+      {VOTE_ORDER.map((option) => {
+        const selected = value === option
+        const sending = sendingValue === option
+        const Icon = sending ? Loader2 : selected ? Check : VOTE_ICONS[option]
+        return (
+          <Button
+            key={option}
+            type="button"
+            variant="outline"
+            aria-pressed={selected}
+            aria-busy={sending || undefined}
+            disabled={disabled}
+            onClick={() => onSelect(option)}
+            className={cn(
+              'h-auto min-h-11 flex-col gap-1 px-1 py-2 text-sm font-semibold sm:flex-row sm:gap-2',
+              selected && VOTE_STYLES[option].selected
+            )}
+          >
+            <Icon className={cn('h-4 w-4 shrink-0', sending && 'animate-spin')} aria-hidden="true" />
+            <span>{VOTE_CONFIG[option].label}</span>
+          </Button>
+        )
+      })}
+    </div>
+  )
 }
 
 /** Disponibilités : une carte par date, Oui · Si besoin · Non (maquettes BAR-167 §2). Une date sans réponse reste vide. */

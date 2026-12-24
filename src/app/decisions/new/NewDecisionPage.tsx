@@ -1,16 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import {
-  Check,
-  ChevronDown,
-  HardDrive,
-  History,
-  Megaphone,
-  Music,
-  Plus,
-  Users,
-  X,
-} from 'lucide-react'
+import { Check, HardDrive, History, Megaphone, Music, Plus, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,13 +19,14 @@ import {
   isDraftEmpty,
   suggestedSystem,
 } from '@/lib/decision-draft'
-import { isOptionSystem, optionSystemsAvailable } from '@/lib/decision-systems'
+import { isAnonymousSystem, isOptionSystem, optionSystemsAvailable } from '@/lib/decision-systems'
 import { MESSAGE_RESEAU, messageErreurDecision } from '@/lib/decision-errors'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { formatDeadline, SYSTEM_ORDER, TEMPLATE_ICON_COLOR, TEMPLATE_ICONS } from '../decision-ui'
 import { HowComputed } from '../HowComputed'
 import { DatesEditor, OptionsEditor } from './OptionsEditor'
+import { PrivacyPicker } from './PrivacyPicker'
 import { SystemPicker } from './SystemPicker'
 import { DraftIndicator, MESSAGE_HORS_LIGNE } from './DraftIndicator'
 
@@ -59,7 +50,6 @@ export function NewDecisionPage() {
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [publishError, setPublishError] = useState<string | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
-  const [optionsOpen, setOptionsOpen] = useState(false)
   // Lot 3 : les systèmes à options n'apparaissent que si la base les connaît (BAR-166).
   const [optionSystems, setOptionSystems] = useState(true)
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -270,6 +260,12 @@ export function NewDecisionPage() {
         )}
         {isOptionSystem(system) && <HowComputed system={system} allowMultiple={system === 'choice' && draft.allowMultiple} />}
 
+        {/* Lot 5 : « Qui voit les votes ? », visible sans dépliant, après le système (parcours Zoé §1.1).
+            Base sans le lot 3 (donc sans le lot 5) : l'écran reste celui du lot 2. */}
+        {optionSystems && isAnonymousSystem(system) && (
+          <PrivacyPicker value={draft.privacy} onChange={(privacy) => update({ privacy })} />
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="decision-description">Contexte</Label>
           <Textarea
@@ -364,7 +360,7 @@ export function NewDecisionPage() {
                     className="min-h-11 w-full"
                     onClick={() => pickDriveFile((file) => update((prev) => ({ version: { content_files: [...prev.version.content_files, file] } })))}
                   >
-                    <Plus className="mr-1.5 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
+                    <Plus className="h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Ajouter un fichier Drive
                   </Button>
                 </div>
@@ -433,7 +429,7 @@ export function NewDecisionPage() {
                     className="min-h-11 w-full"
                     onClick={() => pickDriveFile((file) => update({ version: { drive_file: file } }))}
                   >
-                    <HardDrive className="mr-2 h-4 w-4 text-[#4285F4]" aria-hidden="true" />
+                    <HardDrive className="h-4 w-4 text-[#4285F4]" aria-hidden="true" />
                     Sélectionner depuis Google Drive
                   </Button>
                 )}
@@ -477,35 +473,6 @@ export function NewDecisionPage() {
                 : 'Sans échéance, la décision est clôturée à la main par son auteur ou un admin.'}
           </p>
         </div>
-
-        <section className="rounded-lg border border-border">
-          <h2>
-            <button
-              type="button"
-              aria-expanded={optionsOpen}
-              aria-controls="decision-vote-options"
-              onClick={() => setOptionsOpen((o) => !o)}
-              className="flex min-h-11 w-full items-center justify-between rounded-lg px-4 text-sm font-medium hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              Options de vote
-              <ChevronDown
-                className={cn('h-4 w-4 text-muted-foreground transition-transform', optionsOpen && 'rotate-180')}
-                aria-hidden="true"
-              />
-            </button>
-          </h2>
-          <div id="decision-vote-options" hidden={!optionsOpen} className="divide-y divide-border border-t border-border px-4">
-            {/* Le système se choisit dans les cartes « Comment décider ? » (lot 3). */}
-            {/* Emplacement du choix Nominatif / Anonyme (lot 5) : simple texte au lot 2. */}
-            <div className="flex min-h-11 items-center justify-between gap-2 text-sm" data-testid="decision-new-privacy">
-              <span>Confidentialité</span>
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Users className="h-4 w-4" aria-hidden="true" />
-                Nominatif
-              </span>
-            </div>
-          </div>
-        </section>
       </main>
 
       <footer className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 md:static md:border-t-0 md:bg-transparent">

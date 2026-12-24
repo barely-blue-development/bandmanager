@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
 import { draftKey, emptyDraft, loadDraft, saveDraft } from '@/lib/decision-draft'
+import { ANONYMOUS_NOTICE } from '@/app/decisions/decision-ui'
 
 const createDecision = vi.fn()
 const toast = vi.fn()
@@ -24,6 +25,10 @@ vi.mock('@/lib/decision-systems', async (importOriginal) => ({
 }))
 
 import { NewDecisionPage } from '@/app/decisions/new/NewDecisionPage'
+
+// BAR-653 : échéance posée deux ans plus tard que l'année en cours (une date figée finit par passer
+// et la publication est alors bloquée). Le 18 décembre est toujours à l'heure d'hiver à Paris.
+const AN = new Date().getUTCFullYear() + 2
 
 function renderPage() {
   return render(
@@ -144,13 +149,13 @@ describe('NewDecisionPage (BAR-141)', () => {
 
   it('publication réussie : brouillon effacé, fiche ouverte', async () => {
     createDecision.mockResolvedValue({ id: 'dec-1' })
-    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche', deadline: '2030-12-18T20:00' })
+    saveDraft('uid-ines', { ...emptyDraft(), template: 'binary', title: 'Affiche', deadline: `${AN}-12-18T20:00` })
     renderPage()
     await act(async () => {
       fireEvent.click(publish())
     })
     expect(createDecision).toHaveBeenCalledTimes(1)
-    expect(createDecision.mock.calls[0][0]).toMatchObject({ title: 'Affiche', deadline: '2030-12-18T19:00:00.000Z' })
+    expect(createDecision.mock.calls[0][0]).toMatchObject({ title: 'Affiche', deadline: `${AN}-12-18T19:00:00.000Z` })
     expect(screen.getByText('fiche décision')).toBeInTheDocument()
     expect(loadDraft('uid-ines')).toBeNull()
     expect(toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Décision publiée' }))
@@ -226,7 +231,8 @@ describe('NewDecisionPage — systèmes de vote (BAR-169)', () => {
 
   it('4 cartes en langage courant, un exemple chacune, Pour / Contre proposé par défaut', () => {
     renderPage()
-    const radios = screen.getAllByRole('radio')
+    // Lot 5 : « Qui voit les votes ? » est un second groupe radio sur la page.
+    const radios = within(screen.getByRole('radiogroup', { name: 'Comment décider ?' })).getAllByRole('radio')
     expect(radios.map((r) => r.querySelector('.font-semibold')?.textContent)).toEqual([
       'Disponibilités',
       'Pour / Contre',
@@ -331,5 +337,73 @@ describe('NewDecisionPage — systèmes de vote (BAR-169)', () => {
     const [decision, versions] = createDecision.mock.calls[0]
     expect(decision).not.toHaveProperty('vote_system')
     expect(versions[0]).not.toHaveProperty('options')
+  })
+})
+
+describe('NewDecisionPage — Nominatif / Anonyme (BAR-413)', () => {
+  const mode = (privacy: 'nominative' | 'anonymous') => screen.getByTestId(`decision-privacy-${privacy}`)
+
+  it('« Qui voit les votes ? » visible sans dépliant, Nominatif par défaut, verrouillage annoncé', () => {
+    renderPage()
+    const group = screen.getByRole('radiogroup', { name: 'Qui voit les votes ?' })
+    expect(within(group).getAllByRole('radio')).toHaveLength(2)
+    expect(mode('nominative')).toHaveAttribute('aria-checked', 'true')
+    expect(mode('nominative')).toHaveTextContent('Choisi')
+    expect(mode('anonymous')).toHaveAttribute('aria-checked', 'false')
+    expect(mode('anonymous')).toHaveAccessibleDescription(
+      'On voit qui a voté, pas le choix de chacun. Ce choix est verrouillé dès le premier vote.'
+    )
+    expect(screen.getByText('Ce choix est verrouillé dès le premier vote.')).toBeVisible()
+    expect(screen.queryByTestId('anonymous-notice')).toBeNull()
+    // Le volet « Options de vote » a disparu : plus rien à déplier.
+    expect(screen.queryByRole('button', { name: /Options de vote/ })).toBeNull()
+  })
+
+  it('Anonyme : le texte imposé s’affiche mot pour mot sous le groupe', () => {
+    renderPage()
+    fireEvent.click(mode('anonymous'))
+    expect(mode('anonymous')).toHaveAttribute('aria-checked', 'true')
+    expect(mode('nominative')).toHaveAttribute('tabindex', '-1')
+    expect(screen.getByTestId('anonymous-notice').textContent).toBe(ANONYMOUS_NOTICE)
+    fireEvent.click(mode('nominative'))
+    expect(screen.queryByTestId('anonymous-notice')).toBeNull()
+  })
+
+  it('clavier : les flèches changent de mode', () => {
+    renderPage()
+    mode('nominative').focus()
+    fireEvent.keyDown(mode('nominative'), { key: 'ArrowDown' })
+    expect(mode('anonymous')).toHaveAttribute('aria-checked', 'true')
+    expect(mode('anonymous')).toHaveFocus()
+  })
+
+  it('publication anonyme : `privacy` envoyé ; nominative : rien de plus qu’avant', async () => {
+    createDecision.mockResolvedValue({ id: 'd-anon' })
+    renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    fireEvent.change(screen.getByTestId('decision-new-title'), { target: { value: 'On change de batteur ?' } })
+    fireEvent.click(mode('anonymous'))
+    await act(async () => {
+      fireEvent.click(publish())
+    })
+    expect(createDecision.mock.calls[0][0]).toMatchObject({ title: 'On change de batteur ?', privacy: 'anonymous' })
+  })
+
+  it('le mode est gardé dans le brouillon', () => {
+    const { unmount } = renderPage()
+    fireEvent.click(screen.getByTestId('decision-template-binary'))
+    fireEvent.click(mode('anonymous'))
+    flushSave()
+    unmount()
+    renderPage()
+    expect(mode('anonymous')).toHaveAttribute('aria-checked', 'true')
+    expect(screen.getByTestId('anonymous-notice')).toBeInTheDocument()
+  })
+
+  it('base sans la migration du lot 3 : pas de choix, publication nominative', async () => {
+    optionSystemsAvailable.mockResolvedValue(false)
+    renderPage()
+    await act(async () => {})
+    expect(screen.queryByTestId('decision-new-privacy')).toBeNull()
   })
 })

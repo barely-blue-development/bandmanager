@@ -259,6 +259,26 @@ describe('VoteCard', () => {
     expect(screen.getByRole('button', { name: 'Refuser' })).toHaveAttribute('aria-pressed', 'true')
   })
 
+  // BAR-462 (revue de la PR #119) : `text-destructive` sur `bg-destructive/10` restait sous le
+  // contraste AA (3,3:1 en clair, 1,9:1 en sombre). Couleurs des bulletins du lot 3 : 7,6:1 et 8,5:1.
+  it.each([
+    ['échec d’envoi', () => upsertDecisionVote.mockRejectedValueOnce(new Error('Failed to fetch'))],
+    ['refus de la base', () => upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })],
+  ])('%s : encadré d’erreur aux couleurs AA des bulletins, en clair et en sombre', async (_cas, failNextVote) => {
+    failNextVote()
+    const user = userEvent.setup()
+    render(<Harness />)
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    const alert = screen.getByRole('alert')
+    expect(alert).toBe(screen.getByTestId('vote-error'))
+    expect(alert).toHaveClass('border-red-700/50', 'bg-red-50', 'text-red-800')
+    expect(alert).toHaveClass('dark:border-red-500/50', 'dark:bg-red-950', 'dark:text-red-300')
+    // Une classe par assertion : `not.toHaveClass(a, b)` passerait dès qu'une seule manque.
+    for (const old of ['text-destructive', 'bg-destructive/10', 'border-destructive/50']) {
+      expect(alert).not.toHaveClass(old)
+    }
+  })
+
   it('vote refusé par la base (décision close) : message lisible, sans Réessayer (BAR-134)', async () => {
     upsertDecisionVote.mockRejectedValueOnce({ code: 'P0001', message: 'decision_closed' })
     const user = userEvent.setup()

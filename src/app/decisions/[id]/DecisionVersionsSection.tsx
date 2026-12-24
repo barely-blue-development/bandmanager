@@ -1,10 +1,10 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { Info, Plus, Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Decision, DecisionVersion } from '@/lib/decisions'
 import { cn } from '@/lib/utils'
-import { formatShortDate, isDateDecision } from '../decision-ui'
+import { ANONYMOUS_LABELS, formatShortDate, isDateDecision } from '../decision-ui'
 import { isOptionSystem } from '@/lib/decision-systems'
 import { VersionContent } from './VersionContent'
 
@@ -21,6 +21,16 @@ interface DecisionVersionsSectionProps {
   latestVersion: DecisionVersion | null
   isClosed: boolean
   canManage: boolean
+  /**
+   * Vote anonyme commencé (lot 5, A10) : un seul tour. L'ajout et la suppression d'une version
+   * sont retirés (la base les refuse), remplacés par une ligne d'information.
+   */
+  lockedByAnonymousVote?: boolean
+  /**
+   * Le membre peut encore répondre dans « Ton vote » (votes ouverts, pas de vote anonyme déjà
+   * envoyé) : sinon la consigne Oui / Non de la version est masquée (BAR-478).
+   */
+  canVote?: boolean
   onSelect: (versionId: string) => void
   onAdd: () => void
   onDelete: (version: DecisionVersion) => void
@@ -35,6 +45,8 @@ export function DecisionVersionsSection({
   latestVersion,
   isClosed,
   canManage,
+  lockedByAnonymousVote = false,
+  canVote = true,
   onSelect,
   onAdd,
   onDelete,
@@ -45,13 +57,20 @@ export function DecisionVersionsSection({
     <section id="decision-versions" className="scroll-mt-4 space-y-3 pt-2">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-lg font-bold">Versions</h2>
-        {canManage && !isClosed && (
-          <Button variant="outline" className="min-h-11" onClick={onAdd}>
-            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+        {canManage && !isClosed && !lockedByAnonymousVote && (
+          <Button variant="outline" className="min-h-11" onClick={onAdd} data-testid="add-version">
+            <Plus className="h-4 w-4" aria-hidden="true" />
             Ajouter une version
           </Button>
         )}
       </div>
+      {/* Sous le titre, pas à côté : la ligne serait trop longue à 360 px (spec Susan BAR-409 §3.3). */}
+      {canManage && !isClosed && lockedByAnonymousVote && (
+        <p data-testid="version-locked-anonymous" className="flex items-start gap-1.5 text-sm text-muted-foreground">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {ANONYMOUS_LABELS.versionLocked}
+        </p>
+      )}
 
       {versions.length > 1 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Choisir une version">
@@ -79,7 +98,7 @@ export function DecisionVersionsSection({
           <CardHeader className="p-4 pb-2">
             <CardTitle className="flex items-center justify-between gap-2 text-base">
               <span>{versionLabel(decision, activeVersion)}</span>
-              {canManage && versions.length > 1 && (
+              {canManage && versions.length > 1 && !lockedByAnonymousVote && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -103,7 +122,7 @@ export function DecisionVersionsSection({
             <VersionContent
               version={activeVersion}
               templateType={decision.template_type}
-              isClosed={isClosed}
+              canVote={!isClosed && canVote}
               optionSystem={isOptionSystem(decision.vote_system)}
             />
           </CardContent>

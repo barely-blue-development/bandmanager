@@ -16,7 +16,9 @@ import { isE2EPrivateFile, isE2EVideoWithoutThumbnail } from './e2e-publications
 function e2eThumbnail(fileId: string): Blob {
   const hue = [...fileId].reduce((n, c) => n + c.charCodeAt(0), 0) % 360
   return new Blob(
-    [`<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500" fill="hsl(${hue} 45% 45%)"/></svg>`],
+    [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="500"><rect width="400" height="500" fill="hsl(${hue} 45% 45%)"/></svg>`,
+    ],
     { type: 'image/svg+xml' }
   )
 }
@@ -32,7 +34,9 @@ export function isValidDriveFileId(value: unknown): value is string {
 
 /** Lien « Ouvrir dans Drive » ; null si l'id n'est pas valide (aucun lien affiché). */
 export function driveViewUrl(fileId: unknown): string | null {
-  return isValidDriveFileId(fileId) ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view` : null
+  return isValidDriveFileId(fileId)
+    ? `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`
+    : null
 }
 
 /**
@@ -68,7 +72,8 @@ export type DriveThumbnailErrorKind = 'not_shared' | 'processing' | 'unavailable
 // « Non partagé » ne doit ni affirmer que le fichier n'existe pas, ni conseiller
 // de le partager à tout le monde : il renvoie au dossier du groupe (avis BAR-212).
 export const DRIVE_THUMBNAIL_MESSAGES: Record<DriveThumbnailErrorKind, string> = {
-  not_shared: 'Le groupe ne voit pas ce fichier. Vérifie qu’il est bien dans le dossier Drive partagé du groupe.',
+  not_shared:
+    'Le groupe ne voit pas ce fichier. Vérifie qu’il est bien dans le dossier Drive partagé du groupe.',
   processing: 'Google Drive prépare encore l’aperçu. Réessaie dans quelques minutes.',
   unavailable: 'Aperçu indisponible pour le moment. Réessaie plus tard.',
   error: 'Impossible d’afficher l’aperçu.',
@@ -88,7 +93,9 @@ function functionsBaseUrl(): string {
 }
 
 function publicApiKey(): string {
-  return String(import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_API_KEY || '')
+  return String(
+    import.meta.env.VITE_SUPABASE_ANON_KEY || import.meta.env.VITE_SUPABASE_PUBLISHABLE_API_KEY || ''
+  )
 }
 
 export async function errorKindFromResponse(res: Response): Promise<DriveThumbnailErrorKind> {
@@ -214,17 +221,31 @@ export type DriveCheckResult = {
   width?: number
   height?: number
   durationMs?: number
+  /**
+   * BAR-224 : révision du fichier enregistrée par le serveur (jamais envoyée par
+   * le client). indisponible = Google n'en donne pas ; non_enregistree = échec
+   * de la base (les votes de ce média ne seront pas reportés).
+   */
+  revision?: 'enregistree' | 'indisponible' | 'non_enregistree'
 }
 
-/** État de partage de 1 à 25 fichiers (alerte à l'auteur, BAR-214). */
-export async function checkDriveFiles(fileIds: string[]): Promise<DriveCheckResult[]> {
+/**
+ * État de partage de 1 à 25 fichiers (alerte à l'auteur, BAR-214).
+ * `timeoutMs` : délai maximal de l'appel ; au-delà, la requête est abandonnée et
+ * la fonction échoue comme si Drive était indisponible (BAR-490).
+ */
+export async function checkDriveFiles(
+  fileIds: string[],
+  options: { timeoutMs?: number } = {}
+): Promise<DriveCheckResult[]> {
   const ids = [...new Set(fileIds)].filter(isValidDriveFileId)
   if (ids.length === 0) return []
   if (ids.length > 25) throw new Error('drive-media: 25 fichiers au maximum')
   if (isE2EMode()) return ids.map((id) => ({ id, status: isE2EPrivateFile(id) ? 'non_partage' : 'ok' }))
-  const { data, error } = await supabase.functions.invoke<{ results: DriveCheckResult[] }>('drive-media/check', {
-    body: ids,
-  })
+  const { data, error } = await supabase.functions.invoke<{ results: DriveCheckResult[] }>(
+    'drive-media/check',
+    options.timeoutMs ? { body: ids, timeout: options.timeoutMs } : { body: ids }
+  )
   if (error || !data) throw new DriveThumbnailError('unavailable')
   return data.results
 }

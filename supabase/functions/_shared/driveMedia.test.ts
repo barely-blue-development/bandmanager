@@ -17,8 +17,11 @@ import {
   parseAllowedThumbnailUrl,
   readLimited,
   rejectedThumbnailHost,
+  driveMimeType,
+  driveRevision,
   toCheckResult,
   type DriveMediaLogEntry,
+  type DriveRevisionRecord,
 } from './driveMedia'
 import type { TokenProvider } from './googleServiceAccount'
 import { isSafeDriveFileId, parseDriveThumbSize } from './security'
@@ -37,7 +40,10 @@ function jsonRes(body: unknown, status = 200) {
 }
 
 function googleError(status: number, reason: string) {
-  return jsonRes({ error: { code: status, errors: [{ reason, message: 'File not found: secret-name.jpg' }] } }, status)
+  return jsonRes(
+    { error: { code: status, errors: [{ reason, message: 'File not found: secret-name.jpg' }] } },
+    status
+  )
 }
 
 function imageRes(bytes: Uint8Array = JPEG, type = 'image/jpeg', extra: Record<string, string> = {}) {
@@ -48,6 +54,8 @@ type Setup = {
   meta?: (id: string) => Response | Promise<Response>
   thumb?: (url: string) => Response | Promise<Response>
   tokens?: TokenProvider | null
+  /** BAR-224 : null = dépendance absente ; défaut = enregistrement réussi. */
+  record?: ((items: DriveRevisionRecord[]) => Promise<void>) | null
 }
 
 function setup(opts: Setup = {}) {
@@ -64,21 +72,32 @@ function setup(opts: Setup = {}) {
     return opts.thumb ? opts.thumb(url) : imageRes()
   }) as unknown as typeof fetch
   const tokens: TokenProvider =
-    opts.tokens === undefined ? { getToken: vi.fn(async () => SA_TOKEN), invalidate: vi.fn() } : (opts.tokens as TokenProvider)
+    opts.tokens === undefined
+      ? { getToken: vi.fn(async () => SA_TOKEN), invalidate: vi.fn() }
+      : (opts.tokens as TokenProvider)
   const authenticate = vi.fn(async (req: Request) => {
     const h = req.headers.get('Authorization')
     if (h === 'Bearer membre') return null
     if (h === 'Bearer inactif' || h === 'Bearer non-confirme') return jsonRes({ error: 'Forbidden' }, 403)
     return jsonRes({ error: 'Unauthorized' }, 401)
   })
+  const recorded: DriveRevisionRecord[][] = []
+  const recordRevisions =
+    opts.record === null
+      ? undefined
+      : vi.fn(async (items: DriveRevisionRecord[]) => {
+          recorded.push(items)
+          if (opts.record) await opts.record(items)
+        })
   const handler = createDriveMediaHandler({
     allowedOrigins: [ORIGIN],
     authenticate,
     tokens: opts.tokens === null ? null : tokens,
     fetchImpl,
+    recordRevisions,
     log: (e) => logs.push(e),
   })
-  return { handler, calls, logs, tokens, fetchImpl, authenticate }
+  return { handler, calls, logs, tokens, fetchImpl, authenticate, recorded, recordRevisions }
 }
 
 function get(query: string, token: string | null = 'membre', origin = ORIGIN) {
@@ -164,17 +183,20 @@ describe('parseAllowedThumbnailUrl / buildThumbnailUrl (B4)', () => {
     expect(buildThumbnailUrl(link, 's400')).toBeNull()
   })
 
-  it.each(['https://lh3.googleusercontent.com/a=s220', 'https://lh6.googleusercontent.com/a=s220', 'https://LH3.GoogleUserContent.com/a=s220'])(
-    'BAR-231 : hôte conforme accepté %s',
-    (link) => {
-      expect(parseAllowedThumbnailUrl(link)).not.toBeNull()
-      expect(buildThumbnailUrl(link, 's400')).toMatch(/^https:\/\/lh\d\.googleusercontent\.com\/a=s400$/)
-    }
-  )
+  it.each([
+    'https://lh3.googleusercontent.com/a=s220',
+    'https://lh6.googleusercontent.com/a=s220',
+    'https://LH3.GoogleUserContent.com/a=s220',
+  ])('BAR-231 : hôte conforme accepté %s', (link) => {
+    expect(parseAllowedThumbnailUrl(link)).not.toBeNull()
+    expect(buildThumbnailUrl(link, 's400')).toMatch(/^https:\/\/lh\d\.googleusercontent\.com\/a=s400$/)
+  })
 
   it('BAR-231 : rejectedThumbnailHost ne rend que le nom d’hôte refusé', () => {
     expect(rejectedThumbnailHost(THUMB)).toBeNull()
-    expect(rejectedThumbnailHost('https://foo.googleusercontent.com/drive-storage/SECRET?id=X#y')).toBe('foo.googleusercontent.com')
+    expect(rejectedThumbnailHost('https://foo.googleusercontent.com/drive-storage/SECRET?id=X#y')).toBe(
+      'foo.googleusercontent.com'
+    )
     expect(rejectedThumbnailHost('https://user:pw@evil.example:8443/p')).toBe('evil.example')
     expect(rejectedThumbnailHost('http://evil.example/p')).toBeNull()
     expect(rejectedThumbnailHost('pas une url')).toBeNull()
@@ -182,7 +204,9 @@ describe('parseAllowedThumbnailUrl / buildThumbnailUrl (B4)', () => {
   })
 
   it('remplace le suffixe de taille ancré en fin d’URL', () => {
-    expect(buildThumbnailUrl(THUMB, 's800')).toBe('https://lh3.googleusercontent.com/drive-storage/AbC123=s800')
+    expect(buildThumbnailUrl(THUMB, 's800')).toBe(
+      'https://lh3.googleusercontent.com/drive-storage/AbC123=s800'
+    )
     // Un « =s220 » au milieu n'est pas touché.
     expect(buildThumbnailUrl('https://lh3.googleusercontent.com/a=s220/b', 's800')).toBe(
       'https://lh3.googleusercontent.com/a=s220/b'
@@ -215,7 +239,11 @@ describe('classifyDriveError (B5)', () => {
 describe('toCheckResult', () => {
   it('image : ratio corrigé par la rotation', () => {
     expect(
-      toCheckResult(ID, { mimeType: 'image/jpeg', thumbnailLink: THUMB, imageMediaMetadata: { width: 4000, height: 3000, rotation: 1 } })
+      toCheckResult(ID, {
+        mimeType: 'image/jpeg',
+        thumbnailLink: THUMB,
+        imageMediaMetadata: { width: 4000, height: 3000, rotation: 1 },
+      })
     ).toEqual({ id: ID, status: 'ok', kind: 'image', mimeType: 'image/jpeg', width: 3000, height: 4000 })
   })
 
@@ -226,12 +254,23 @@ describe('toCheckResult', () => {
         thumbnailLink: THUMB,
         videoMediaMetadata: { width: 1920, height: 1080, durationMillis: '12345' },
       })
-    ).toEqual({ id: ID, status: 'ok', kind: 'video', mimeType: 'video/mp4', width: 1920, height: 1080, durationMs: 12345 })
+    ).toEqual({
+      id: ID,
+      status: 'ok',
+      kind: 'video',
+      mimeType: 'video/mp4',
+      width: 1920,
+      height: 1080,
+      durationMs: 12345,
+    })
   })
 
   it('vidéo sans miniature → traitement_en_cours ; corbeille → introuvable', () => {
     expect(toCheckResult(ID, { mimeType: 'video/mp4' }).status).toBe('traitement_en_cours')
-    expect(toCheckResult(ID, { mimeType: 'image/png', trashed: true })).toEqual({ id: ID, status: 'introuvable' })
+    expect(toCheckResult(ID, { mimeType: 'image/png', trashed: true })).toEqual({
+      id: ID,
+      status: 'introuvable',
+    })
   })
 })
 
@@ -292,12 +331,17 @@ describe('B2 : membre actif obligatoire', () => {
 
   it('préflight : CORS limité aux origines autorisées', async () => {
     const s = setup()
-    const ok = await s.handler(new Request('http://edge.test/drive-media', { method: 'OPTIONS', headers: { Origin: ORIGIN } }))
+    const ok = await s.handler(
+      new Request('http://edge.test/drive-media', { method: 'OPTIONS', headers: { Origin: ORIGIN } })
+    )
     expect(ok.status).toBe(204)
     expect(ok.headers.get('Access-Control-Allow-Origin')).toBe(ORIGIN)
     expect(ok.headers.get('Access-Control-Allow-Methods')).toBe('GET, POST, OPTIONS')
     const ko = await s.handler(
-      new Request('http://edge.test/drive-media', { method: 'OPTIONS', headers: { Origin: 'https://evil.example' } })
+      new Request('http://edge.test/drive-media', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example' },
+      })
     )
     expect(ko.headers.get('Access-Control-Allow-Origin')).toBeNull()
   })
@@ -354,7 +398,14 @@ describe('GET : miniature', () => {
     expect(meta.pathname).toBe(`/drive/v3/files/${ID}`)
     expect(meta.searchParams.get('supportsAllDrives')).toBe('true')
     const fields = meta.searchParams.get('fields') ?? ''
-    for (const forbidden of ['owners', 'permissions', 'name', 'webContentLink', 'sharingUser', 'lastModifyingUser']) {
+    for (const forbidden of [
+      'owners',
+      'permissions',
+      'name',
+      'webContentLink',
+      'sharingUser',
+      'lastModifyingUser',
+    ]) {
       expect(fields).not.toMatch(new RegExp(`(^|[,(])${forbidden}([,()]|$)`))
     }
     expect(s.calls[1].url).toBe('https://lh3.googleusercontent.com/drive-storage/AbC123=s800')
@@ -381,27 +432,36 @@ describe('GET : miniature', () => {
   })
 
   it.each([
-    ['https://lh3.googleusercontent.com.evil.example/drive-storage/AbC=s220', 'lh3.googleusercontent.com.evil.example'],
+    [
+      'https://lh3.googleusercontent.com.evil.example/drive-storage/AbC=s220',
+      'lh3.googleusercontent.com.evil.example',
+    ],
     ['https://xlh3.googleusercontent.com/drive-storage/AbC=s220', 'xlh3.googleusercontent.com'],
     ['https://foo.googleusercontent.com/drive-storage/AbC=s220', 'foo.googleusercontent.com'],
     ['https://googleusercontent.com/drive-storage/AbC=s220', 'googleusercontent.com'],
-  ])('BAR-231 : thumbnailLink %s → 502, aucun appel portant le jeton, hôte seul journalisé', async (link, host) => {
-    const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: link }) })
-    const res = await s.handler(get(`?file=${ID}`))
-    expect(res.status).toBe(502)
-    expect(await res.json()).toEqual({ error: 'bad_upstream' })
-    // Seul files.get (googleapis.com) a reçu le jeton ; jamais l'hôte refusé.
-    expect(s.calls).toHaveLength(1)
-    expect(s.calls[0].url.startsWith(DRIVE_FILES_ENDPOINT)).toBe(true)
-    expect(s.calls.filter((c) => !c.url.startsWith(DRIVE_FILES_ENDPOINT))).toEqual([])
-    expect(s.logs).toHaveLength(1)
-    expect(s.logs[0].rejectedHost).toBe(host)
-    const logged = JSON.stringify(s.logs)
-    for (const leak of [ID, SA_TOKEN, 'drive-storage', 'AbC', 's220']) expect(logged).not.toContain(leak)
-  })
+  ])(
+    'BAR-231 : thumbnailLink %s → 502, aucun appel portant le jeton, hôte seul journalisé',
+    async (link, host) => {
+      const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: link }) })
+      const res = await s.handler(get(`?file=${ID}`))
+      expect(res.status).toBe(502)
+      expect(await res.json()).toEqual({ error: 'bad_upstream' })
+      // Seul files.get (googleapis.com) a reçu le jeton ; jamais l'hôte refusé.
+      expect(s.calls).toHaveLength(1)
+      expect(s.calls[0].url.startsWith(DRIVE_FILES_ENDPOINT)).toBe(true)
+      expect(s.calls.filter((c) => !c.url.startsWith(DRIVE_FILES_ENDPOINT))).toEqual([])
+      expect(s.logs).toHaveLength(1)
+      expect(s.logs[0].rejectedHost).toBe(host)
+      const logged = JSON.stringify(s.logs)
+      for (const leak of [ID, SA_TOKEN, 'drive-storage', 'AbC', 's220']) expect(logged).not.toContain(leak)
+    }
+  )
 
   it('BAR-231 : hôte conforme → miniature servie, aucun rejectedHost journalisé', async () => {
-    const s = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: 'https://lh5.googleusercontent.com/x=s220' }) })
+    const s = setup({
+      meta: (id) =>
+        jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: 'https://lh5.googleusercontent.com/x=s220' }),
+    })
     const res = await s.handler(get(`?file=${ID}&size=s400`))
     expect(res.status).toBe(200)
     expect(s.calls[1].url).toBe('https://lh5.googleusercontent.com/x=s400')
@@ -418,12 +478,21 @@ describe('GET : miniature', () => {
     expect(s.calls.map((c) => c.url)).not.toContain('https://evil.example/steal')
   })
 
-  it.each(['text/html', 'image/svg+xml', 'application/octet-stream', ''])('B6 : type amont « %s » → 502', async (type) => {
-    const s = setup({ thumb: () => new Response('<svg onload=alert(1)>', { status: 200, headers: type ? { 'Content-Type': type } : {} }) })
-    const res = await s.handler(get(`?file=${ID}`))
-    expect(res.status).toBe(502)
-    expect(await res.text()).not.toContain('svg')
-  })
+  it.each(['text/html', 'image/svg+xml', 'application/octet-stream', ''])(
+    'B6 : type amont « %s » → 502',
+    async (type) => {
+      const s = setup({
+        thumb: () =>
+          new Response('<svg onload=alert(1)>', {
+            status: 200,
+            headers: type ? { 'Content-Type': type } : {},
+          }),
+      })
+      const res = await s.handler(get(`?file=${ID}`))
+      expect(res.status).toBe(502)
+      expect(await res.text()).not.toContain('svg')
+    }
+  )
 
   it('B4 : image de plus de 2 Mo → 502 (taille annoncée ou lue en flux)', async () => {
     const big = new Uint8Array(MAX_THUMB_BYTES + 1)
@@ -437,7 +506,9 @@ describe('GET : miniature', () => {
         c.close()
       },
     })
-    const streamed = setup({ thumb: () => new Response(stream, { status: 200, headers: { 'Content-Type': 'image/png' } }) })
+    const streamed = setup({
+      thumb: () => new Response(stream, { status: 200, headers: { 'Content-Type': 'image/png' } }),
+    })
     expect((await streamed.handler(get(`?file=${ID}`))).status).toBe(502)
   })
 
@@ -453,7 +524,11 @@ describe('GET : miniature', () => {
   })
 
   it('quota ou panne Google → 503 unavailable, pas not_shared', async () => {
-    for (const r of [googleError(403, 'rateLimitExceeded'), new Response('', { status: 429 }), new Response('', { status: 500 })]) {
+    for (const r of [
+      googleError(403, 'rateLimitExceeded'),
+      new Response('', { status: 429 }),
+      new Response('', { status: 500 }),
+    ]) {
       const s = setup({ meta: () => r })
       const res = await s.handler(get(`?file=${ID}`))
       expect(res.status).toBe(503)
@@ -463,17 +538,27 @@ describe('GET : miniature', () => {
 
   it('401 Google puis succès : jeton invalidé, un seul nouvel essai, miniature avec le nouveau jeton', async () => {
     let n = 0
-    const tokens = { getToken: vi.fn(async () => (n === 0 ? SA_TOKEN : 'jeton-neuf')), invalidate: vi.fn(() => void n++) }
+    const tokens = {
+      getToken: vi.fn(async () => (n === 0 ? SA_TOKEN : 'jeton-neuf')),
+      invalidate: vi.fn(() => void n++),
+    }
     let metaCalls = 0
     const s = setup({
       tokens,
-      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+      meta: (id) =>
+        ++metaCalls === 1
+          ? new Response('', { status: 401 })
+          : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB }),
     })
     const res = await s.handler(get(`?file=${ID}`))
     expect(res.status).toBe(200)
     expect(tokens.invalidate).toHaveBeenCalledTimes(1)
     expect(metaCalls).toBe(2)
-    expect(s.calls.map((c) => c.auth)).toEqual([`Bearer ${SA_TOKEN}`, 'Bearer jeton-neuf', 'Bearer jeton-neuf'])
+    expect(s.calls.map((c) => c.auth)).toEqual([
+      `Bearer ${SA_TOKEN}`,
+      'Bearer jeton-neuf',
+      'Bearer jeton-neuf',
+    ])
   })
 
   it('401 Google deux fois → 503 unavailable, pas de troisième appel', async () => {
@@ -507,7 +592,10 @@ describe('GET : miniature', () => {
   it('check : 401 puis succès → ok', async () => {
     let metaCalls = 0
     const s = setup({
-      meta: (id) => (++metaCalls === 1 ? new Response('', { status: 401 }) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })),
+      meta: (id) =>
+        ++metaCalls === 1
+          ? new Response('', { status: 401 })
+          : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB }),
     })
     const body = await (await s.handler(post(JSON.stringify([ID])))).json()
     expect(body.results).toEqual([expect.objectContaining({ id: ID, status: 'ok' })])
@@ -515,7 +603,9 @@ describe('GET : miniature', () => {
   })
 
   it('corbeille → 404 not_found ; vidéo en traitement → 404 no_thumbnail', async () => {
-    const trashed = setup({ meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', trashed: true, thumbnailLink: THUMB }) })
+    const trashed = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', trashed: true, thumbnailLink: THUMB }),
+    })
     expect(await (await trashed.handler(get(`?file=${ID}`))).json()).toEqual({ error: 'not_found' })
     const video = setup({ meta: (id) => jsonRes({ id, mimeType: 'video/mp4' }) })
     const res = await video.handler(get(`?file=${ID}`))
@@ -532,7 +622,10 @@ describe('GET : miniature', () => {
     expect(missing.fetchImpl).not.toHaveBeenCalled()
 
     const broken = setup({
-      tokens: { getToken: async () => Promise.reject(new Error('PRIVATE KEY fragment')), invalidate: () => {} },
+      tokens: {
+        getToken: async () => Promise.reject(new Error('PRIVATE KEY fragment')),
+        invalidate: () => {},
+      },
     })
     const res2 = await broken.handler(get(`?file=${ID}`))
     expect(res2.status).toBe(503)
@@ -547,7 +640,9 @@ describe('GET : miniature', () => {
     // fetch simulé qui ne répond jamais mais respecte l'annulation.
     const hanging = vi.fn(
       (_: RequestInfo | URL, init?: RequestInit) =>
-        new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        )
     ) as unknown as typeof fetch
     const handler = createDriveMediaHandler({
       allowedOrigins: [ORIGIN],
@@ -629,9 +724,23 @@ describe('POST /check (B5)', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store')
     const text = await res.text()
     expect(JSON.parse(text).results).toEqual([
-      { id: ID, status: 'ok', kind: 'image', mimeType: 'image/jpeg', width: 800, height: 600 },
+      {
+        id: ID,
+        status: 'ok',
+        kind: 'image',
+        mimeType: 'image/jpeg',
+        width: 800,
+        height: 600,
+        revision: 'indisponible',
+      },
       { id: ID2, status: 'non_partage' },
-      { id: VIDEO, status: 'traitement_en_cours', kind: 'video', mimeType: 'video/quicktime' },
+      {
+        id: VIDEO,
+        status: 'traitement_en_cours',
+        kind: 'video',
+        mimeType: 'video/quicktime',
+        revision: 'indisponible',
+      },
       { id: TRASH, status: 'introuvable' },
       { id: QUOTA, status: 'indisponible' },
     ])
@@ -639,14 +748,18 @@ describe('POST /check (B5)', () => {
       expect(text).not.toContain(leak)
     }
     // Aucun appel autre que files.get (pas de files.list ni de miniature).
-    expect(s.calls.every((c) => new URL(c.url).pathname.startsWith('/drive/v3/files/') && !c.url.includes('q='))).toBe(true)
+    expect(
+      s.calls.every((c) => new URL(c.url).pathname.startsWith('/drive/v3/files/') && !c.url.includes('q='))
+    ).toBe(true)
   })
 
   it('délai global : les fichiers restants passent en indisponible', async () => {
     vi.useFakeTimers()
     const hanging = vi.fn(
       (_: RequestInfo | URL, init?: RequestInit) =>
-        new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))
+        new Promise<Response>((_, reject) =>
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')))
+        )
     ) as unknown as typeof fetch
     const handler = createDriveMediaHandler({
       allowedOrigins: [ORIGIN],
@@ -709,5 +822,173 @@ describe('B7 : journaux sans donnée sensible', () => {
 
   it('jamais de files.list ni de recherche dans le code', () => {
     expect(driveMediaSrc).not.toMatch(/[?&]q=|files\?|corpora|includeItemsFromAllDrives/)
+  })
+})
+
+// ─── BAR-224 : révision du fichier ────────────────────────────────────────────
+
+describe('BAR-224 : révision lue côté serveur et enregistrée en base', () => {
+  const HEAD = '0B1aBcDeFgHiJkLmNoPqRsTuVwXyZ'
+  const MD5 = '0123456789ABCDEF0123456789abcdef'
+
+  it('driveRevision : headRevisionId, à défaut md5Checksum, sinon null ; valeurs hors format rejetées', () => {
+    expect(driveRevision({ headRevisionId: HEAD, md5Checksum: MD5 })).toBe(`h:${HEAD}`)
+    expect(driveRevision({ md5Checksum: MD5 })).toBe(`m:${MD5.toLowerCase()}`)
+    // Fichier Google Docs natif ou raccourci : ni l'un ni l'autre.
+    expect(driveRevision({ mimeType: 'application/vnd.google-apps.document' })).toBeNull()
+    expect(driveRevision({ headRevisionId: 'a b<script>', md5Checksum: 'pas-un-md5' })).toBeNull()
+    expect(driveRevision({ headRevisionId: 'x'.repeat(201), md5Checksum: MD5 })).toBe(
+      `m:${MD5.toLowerCase()}`
+    )
+    expect(driveRevision({ headRevisionId: 42 as unknown as string })).toBeNull()
+  })
+
+  it('files.get demande headRevisionId et md5Checksum, sans autre champ ajouté', async () => {
+    const s = setup()
+    await s.handler(post(JSON.stringify([ID])))
+    const fields = new URL(s.calls[0].url).searchParams.get('fields')!
+    expect(fields).toContain('headRevisionId')
+    expect(fields).toContain('md5Checksum')
+    for (const extra of ['owners', 'permissions', 'name', 'webContentLink', 'revisions']) {
+      expect(fields.split(/[,()]/)).not.toContain(extra)
+    }
+  })
+
+  it('/check : un seul enregistrement pour les fichiers lus ; ni non partagés, ni corbeille, ni indisponibles', async () => {
+    const DOC = 'google_doc_native_01'
+    const TRASH = 'trashed_file_0001'
+    const VIDEO = 'video_processing_01'
+    const s = setup({
+      meta: (id) => {
+        if (id === ID)
+          return jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD })
+        if (id === VIDEO) return jsonRes({ id, mimeType: 'video/mp4', md5Checksum: MD5 })
+        if (id === DOC)
+          return jsonRes({ id, mimeType: 'application/vnd.google-apps.document', thumbnailLink: THUMB })
+        if (id === TRASH) return jsonRes({ id, mimeType: 'image/jpeg', trashed: true, headRevisionId: HEAD })
+        if (id === ID2) return googleError(403, 'insufficientFilePermissions')
+        return googleError(503, 'backendError')
+      },
+    })
+    const res = await s.handler(post(JSON.stringify([ID, VIDEO, DOC, TRASH, ID2, 'panne_google_0001'])))
+    const { results } = await res.json()
+    expect(
+      results.map((r: { id: string; status: string; revision?: string }) => [r.id, r.status, r.revision])
+    ).toEqual([
+      [ID, 'ok', 'enregistree'],
+      [VIDEO, 'traitement_en_cours', 'enregistree'],
+      [DOC, 'ok', 'indisponible'],
+      [TRASH, 'introuvable', undefined],
+      [ID2, 'non_partage', undefined],
+      ['panne_google_0001', 'indisponible', undefined],
+    ])
+    expect(s.recorded).toEqual([
+      [
+        { id: ID, revision: `h:${HEAD}`, mime_type: 'image/jpeg' },
+        { id: VIDEO, revision: `m:${MD5.toLowerCase()}`, mime_type: 'video/mp4' },
+        // BAR-466 : le type d'un Google Doc est enregistré, la base refusera le fichier.
+        { id: DOC, revision: null, mime_type: 'application/vnd.google-apps.document' },
+      ],
+    ])
+    // La révision n'est jamais renvoyée au client (il n'en a pas besoin et ne la fournit pas).
+    expect(JSON.stringify(results)).not.toContain(HEAD)
+  })
+
+  it('/check : échec de la base → revision non_enregistree, journalisé sans id ni révision', async () => {
+    const s = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD }),
+      record: async () => {
+        throw new Error(`rpc failed for ${ID} h:${HEAD}`)
+      },
+    })
+    const res = await s.handler(post(JSON.stringify([ID])))
+    expect(res.status).toBe(200)
+    expect((await res.json()).results[0]).toMatchObject({ id: ID, status: 'ok', revision: 'non_enregistree' })
+    expect(s.logs[0].revisionRecord).toBe('echec')
+    const all = JSON.stringify(s.logs)
+    expect(all).not.toContain(ID)
+    expect(all).not.toContain(HEAD)
+  })
+
+  it('/check : dépendance absente → non_enregistree (jamais un succès silencieux)', async () => {
+    const s = setup({ record: null })
+    const { results } = await (await s.handler(post(JSON.stringify([ID])))).json()
+    expect(results[0].revision).toBe('non_enregistree')
+    expect(s.logs[0].revisionRecord).toBe('echec')
+  })
+
+  it('/check : aucun fichier lu → aucun appel à la base', async () => {
+    const s = setup({ meta: () => googleError(404, 'notFound') })
+    await s.handler(post(JSON.stringify([ID, ID2])))
+    expect(s.recordRevisions).not.toHaveBeenCalled()
+    expect(s.logs[0].revisionRecord).toBeUndefined()
+  })
+
+  it('miniature : la révision lue est enregistrée ; un échec de la base n’empêche pas l’image', async () => {
+    const ok = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD }),
+    })
+    expect((await ok.handler(get(`?file=${ID}`))).status).toBe(200)
+    expect(ok.recorded).toEqual([[{ id: ID, revision: `h:${HEAD}`, mime_type: 'image/jpeg' }]])
+
+    const ko = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: HEAD }),
+      record: async () => {
+        throw new Error('db down')
+      },
+    })
+    const res = await ko.handler(get(`?file=${ID}`))
+    expect(res.status).toBe(200)
+    expect(ko.logs[0]).toMatchObject({ route: 'thumbnail', status: 200, revisionRecord: 'echec' })
+  })
+
+  it('miniature : non partagé ou corbeille → rien enregistré', async () => {
+    const s = setup({ meta: () => googleError(404, 'notFound') })
+    await s.handler(get(`?file=${ID}`))
+    const t = setup({ meta: (id) => jsonRes({ id, trashed: true, headRevisionId: HEAD }) })
+    await t.handler(get(`?file=${ID}`))
+    expect(s.recordRevisions).not.toHaveBeenCalled()
+    expect(t.recordRevisions).not.toHaveBeenCalled()
+  })
+
+  it('non membre : refusé avant Google et avant la base', async () => {
+    const s = setup()
+    expect((await s.handler(post(JSON.stringify([ID]), null))).status).toBe(401)
+    expect((await s.handler(get(`?file=${ID}`, 'inactif'))).status).toBe(403)
+    expect(s.calls).toHaveLength(0)
+    expect(s.recordRevisions).not.toHaveBeenCalled()
+  })
+})
+
+// ─── BAR-466 : type MIME lu côté serveur ──────────────────────────────────────
+
+describe('BAR-466 : type MIME lu côté serveur et enregistré avec la révision', () => {
+  it('driveMimeType : minuscules ; absent, trop long ou hors format → null', () => {
+    expect(driveMimeType({ mimeType: 'image/JPEG' })).toBe('image/jpeg')
+    expect(driveMimeType({ mimeType: 'video/quicktime' })).toBe('video/quicktime')
+    expect(driveMimeType({ mimeType: 'application/vnd.google-apps.document' })).toBe(
+      'application/vnd.google-apps.document'
+    )
+    expect(driveMimeType({})).toBeNull()
+    expect(driveMimeType({ mimeType: 42 as unknown as string })).toBeNull()
+    expect(driveMimeType({ mimeType: 'image' })).toBeNull()
+    expect(driveMimeType({ mimeType: 'image/jpeg; charset=x' })).toBeNull()
+    expect(driveMimeType({ mimeType: '<script>/x' })).toBeNull()
+    expect(driveMimeType({ mimeType: `image/${'a'.repeat(127)}` })).toBe(`image/${'a'.repeat(127)}`)
+    expect(driveMimeType({ mimeType: `image/${'a'.repeat(128)}` })).toBeNull()
+  })
+
+  it('miniature d’une vidéo : type enregistré même sans révision lisible', async () => {
+    const s = setup({
+      meta: (id) => jsonRes({ id, mimeType: 'Video/MP4', thumbnailLink: THUMB }),
+    })
+    await s.handler(get(`?file=${ID}`))
+    expect(s.recorded).toEqual([[{ id: ID, revision: null, mime_type: 'video/mp4' }]])
+  })
+
+  it('le type n’est jamais déduit de la requête du client', async () => {
+    const s = setup({ meta: (id) => jsonRes({ id, thumbnailLink: THUMB }) })
+    await s.handler(post(JSON.stringify([ID])))
+    expect(s.recorded).toEqual([[{ id: ID, revision: null, mime_type: null }]])
   })
 })

@@ -105,7 +105,8 @@ function ActivityJournal() {
     }
   }, [])
 
-  const { entries, status, hasMore, accessDenied, lastBatchSize, loadMore, retry } = useActivityLog(filters)
+  const { entries, status, hasMore, accessDenied, lastBatchSize, decisionTitles, loadMore, retry } =
+    useActivityLog(filters)
 
   useEffect(() => {
     if (status === 'idle') setLoadedAt(new Date().toISOString())
@@ -209,7 +210,7 @@ function ActivityJournal() {
               activeCount ? `Filtres, ${activeCount} actif${activeCount > 1 ? 's' : ''}` : 'Filtres'
             }
           >
-            <SlidersHorizontal aria-hidden="true" className="mr-1.5 h-4 w-4" />
+            <SlidersHorizontal aria-hidden="true" className="h-4 w-4" />
             Filtres{activeCount ? ` (${activeCount})` : ''}
           </Button>
           <div role="group" aria-label="Période" className="flex gap-2">
@@ -334,6 +335,7 @@ function ActivityJournal() {
       {entries.length > 0 && (
         <ActivityLogList
           entries={entries}
+          decisionTitles={decisionTitles}
           onShowActor={(email) => {
             setSearchInput('')
             applyFilters({ ...DEFAULT_ACTIVITY_FILTERS, period: filters.period, users: [email] })
@@ -358,7 +360,7 @@ function ActivityJournal() {
                 aria-describedby={!online ? 'activity-offline-hint' : undefined}
               >
                 {status === 'loading-more' && (
-                  <Loader2 aria-hidden="true" className="mr-2 h-4 w-4 animate-spin" />
+                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
                 )}
                 Charger plus
               </Button>

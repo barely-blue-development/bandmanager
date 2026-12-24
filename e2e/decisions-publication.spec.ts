@@ -13,6 +13,9 @@ import { test, expect, type Page } from '@playwright/test'
 //   e2e-pub-blocked  verdict figé `blocked` (veto sur `music`).
 //   e2e-pub-v2       version 2 : caption modifiée (votes remis à zéro), le reste inchangé.
 //   e2e-pub-expired  échéance dépassée, auteur = utilisateur E2E.
+//   e2e-pub-modifie       BAR-465 : fichier Drive de `media-2` modifié depuis l'envoi, le reste validé ;
+//                         auteur = utilisateur E2E.
+//   e2e-pub-modifie-vote  BAR-465 : fichier Drive de `media-1` modifié, auteur = autre membre.
 // Le sélecteur Drive est remplacé dans ce mode par un faux sélecteur renvoyant 3 fichiers,
 // dont le 3e n'est pas partagé avec le groupe.
 //
@@ -201,6 +204,44 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(box.y).toBeGreaterThanOrEqual(back.y + back.height)
         expect(box.y + box.height).toBeLessThanOrEqual(nav.y + 1)
       }).toPass()
+    })
+
+    test('[C1] BAR-465 : fichier Drive modifié — libellé, verdict, pas de « Publié » ; la v2 lève l’alerte', async ({
+      page,
+    }) => {
+      await openDecision(page, 'e2e-pub-modifie')
+      await expect(page.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'content_changed')
+      await expect(page.getByTestId('verdict-summary')).toHaveText(
+        'Le fichier Drive a changé depuis la validation : renvoie une nouvelle version au vote.'
+      )
+      await expect(page.getByTestId('element-media-2')).toHaveAttribute('data-state', 'content_changed')
+      await expect(page.getByTestId('element-media-2-badge')).toHaveText('Fichier modifié')
+      await expect(page.getByTestId('element-status-banner')).toHaveAttribute('data-content-changed', '1')
+      await expect(page.getByTestId('mark-published')).toHaveCount(0)
+      await expectTouchTarget(page, 'verdict-content-changed-media-2')
+      await expectTouchTarget(page, 'publication-new-version')
+
+      // Nouvelle version : le fichier repart avec sa révision courante, ses votes à zéro.
+      await page.getByTestId('publication-new-version').click()
+      await expect(page.getByTestId('publication-wizard')).toHaveAttribute('data-mode', 'revision')
+      await page.getByTestId('publication-wizard-next').click()
+      await page.getByTestId('publication-wizard-next').click()
+      await page.getByTestId('decision-publish').click()
+      await expect(page.getByTestId('version-banner')).toHaveAttribute('data-reset-count', '1')
+      await expect(page.getByTestId('element-media-2')).toHaveAttribute('data-version-status', 'changed')
+      await expect(page.getByTestId('element-media-2')).not.toHaveAttribute('data-state', 'content_changed')
+      await expect(page.getByTestId('decision-verdict')).toHaveCount(0)
+    })
+
+    test('[C2] BAR-465 : votant — l’auteur doit renvoyer une nouvelle version', async ({ page }) => {
+      await openDecision(page, 'e2e-pub-modifie-vote')
+      await expect(page.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'content_changed')
+      await expect(page.getByTestId('verdict-summary')).toContainText(
+        'l’auteur doit renvoyer une nouvelle version'
+      )
+      await expect(page.getByTestId('element-media-1')).toHaveAttribute('data-state', 'content_changed')
+      await expect(page.getByTestId('publication-new-version')).toHaveCount(0)
+      await expect(page.getByTestId('mark-published')).toHaveCount(0)
     })
 
     test('[N2] version 2 : seuls les éléments modifiés repartent à zéro', async ({ page }) => {

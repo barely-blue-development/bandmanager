@@ -284,7 +284,7 @@ export function VenueFormDialog({
               <Popover open={isContactPopoverOpen} onOpenChange={setIsContactPopoverOpen}>
                 <PopoverTrigger asChild>
                   <Button variant="outline" className="w-full justify-start text-muted-foreground" data-testid="venue-contact-trigger">
-                    <Plus className="mr-2 h-4 w-4" />
+                    <Plus className="h-4 w-4" />
                     Associer un contact...
                   </Button>
                 </PopoverTrigger>

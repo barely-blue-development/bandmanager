@@ -39,6 +39,12 @@ insert into public.app_user_identities (auth_uid, email) values
   ('00000000-0000-0000-0000-000000213301', 'm3@bar213tap.test'),
   ('00000000-0000-0000-0000-000000213f01', 'x@bar213tap.test')
 on conflict (auth_uid) do nothing;
+-- BAR-224 : révisions déjà lues par drive-media (sinon aucun vote de média
+-- n'est reporté). Scénarios dédiés : src/test/rls/bar224.test.ts.
+-- BAR-490 : type lu aussi, sans quoi « publiée » est refusé.
+insert into public.drive_file_revisions (drive_file_id, revision, mime_type) values
+  ('drivePhoto1_AAAAAAAA', 'h:rev1', 'image/jpeg'), ('drivePhoto2_BBBBBBBB', 'h:rev1', 'image/jpeg')
+on conflict (drive_file_id) do nothing;
 
 create function pg_temp.login(p_uid uuid) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -74,7 +80,9 @@ create function pg_temp.contenu(legende text, media jsonb default null) returns 
                                {"drive_file_id":"drivePhoto2_BBBBBBBB","media_type":"photo","format":"post"}]'::jsonb),
     'caption', legende,
     'tags', '["#live"]'::jsonb,
-    'publication_date', '2027-03-01T18:00:00Z');
+    -- BAR-653 : 1er mars de l'année suivante, toujours dans le futur (une date figée finit par
+    -- passer et submit_publication la refuse : publication_date_in_past).
+    'publication_date', pg_catalog.to_char(pg_catalog.now() + interval '1 year', 'YYYY') || '-03-01T18:00:00Z');
 $$;
 -- Enregistre (crée si besoin) la publication k de l'auteur.
 create function pg_temp.enregistrer(k int, c jsonb) returns void language plpgsql as $$

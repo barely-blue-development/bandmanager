@@ -85,16 +85,33 @@ const PROD_04_12 = {
 // Puis 20261212200150_decisions_lot4_brouillons_durcissement (BAR-222) : appliquée
 // sur la base de test le 12/12/2026 à la même version (après 200200, déjà en place) ;
 // total 5f4b05944d39c82bd73a0034cfaf9b0d, identique au rejeu PGlite composante par composante.
+// Puis 20261216120000_decisions_revision_drive (BAR-224) : appliquée sur la base de
+// test le 16/12/2026 à la même version ; total 9298b1bf1c63445419997967557182ef,
+// identique au rejeu PGlite composante par composante.
+// Puis 20261217120000 et 20261217120100 (BAR-410, lot 5 vote anonyme) ; la requête
+// d'empreinte couvre aussi le schéma private (les lignes du schéma public sont
+// inchangées : 5f4b0594… sans le lot 5). Valeurs ci-dessous = base de test relevée
+// le 17/12/2026 avec BAR-224 et le lot 5 aux mêmes versions (historique identique
+// au dossier) : total c286a33d92d2a44351af950e7bdad1fc, identique au rejeu PGlite
+// de ce dossier composante par composante.
+// Puis 20261217160000_decisions_media_drive_envoi (BAR-466) : appliquée sur la base
+// de test le 17/12/2026 à la même version (fichier et ligne d'historique dans une
+// transaction) ; total 105a011de6b7c6ea58bc7ad7de39b38d, identique au rejeu PGlite
+// composante par composante.
+// Puis 20261217200000_decisions_publication_media_non_verifie (BAR-490) : appliquée
+// sur la base de test le 17/12/2026 à la même version (fichier et ligne d'historique
+// dans une transaction, md5 du fichier identique) ; seule « fonctions » change ;
+// total c8459011ff099d926b0e3bed504def40, identique au rejeu PGlite.
 const BASE_TEST_08_12 = {
-  colonnes: '693d0ab51c1df3723e6b7bc93418c01e',
-  contraintes: '08e03f4abad07072dc9acd1c2ccda824',
-  fonctions: '76171ed32662d040c730f849b74b919b',
-  index: 'ea6b3d04c589bd6dcd227c098cc94ae1',
-  politiques: 'a65fd2946f84de99804512558049b385',
-  'rls+droits tables': '25a3bb893f2dda69cfbdb0cad1b4ce09',
-  triggers: 'd4b1baaa733891fea2be0afc0ec002f7',
-  types: '0f2c48f0176ee8d4145b48b43ddf60e2',
-  total: '5f4b05944d39c82bd73a0034cfaf9b0d',
+  colonnes: '1d6e56cafc42584c9134157e76886763',
+  contraintes: '09e0ce38c9c908782bfc2b406379cc1f',
+  fonctions: '8067867ce097f85bdb59037b0f9d3744',
+  index: '94a12defe3106a195b0fe061df04d835',
+  politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
+  'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
+  triggers: 'a2c480171478ecf911c1d8aa9ecebe47',
+  types: '3a94e311e0476b707d75bcc1103dab9d',
+  total: 'c8459011ff099d926b0e3bed504def40',
 }
 
 async function baseVierge() {

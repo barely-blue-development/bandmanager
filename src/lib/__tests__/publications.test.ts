@@ -8,6 +8,7 @@ import {
   elementDisplayState,
   elementKey,
   emptyPublicationContent,
+  mediaDriveFileIds,
   publicationDateIso,
   publicationSendIssue,
   publicationStepError,
@@ -27,6 +28,7 @@ function el(partial: Partial<PublicationElement>): PublicationElement {
     kind: 'caption',
     position: 1,
     drive_file_id: null,
+    drive_revision: null,
     file_name: null,
     mime_type: null,
     media_type: null,
@@ -83,6 +85,19 @@ describe('clés et ordre des éléments (contrat data-testid)', () => {
   })
 })
 
+describe('mediaDriveFileIds : médias à relire dans Drive (BAR-465)', () => {
+  it('ids Drive des médias seulement, dans l’ordre ; ni ancien lien ni autre élément', () => {
+    expect(
+      mediaDriveFileIds([
+        media(1, 'aaaaaaaaaaa'),
+        el({ kind: 'caption', caption: 'Légende' }),
+        media(2, 'bbbbbbbbbbb'),
+        el({ id: 'legacy', kind: 'media', position: 3, legacy_url: 'https://example.com/x.jpg' }),
+      ])
+    ).toEqual(['aaaaaaaaaaa', 'bbbbbbbbbbb'])
+  })
+})
+
 describe('elementDisplayState : traduction de l’état serveur', () => {
   it('reprend blocked / changes_requested / validated sans recalcul', () => {
     expect(elementDisplayState({ status: 'blocked', my_vote: 'ok' }, { canVote: true })).toBe('blocked')
@@ -90,6 +105,14 @@ describe('elementDisplayState : traduction de l’état serveur', () => {
       'to_revise'
     )
     expect(elementDisplayState({ status: 'validated', my_vote: 'ok' }, { canVote: true })).toBe('validated')
+  })
+
+  it('fichier Drive modifié (BAR-465) : état propre, jamais « à modifier », même avec mon vote', () => {
+    for (const my_vote of [null, 'ok', 'change'] as const)
+      for (const canVote of [true, false])
+        expect(elementDisplayState({ status: 'content_changed', my_vote }, { canVote })).toBe(
+          'content_changed'
+        )
   })
 
   it('en attente : « à voter » pour un votant sans vote, sinon « en cours »', () => {

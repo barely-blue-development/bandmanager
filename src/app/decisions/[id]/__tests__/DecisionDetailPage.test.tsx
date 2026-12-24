@@ -319,6 +319,21 @@ describe('DecisionDetailPage — clôture automatique (BAR-141)', () => {
     expect(screen.queryByText(/Adoptée|Rejetée/)).not.toBeInTheDocument()
   })
 
+  it('nominatif : jamais de signal d’échec de la clôture automatique, même pour le créateur (BAR-478)', async () => {
+    auth.user = { id: 'uid-paul' }
+    getDecision.mockResolvedValue({ ...decision, deadline: '2026-01-01T12:00:00Z' })
+    await renderPage()
+    expect(screen.getByTestId('decision-closing')).toHaveTextContent('Échéance atteinte — résultat en cours de calcul')
+    expect(screen.queryByTestId('decision-close-failed')).not.toBeInTheDocument()
+    expect(screen.queryByText(/n'a pas abouti/)).not.toBeInTheDocument()
+  })
+
+  it('échéance atteinte : plus de consigne « Réponds par Oui… », les votes sont fermés (BAR-478)', async () => {
+    getDecision.mockResolvedValue({ ...decision, deadline: '2026-01-01T12:00:00Z' })
+    await renderPage()
+    expect(screen.queryByTestId('version-vote-hint')).not.toBeInTheDocument()
+  })
+
   it('pas d’échéance : clôture manuelle annoncée', async () => {
     await renderPage()
     expect(screen.getByText("Pas d'échéance — clôture manuelle par l'auteur ou un admin")).toBeInTheDocument()
@@ -354,17 +369,18 @@ describe('DecisionDetailPage — décision close sans vote (BAR-154)', () => {
     )
   })
 
-  it('carte de version : plus de consigne « Répondez par Oui… »', async () => {
+  it('carte de version : plus de consigne « Réponds par Oui… »', async () => {
     closedWithoutVotes()
     await renderPage()
     expect(screen.queryByTestId('version-vote-hint')).not.toBeInTheDocument()
-    expect(screen.queryByText(/Répondez par/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Réponds par|Répondez par/)).not.toBeInTheDocument()
   })
 
-  it('décision ouverte : appel à voter et consigne toujours affichés', async () => {
+  it('décision ouverte : appel à voter et consigne au tutoiement, comme le reste du module (Q3, BAR-497)', async () => {
     await renderPage()
     expect(screen.getByTestId('participation-empty')).toHaveTextContent("Personne n'a encore voté — sois le premier.")
-    expect(screen.getByTestId('version-vote-hint')).toHaveTextContent('Répondez par Oui (Approuver) ou Non (Refuser)')
+    // Texte validé par Charles (BAR-495) : « Ton vote », « Tu as voté. »… le module tutoie.
+    expect(screen.getByTestId('version-vote-hint')).toHaveTextContent(/^Réponds par Oui \(Approuver\) ou Non \(Refuser\) dans « Ton vote »\.$/)
   })
 })
 

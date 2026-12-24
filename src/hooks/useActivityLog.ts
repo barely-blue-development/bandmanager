@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ACTIVITY_PAGE_SIZE,
   ActivityLogAccessDeniedError,
+  fetchActivityDecisionTitles,
   fetchActivityLog,
+  participationDecisionIds,
+  type ActivityDecisionTitles,
   type ActivityFilters,
   type ActivityLogEntry,
 } from '@/lib/activity-log'
@@ -16,6 +19,8 @@ export interface UseActivityLogResult {
   accessDenied: boolean
   /** Nombre de lignes reçues au dernier lot (annonce `aria-live`). */
   lastBatchSize: number
+  /** Titres des décisions citées par une participation à un vote anonyme (BAR-478). */
+  decisionTitles: ActivityDecisionTitles
   loadMore: () => void
   retry: () => void
 }
@@ -31,11 +36,29 @@ export function useActivityLog(filters: ActivityFilters): UseActivityLogResult {
   const [hasMore, setHasMore] = useState(false)
   const [accessDenied, setAccessDenied] = useState(false)
   const [lastBatchSize, setLastBatchSize] = useState(0)
+  const [decisionTitles, setDecisionTitles] = useState<ActivityDecisionTitles>(() => new Map())
   const requestId = useRef(0)
   const entriesRef = useRef<ActivityLogEntry[]>([])
+  // Titres déjà demandés : une décision n'est lue qu'une fois, quel que soit le nombre de lots.
+  const requestedTitles = useRef(new Set<string>())
   const filtersKey = JSON.stringify(filters)
   const filtersRef = useRef(filters)
   filtersRef.current = filters
+
+  // Une participation n'a pas de libellé (BAR-479 §3.1) : le titre de sa décision est lu à part.
+  // En cas d'échec, la phrase s'affiche sans titre ; un lot suivant pourra le redemander.
+  const resolveDecisionTitles = useCallback((rows: ActivityLogEntry[]) => {
+    const missing = participationDecisionIds(rows).filter((id) => !requestedTitles.current.has(id))
+    if (missing.length === 0) return
+    for (const id of missing) requestedTitles.current.add(id)
+    fetchActivityDecisionTitles(missing)
+      .then((titles) => {
+        if (titles.size > 0) setDecisionTitles((current) => new Map([...current, ...titles]))
+      })
+      .catch(() => {
+        for (const id of missing) requestedTitles.current.delete(id)
+      })
+  }, [])
 
   const load = useCallback((append: boolean) => {
     const id = ++requestId.current
@@ -56,13 +79,14 @@ export function useActivityLog(filters: ActivityFilters): UseActivityLogResult {
         setHasMore(rows.length >= ACTIVITY_PAGE_SIZE)
         setLastBatchSize(rows.length)
         setStatus('idle')
+        resolveDecisionTitles(rows)
       })
       .catch((error: unknown) => {
         if (id !== requestId.current) return
         if (error instanceof ActivityLogAccessDeniedError) setAccessDenied(true)
         setStatus('error')
       })
-  }, [])
+  }, [resolveDecisionTitles])
 
   useEffect(() => {
     load(false)
@@ -76,5 +100,5 @@ export function useActivityLog(filters: ActivityFilters): UseActivityLogResult {
     load(entriesRef.current.length > 0)
   }, [load])
 
-  return { entries, status, hasMore, accessDenied, lastBatchSize, loadMore, retry }
+  return { entries, status, hasMore, accessDenied, lastBatchSize, decisionTitles, loadMore, retry }
 }

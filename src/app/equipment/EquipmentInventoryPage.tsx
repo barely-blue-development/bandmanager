@@ -351,12 +351,12 @@ export function EquipmentInventoryPage() {
         <div className="flex items-center gap-2">
           <Button variant="outline" asChild>
             <Link to="/equipment/distribution" data-testid="equipment-distribution-link">
-              <Users2 className="mr-2 h-4 w-4" />
+              <Users2 className="h-4 w-4" />
               Répartition
             </Link>
           </Button>
           <Button onClick={() => setIsCreateOpen(true)} data-testid="equipment-add">
-            <Plus className="mr-2 h-4 w-4" />
+            <Plus className="h-4 w-4" />
             Ajouter
           </Button>
         </div>
@@ -371,7 +371,7 @@ export function EquipmentInventoryPage() {
             onClick={() => setView(key)}
             data-testid={`equipment-view-${key}`}
           >
-            <Icon className="mr-2 h-4 w-4" />
+            <Icon className="h-4 w-4" />
             {label}
           </Button>
         ))}
