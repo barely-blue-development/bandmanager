@@ -108,16 +108,23 @@ const PROD_04_12 = {
 // le 24/12/2026 à la même version (fichier et ligne d'historique dans une
 // transaction, md5 du fichier identique) ; empreinte relevée identique au rejeu
 // PGlite composante par composante.
+// Puis 20261224180000_profil_lot1 (BAR-842) : colonnes instruments, phone et
+// previous_login_at, contraintes sur app_users, deux fonctions et un déclencheur ;
+// « colonnes », « contraintes », « fonctions » et « triggers » changent ; total
+// b3c5165def57a2227e037f18ceb56701. Appliquée sur la base de test le 24/12/2026 à
+// la même version (fichier et ligne d'historique dans une transaction, md5 du
+// fichier identique) ; empreinte relevée identique au rejeu PGlite composante par
+// composante.
 const BASE_TEST_08_12 = {
-  colonnes: '1d6e56cafc42584c9134157e76886763',
-  contraintes: '09e0ce38c9c908782bfc2b406379cc1f',
-  fonctions: 'a8719422a69afa3aad1bdc346af40a54',
+  colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
+  contraintes: '4a9952ca3de795b6a883ce536305e270',
+  fonctions: 'a487dd358a405972c4d578d234f661c2',
   index: '94a12defe3106a195b0fe061df04d835',
   politiques: 'd6bc3ead4123a52a8a1f7c44e827726d',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
-  triggers: '06c238d25ff7704d5a36929ec6692dfe',
+  triggers: '0344df7ba72f140c5a235962717bd0b3',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: 'bcf763a1ce07c7f3e1f91e503058511f',
+  total: 'b3c5165def57a2227e037f18ceb56701',
 }
 
 async function baseVierge() {
