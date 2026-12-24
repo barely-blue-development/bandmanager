@@ -1,0 +1,229 @@
+{
+  "source": "BAR-874 document « cadrage » (Hugo, 24/12), §1 à §4. Vecteurs vérifiés à la main par Rached (BAR-880). Format : Mentions = pour chaque option, la mention de chaque votant V1…Vn ; Classer/Élimination = un bulletin par votant, de la préférée à la moins aimée. Un cas « aConfirmer » dépend d'une question ouverte du plan de test.",
+  "mentions": [
+    {
+      "id": "M1",
+      "regle": "§2 exemple à 5 votants : départage A/B sur « Bien »",
+      "options": ["A", "B", "C"],
+      "mentions": {
+        "A": ["Très bien", "Bien", "Bien", "Passable", "À rejeter"],
+        "B": ["Très bien", "Très bien", "Bien", "Assez bien", "Insuffisant"],
+        "C": ["Bien", "Assez bien", "Assez bien", "Passable", "Passable"]
+      },
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "B" },
+        "majorite": { "A": "Bien", "B": "Bien", "C": "Assez bien" },
+        "soutienGagnant": 3,
+        "ordre": ["B", "A", "C"],
+        "texte": "🏅 Retenu : B — mention « Bien » (3 votants sur 5 la jugent Bien ou mieux)"
+      }
+    },
+    {
+      "id": "M2",
+      "regle": "B5 : toutes les options ont « À rejeter » pour mention majoritaire",
+      "options": ["A", "B"],
+      "mentions": { "A": ["À rejeter", "À rejeter", "Très bien"], "B": ["À rejeter", "À rejeter", "Bien"] },
+      "attendu": { "verdict": { "kind": "rejected_all" } }
+    },
+    {
+      "id": "M3",
+      "regle": "B5 non déclenché : la meilleure option a « Insuffisant », elle est retenue",
+      "options": ["A", "B"],
+      "mentions": { "A": ["Insuffisant", "Insuffisant", "À rejeter"], "B": ["À rejeter", "À rejeter", "Très bien"] },
+      "attendu": { "verdict": { "kind": "winner", "option": "A" }, "majorite": { "A": "Insuffisant", "B": "À rejeter" }, "soutienGagnant": 2 }
+    },
+    {
+      "id": "M4",
+      "regle": "§2 départage jusqu'au bout : profils identiques ⇒ égalité (C, plus bas, n'en fait pas partie)",
+      "options": ["A", "B", "C"],
+      "mentions": {
+        "A": ["Bien", "Passable", "Insuffisant"],
+        "B": ["Passable", "Bien", "Insuffisant"],
+        "C": ["Insuffisant", "Insuffisant", "Insuffisant"]
+      },
+      "attendu": { "verdict": { "kind": "tie", "options": ["A", "B"] } }
+    },
+    {
+      "id": "M5",
+      "regle": "§2 nombre pair de votants : médiane basse (avec 4 votants il en faut 3)",
+      "options": ["A", "B"],
+      "mentions": { "A": ["Très bien", "Très bien", "Passable", "Passable"], "B": ["Bien", "Bien", "Bien", "Insuffisant"] },
+      "attendu": { "verdict": { "kind": "winner", "option": "B" }, "majorite": { "A": "Passable", "B": "Bien" }, "soutienGagnant": 3 }
+    },
+    {
+      "id": "M6",
+      "regle": "§2 « on recommence » : 3 options à égalité sur « Bien », C décroche au 2e retrait, A et B se séparent au 4e",
+      "options": ["A", "B", "C"],
+      "mentions": {
+        "A": ["Bien", "Bien", "Bien", "Bien", "Bien"],
+        "B": ["Très bien", "Bien", "Bien", "Bien", "Insuffisant"],
+        "C": ["Très bien", "Très bien", "Bien", "Passable", "Passable"]
+      },
+      "attendu": { "verdict": { "kind": "winner", "option": "A" }, "ordre": ["A", "B", "C"], "soutienGagnant": 5 }
+    },
+    {
+      "id": "M7",
+      "regle": "B5 prime sur le départage : en tête à égalité sur « À rejeter », le départage favoriserait A",
+      "aConfirmer": "Q1",
+      "options": ["A", "B"],
+      "mentions": { "A": ["À rejeter", "À rejeter", "Très bien"], "B": ["À rejeter", "À rejeter", "Insuffisant"] },
+      "attendu": { "verdict": { "kind": "rejected_all" } }
+    }
+  ],
+  "classer": [
+    {
+      "id": "C1",
+      "regle": "§3 exemple à 5 votants et 4 morceaux",
+      "options": ["A", "B", "C", "D"],
+      "bulletins": [["A", "B", "C", "D"], ["A", "C", "B", "D"], ["B", "A", "D", "C"], ["C", "A", "B", "D"], ["B", "C", "A", "D"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "A" },
+        "points": { "A": 11, "B": 10, "C": 8, "D": 1 },
+        "maxPoints": 15,
+        "classement": [["A"], ["B"], ["C"], ["D"]],
+        "texte": "🏆 Retenu : A (11 points sur 15 possibles)"
+      }
+    },
+    {
+      "id": "C2",
+      "regle": "§3 égalité de points départagée par les 1res places",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["A", "C", "B"], ["B", "C", "A"], ["C", "B", "A"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "A" },
+        "points": { "A": 4, "B": 4, "C": 4 },
+        "premieresPlaces": { "A": 2, "B": 1, "C": 1 },
+        "maxPoints": 8
+      }
+    },
+    {
+      "id": "C3",
+      "regle": "§3 égalité de points et de 1res places entre les 3 options ⇒ aucune option retenue",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["B", "C", "A"], ["C", "A", "B"]],
+      "attendu": { "verdict": { "kind": "tie", "options": ["A", "B", "C"] } }
+    },
+    {
+      "id": "C4",
+      "regle": "§3 égalité persistante entre les 2 premières, la 3e hors égalité",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["B", "A", "C"]],
+      "attendu": { "verdict": { "kind": "tie", "options": ["A", "B"] }, "points": { "A": 3, "B": 3, "C": 0 } }
+    },
+    {
+      "id": "C5",
+      "regle": "§3 ex æquo sous la 1re place, affichés comme tels",
+      "options": ["A", "B", "C", "D"],
+      "bulletins": [["A", "B", "C", "D"], ["A", "C", "B", "D"]],
+      "attendu": { "verdict": { "kind": "winner", "option": "A" }, "classement": [["A"], ["B", "C"], ["D"]] }
+    },
+    {
+      "id": "C6",
+      "regle": "B1 : Classer et Élimination peuvent différer (mêmes bulletins que E2)",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"], ["B", "C", "A"], ["B", "C", "A"]],
+      "attendu": { "verdict": { "kind": "winner", "option": "B" }, "points": { "A": 6, "B": 7, "C": 2 }, "maxPoints": 10 }
+    }
+  ],
+  "elimination": [
+    {
+      "id": "E1",
+      "regle": "§4 exemple : mêmes bulletins que C1",
+      "options": ["A", "B", "C", "D"],
+      "bulletins": [["A", "B", "C", "D"], ["A", "C", "B", "D"], ["B", "A", "D", "C"], ["C", "A", "B", "D"], ["B", "C", "A", "D"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "A" },
+        "tours": [
+          { "points": { "A": 11, "B": 10, "C": 8, "D": 1 }, "elimine": ["D"] },
+          { "points": { "A": 6, "B": 5, "C": 4 }, "elimine": ["C"] },
+          { "points": { "A": 3, "B": 2 }, "elimine": ["B"] }
+        ],
+        "duelFinal": { "adversaire": "B", "pour": 3, "contre": 2 },
+        "texte": "🏁 Retenu : A au 3e tour (3 votants sur 5 la préfèrent à B)"
+      }
+    },
+    {
+      "id": "E2",
+      "regle": "B1 : le gagnant de Condorcet (A) l'emporte alors que Classer retiendrait B",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["A", "B", "C"], ["A", "B", "C"], ["B", "C", "A"], ["B", "C", "A"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "A" },
+        "tours": [
+          { "points": { "A": 6, "B": 7, "C": 2 }, "elimine": ["C"] },
+          { "points": { "A": 3, "B": 2 }, "elimine": ["B"] }
+        ],
+        "duelFinal": { "adversaire": "B", "pour": 3, "contre": 2 }
+      }
+    },
+    {
+      "id": "E3",
+      "regle": "§4 égalité pour la dernière place entre 2 options : la perdante du duel est éliminée",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["A", "B", "C"], ["C", "A", "B"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "A" },
+        "tours": [
+          { "points": { "A": 5, "B": 2, "C": 2 }, "elimine": ["C"] },
+          { "points": { "A": 3, "B": 0 }, "elimine": ["B"] }
+        ]
+      }
+    },
+    {
+      "id": "E4",
+      "regle": "§4 égalité pour la dernière place entre 2 options, duel nul : éliminées ensemble ; B gagne sans duel final",
+      "aConfirmer": "Q3",
+      "options": ["A", "B", "C"],
+      "bulletins": [["B", "A", "C"], ["C", "A", "B"], ["B", "C", "A"], ["B", "A", "C"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "B" },
+        "tours": [{ "points": { "A": 3, "B": 6, "C": 3 }, "elimine": ["A", "C"] }]
+      }
+    },
+    {
+      "id": "E5",
+      "regle": "§4 égalité pour la dernière place entre 3 options (sur 4) : éliminées ensemble",
+      "aConfirmer": "Q3",
+      "options": ["A", "B", "C", "D"],
+      "bulletins": [["C", "D", "A", "B"], ["A", "B", "C", "D"], ["C", "D", "B", "A"], ["C", "D", "A", "B"], ["B", "C", "A", "D"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "C" },
+        "tours": [{ "points": { "A": 6, "B": 6, "C": 12, "D": 6 }, "elimine": ["A", "B", "D"] }]
+      }
+    },
+    {
+      "id": "E6",
+      "regle": "§4 deux options éliminées ensemble (duel nul), puis duel final",
+      "options": ["A", "B", "C", "D"],
+      "bulletins": [["B", "C", "A", "D"], ["C", "D", "A", "B"], ["B", "C", "D", "A"], ["B", "C", "A", "D"]],
+      "attendu": {
+        "verdict": { "kind": "winner", "option": "B" },
+        "tours": [
+          { "points": { "A": 3, "B": 9, "C": 9, "D": 3 }, "elimine": ["A", "D"] },
+          { "points": { "B": 3, "C": 1 }, "elimine": ["C"] }
+        ],
+        "duelFinal": { "adversaire": "C", "pour": 3, "contre": 1 }
+      }
+    },
+    {
+      "id": "E7",
+      "regle": "§4 les 3 options restantes à égalité : les éliminer toutes ⇒ égalité, aucune option retenue",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["B", "C", "A"], ["C", "A", "B"]],
+      "attendu": { "verdict": { "kind": "tie", "options": ["A", "B", "C"] } }
+    },
+    {
+      "id": "E8",
+      "regle": "§4 duel final nul ⇒ égalité, aucune option retenue",
+      "options": ["A", "B", "C"],
+      "bulletins": [["A", "B", "C"], ["A", "B", "C"], ["B", "A", "C"], ["B", "A", "C"]],
+      "attendu": {
+        "verdict": { "kind": "tie", "options": ["A", "B"] },
+        "tours": [
+          { "points": { "A": 6, "B": 6, "C": 0 }, "elimine": ["C"] },
+          { "points": { "A": 2, "B": 2 }, "elimine": [] }
+        ]
+      }
+    }
+  ]
+}
