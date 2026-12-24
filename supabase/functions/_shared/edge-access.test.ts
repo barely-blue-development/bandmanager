@@ -188,6 +188,7 @@ const FUNCTIONS: { name: string; bodies: unknown[] }[] = [
     name: 'push-notifications',
     bodies: [
       { action: 'status' },
+      { action: 'status', endpoint: 'https://push.test/victime' },
       { action: 'subscribe', subscription: { endpoint: 'https://push.test/pirate', keys: { p256dh: 'x', auth: 'y' } } },
       { action: 'unsubscribe' },
     ],
