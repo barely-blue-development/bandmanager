@@ -16,6 +16,8 @@ function renderAt(path: string) {
       <Routes>
         <Route path="/settings" element={<SettingsLayout />}>
           <Route path="profile" element={<p>Contenu profil</p>} />
+          <Route path="profile/name" element={<p>Écran nom</p>} />
+          <Route path="theme" element={<p>Contenu thème</p>} />
         </Route>
       </Routes>
     </MemoryRouter>
@@ -59,5 +61,27 @@ describe('SettingsLayout', () => {
       '/settings'
     )
     expect(screen.getByText('Contenu profil')).toBeInTheDocument()
+  })
+
+  it('bouton retour de 44 px, vers la page parente : le profil depuis ses écrans (BAR-843)', () => {
+    const { unmount } = renderAt('/settings/profile/name')
+    const back = screen.getByRole('link', { name: 'Retour au profil' })
+    expect(back).toHaveAttribute('href', '/settings/profile')
+    expect(back).toHaveClass('h-11', 'w-11')
+    // Lien de retour, pas un élément de navigation « page courante ».
+    expect(back).not.toHaveAttribute('aria-current')
+    unmount()
+
+    renderAt('/settings/theme')
+    expect(screen.getByRole('link', { name: 'Retour aux paramètres' })).toHaveAttribute('href', '/settings')
+  })
+
+  it('colonne de 640 px au bureau pour le profil seulement (écran 19)', () => {
+    const { unmount } = renderAt('/settings/profile')
+    expect(screen.getByText('Contenu profil').parentElement).toHaveClass('md:max-w-[640px]')
+    unmount()
+
+    renderAt('/settings/theme')
+    expect(screen.getByText('Contenu thème').parentElement).not.toHaveClass('md:max-w-[640px]')
   })
 })
