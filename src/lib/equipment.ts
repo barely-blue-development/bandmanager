@@ -14,9 +14,18 @@ const E2E_EQUIPMENT_KEY = 'bm_e2e_equipment'
 /**
  * Matériel actif au sens de la base : `is_active = true`, comme le filtre Supabase de
  * `listAllEquipment` et la RLS de lecture de `equipment`. Une valeur nulle n'est donc pas active.
+ * Le harnais `?__e2e` filtre avec cette même fonction (BAR-1044).
  */
 export function isActiveEquipment(item: Pick<Equipment, 'is_active'>) {
   return item.is_active === true
+}
+
+/**
+ * Clés `undefined` retirées, comme supabase-js qui ne les envoie pas : en base, la colonne garde
+ * sa valeur (mise à jour) ou prend sa valeur par défaut (création).
+ */
+function withoutUndefined<T extends object>(values: T): Partial<T> {
+  return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as Partial<T>
 }
 
 export async function listEquipment(params: {
@@ -29,7 +38,7 @@ export async function listEquipment(params: {
   if (isE2EMode()) {
     const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
     const filtered = rows
-      .filter((row) => (includeInactive ? true : (row.is_active ?? true)))
+      .filter((row) => includeInactive || isActiveEquipment(row))
       .filter((row) => {
         if (params.view === 'mine') return row.owner_type === 'personal' && row.owner_id === params.currentEmail
         if (params.view === 'group') return row.owner_type === 'shared'
@@ -72,7 +81,7 @@ export async function listAllEquipment(params?: { includeInactive?: boolean }) {
   if (isE2EMode()) {
     const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
     return rows
-      .filter((row) => (includeInactive ? true : (row.is_active ?? true)))
+      .filter((row) => includeInactive || isActiveEquipment(row))
       .sort((a, b) => {
         if (a.sort_order != null && b.sort_order != null) return a.sort_order - b.sort_order
         return (a.created_at ?? '') < (b.created_at ?? '') ? 1 : -1
@@ -108,13 +117,14 @@ export async function createEquipment(input: Omit<EquipmentInsert, 'id' | 'creat
   if (isE2EMode()) {
     const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
     const now = new Date().toISOString()
+    // Comme la base : `is_active` absent prend la valeur par défaut (true), un `null` explicite reste nul.
     const item: Equipment = {
       id: e2eUuid(),
       created_at: now,
       updated_at: now,
       created_by: input.created_by ?? null,
-      is_active: input.is_active ?? true,
-      ...input,
+      is_active: true,
+      ...withoutUndefined(input),
     } as Equipment
 
     e2eStorageSet(E2E_EQUIPMENT_KEY, [item, ...rows])
@@ -130,7 +140,9 @@ export async function updateEquipment(id: string, patch: EquipmentUpdate) {
   if (isE2EMode()) {
     const rows = e2eStorageGet<Equipment[]>(E2E_EQUIPMENT_KEY, [])
     const now = new Date().toISOString()
-    const next = rows.map((r) => (r.id === id ? ({ ...r, ...patch, updated_at: now } as Equipment) : r))
+    const next = rows.map((r) =>
+      r.id === id ? ({ ...r, ...withoutUndefined(patch), updated_at: now } as Equipment) : r
+    )
     e2eStorageSet(E2E_EQUIPMENT_KEY, next)
     const updated = next.find((r) => r.id === id)
     if (!updated) throw new Error('Equipment not found')
