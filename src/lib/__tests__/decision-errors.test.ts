@@ -171,6 +171,8 @@ describe('codes du lot 6 (BAR-877, note de conception §7)', () => {
     for (const m of messages) {
       expect(m).not.toBe(MESSAGE_INCONNU)
       expect(m).not.toMatch(/decision_/)
+      // Guillemets insécables : jamais « seul en fin de ligne ni » seul en début (BAR-952).
+      expect(m).not.toMatch(/«(?!\u00a0)|(?<!\u00a0)»/)
     }
     expect(new Set(messages).size).toBe(codes.length)
     expect(messageErreurDecision(pg('22023', 'decision_options_bounds'))).toBe(

@@ -198,11 +198,11 @@ function RoundItem({ round }: { round: EliminationRoundView }) {
         aria-expanded={open}
         aria-label={round.accessibleName}
         onClick={() => setOpen((o) => !o)}
-        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="flex min-h-11 w-full items-center justify-between gap-2 rounded-md py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <span className="min-w-0">
           <span className={cn('block break-words', (open || round.isLast) && 'font-semibold')}>{open ? round.expandedTitle : round.title}</span>
-          {!open && <span className="block text-xs tabular-nums text-muted-foreground">{round.pointsLine}</span>}
+          {!open && <span className="block break-words text-xs text-muted-foreground">{round.pointsLine}</span>}
         </span>
         <Chevron className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>

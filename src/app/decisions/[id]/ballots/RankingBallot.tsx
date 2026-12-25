@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { optionLabel, type DecisionOption } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { ordinalF } from '../../decision-preference-ui'
-import { centerInView, findByData, FOCUS_IN_PLACE, FOCUS_OPTIONS, type BallotRevealHandle } from './ballot-focus'
+import { ballotFocus, centerInView, findByData, fromKeyboard, type BallotRevealHandle } from './ballot-focus'
 
 /** Repère `bg-primary/10` sur la ligne déplacée (aucun en mouvement réduit), spec §3.2. */
 const MOVED_HIGHLIGHT = 600
@@ -15,14 +15,15 @@ interface RankingBallotProps {
   ranking: readonly string[]
   disabled?: boolean
   onChange: (ranking: string[]) => void
-  /** Classement complet après un tap : le focus va sur « Valider mon vote ». */
-  onComplete?: () => void
+  /** Classement complet après un tap : le focus va sur « Valider mon vote » (`keyboard` : voir `ballotFocus`). */
+  onComplete?: (keyboard: boolean) => void
   /** « Valider » incomplet : focus sur la 1re ligne de « À classer », centrée. */
   handleRef?: Ref<BallotRevealHandle>
 }
 
 type FocusTarget = { kind: 'unranked'; id: string | null } | { kind: 'action'; id: string; action: 'up' | 'down' | 'remove' }
-type FocusRequest = FocusTarget & { seq: number }
+/** `keyboard` : le geste qui déplace le focus venait du clavier, l'anneau s'affiche (`ballotFocus`). */
+type FocusRequest = FocusTarget & { keyboard: boolean; seq: number }
 
 const SECTION_TITLE = 'text-sm font-medium uppercase tracking-wide text-muted-foreground'
 const LIST = 'divide-y divide-border overflow-hidden rounded-lg border border-border'
@@ -52,7 +53,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
     return option ? optionLabel(option) : ''
   }
 
-  const request = (next: FocusTarget) => setFocusRequest((r) => ({ ...next, seq: (r?.seq ?? 0) + 1 }))
+  const request = (next: FocusTarget, keyboard: boolean) => setFocusRequest((r) => ({ ...next, keyboard, seq: (r?.seq ?? 0) + 1 }))
 
   useEffect(() => {
     if (!focusRequest) return
@@ -61,7 +62,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
       const target =
         (focusRequest.id ? findByData(root, 'unrankedOption', focusRequest.id) : undefined) ??
         root?.querySelector<HTMLElement>('[data-unranked-option]')
-      target?.focus(FOCUS_IN_PLACE)
+      target?.focus(ballotFocus(focusRequest.keyboard))
       return
     }
     const row = findByData(root, 'rankOption', focusRequest.id)
@@ -70,23 +71,23 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
     if (target?.disabled && focusRequest.action !== 'remove') {
       target = row?.querySelector<HTMLButtonElement>(`[data-rank-action="${focusRequest.action === 'up' ? 'down' : 'up'}"]`)
     }
-    target?.focus(FOCUS_IN_PLACE)
+    target?.focus(ballotFocus(focusRequest.keyboard))
   }, [focusRequest])
 
   useImperativeHandle(
     handleRef,
     () => ({
-      revealFirstMissing() {
+      revealFirstMissing(keyboard) {
         const first = rootRef.current?.querySelector<HTMLElement>('[data-unranked-option]')
         if (!first) return
-        first.focus(FOCUS_OPTIONS)
+        first.focus(ballotFocus(keyboard, { preventScroll: true }))
         centerInView(first)
       },
     }),
     []
   )
 
-  const add = (id: string) => {
+  const add = (id: string, keyboard: boolean) => {
     if (disabled || ranked.includes(id)) return
     const next = [...ranked, id]
     const left = unranked.filter((o) => o.id !== id)
@@ -101,15 +102,15 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
     onChange(next)
     setAnnouncement(message)
     if (next.length === options.length) {
-      onComplete?.()
+      onComplete?.(keyboard)
       return
     }
     const position = unranked.findIndex((o) => o.id === id)
     const following = unranked[position + 1] ?? unranked[position - 1] ?? null
-    request({ kind: 'unranked', id: following?.id ?? null })
+    request({ kind: 'unranked', id: following?.id ?? null }, keyboard)
   }
 
-  const move = (id: string, delta: -1 | 1) => {
+  const move = (id: string, delta: -1 | 1, keyboard: boolean) => {
     const from = ranked.indexOf(id)
     const to = from + delta
     if (disabled || from < 0 || to < 0 || to >= ranked.length) return
@@ -121,10 +122,10 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
     setMoved(id)
     window.clearTimeout(highlightTimer.current)
     highlightTimer.current = window.setTimeout(() => setMoved(null), MOVED_HIGHLIGHT)
-    request({ kind: 'action', id, action: delta < 0 ? 'up' : 'down' })
+    request({ kind: 'action', id, action: delta < 0 ? 'up' : 'down' }, keyboard)
   }
 
-  const remove = (id: string) => {
+  const remove = (id: string, keyboard: boolean) => {
     const position = ranked.indexOf(id)
     if (disabled || position < 0) return
     const next = ranked.filter((x) => x !== id)
@@ -132,15 +133,15 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
     setAnnouncement(`${name(id)} retiré du classement.`)
     // Focus : ✕ de la ligne suivante, sinon de la précédente, sinon la 1re ligne à classer.
     const neighbour = next[position] ?? next[position - 1]
-    if (neighbour) request({ kind: 'action', id: neighbour, action: 'remove' })
-    else request({ kind: 'unranked', id: null })
+    if (neighbour) request({ kind: 'action', id: neighbour, action: 'remove' }, keyboard)
+    else request({ kind: 'unranked', id: null }, keyboard)
   }
 
-  const reset = () => {
+  const reset = (keyboard: boolean) => {
     if (disabled) return
     onChange([])
     setAnnouncement('Classement vidé.')
-    request({ kind: 'unranked', id: null })
+    request({ kind: 'unranked', id: null }, keyboard)
   }
 
   return (
@@ -184,7 +185,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
                       className="h-11 w-11 disabled:opacity-40"
                       disabled={disabled || position === 0}
                       aria-label={`Monter ${label}`}
-                      onClick={() => move(id, -1)}
+                      onClick={(e) => move(id, -1, fromKeyboard(e))}
                       data-rank-action="up"
                       data-testid={`ballot-rank-up-${i}`}
                     >
@@ -197,7 +198,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
                       className="h-11 w-11 disabled:opacity-40"
                       disabled={disabled || position === ranked.length - 1}
                       aria-label={`Descendre ${label}`}
-                      onClick={() => move(id, 1)}
+                      onClick={(e) => move(id, 1, fromKeyboard(e))}
                       data-rank-action="down"
                       data-testid={`ballot-rank-down-${i}`}
                     >
@@ -210,7 +211,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
                       className="h-11 w-11 text-muted-foreground hover:text-foreground"
                       disabled={disabled}
                       aria-label={`Retirer ${label} du classement`}
-                      onClick={() => remove(id)}
+                      onClick={(e) => remove(id, fromKeyboard(e))}
                       data-rank-action="remove"
                       data-testid={`ballot-rank-remove-${i}`}
                     >
@@ -239,7 +240,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
                     type="button"
                     disabled={disabled}
                     aria-label={`Ajouter ${label} en ${ordinalF(ranked.length + 1)} position`}
-                    onClick={() => add(option.id)}
+                    onClick={(e) => add(option.id, fromKeyboard(e))}
                     className="flex min-h-12 w-full items-center gap-3 bg-card px-3 py-2 text-left text-base hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60"
                     data-unranked-option={option.id}
                     data-testid={`ballot-unranked-${i}`}
@@ -260,7 +261,7 @@ export function RankingBallot({ options, ranking, disabled = false, onChange, on
           variant="link"
           className="min-h-11 gap-1.5 px-0 text-muted-foreground"
           disabled={disabled}
-          onClick={reset}
+          onClick={(e) => reset(fromKeyboard(e))}
           data-testid="ballot-rank-reset"
         >
           <RotateCcw className="h-4 w-4" aria-hidden="true" />

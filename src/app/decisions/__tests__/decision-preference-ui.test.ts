@@ -22,6 +22,7 @@ import { parseEliminationTally, parseMentionsTally, parseRankingTally } from '@/
 import type { DecisionVerdict } from '@/lib/decisions'
 import type { DecisionOption } from '@/lib/decision-systems'
 import { E2E_LOT6_IDS, seedE2EDecisions } from '@/lib/e2e-decisions'
+import { SYSTEM_CARDS } from '@/app/decisions/decision-ui'
 
 // Résultats figés par la base (décomptes réels de BAR-877, amorcés dans le harnais E2E) : les
 // textes sont vérifiés sur ce que l'écran recevra. Références : parcours de Zoé BAR-875 rév. 5
@@ -55,6 +56,12 @@ const extra = (key: keyof typeof LOT6_EXTRA_TALLIES) => {
 }
 
 const TIE_SUMMARY = 'Aucune option retenue. À départager par une nouvelle version.'
+
+/** Texte validé, aux espaces insécables près (BAR-952) : les attendus restent lisibles. */
+const spaced = (text: string) => text.replace(/\u00a0/g, ' ')
+
+/** Guillemet sans espace insécable : « seul en fin de ligne, ou » seul en début (BAR-952). */
+const LOOSE_QUOTE = /«(?!\u00a0)|(?<!\u00a0)»/
 const NO_VOTE = { outcome: 'no_result', headline: 'Aucun vote', summary: "Pas de résultat : personne n'a voté." }
 
 /** Aucun texte de résultat ne parle de « voix », de report ni de bulletins (C6-b, C10-c). */
@@ -77,13 +84,32 @@ describe('petits textes', () => {
 })
 
 describe('verdict Mentions (parcours §5.1, cadrage §2 et B5)', () => {
+  it('guillemets insécables : jamais « seul en fin de ligne ni » seul en début (BAR-952)', () => {
+    const c = extra('M2')
+    const views = [
+      ...[ids.m1, ids.m3, ids.m4, ids.m8, ids.m9, ids.anonM1].map((id) => mentions(id).view),
+      mentionsResult({ ...c, tally: parseMentionsTally(c.tally) }).view,
+    ]
+    const texts = views.flatMap((v) => [v.headline, v.summary])
+    // Le contrôle porte bien sur des guillemets : M1, M3, M4 et M2 en ont.
+    expect(texts.filter((t) => t.includes('«')).length).toBeGreaterThanOrEqual(4)
+    for (const text of texts) expect(text).not.toMatch(LOOSE_QUOTE)
+    // Textes fixes du lot 6 : carte Mentions du sélecteur, « Comment le résultat est calculé ? ».
+    expect(SYSTEM_CARDS.majority_judgment.description).toBe(
+      'Chacun donne une mention à chaque option, de «\u00a0Très bien\u00a0» à «\u00a0À rejeter\u00a0».'
+    )
+    for (const text of Object.values(PREFERENCE_HOW_COMPUTED).flatMap((h) => [h.rule, h.example])) {
+      expect(text).not.toMatch(LOOSE_QUOTE)
+    }
+  })
+
   it('M1 : gagnante départagée, mention majoritaire et soutien, détail dans l’ordre de la base', () => {
     const { view, rows, voters } = mentions(ids.m1)
     expect(view).toEqual({
       outcome: 'selected',
       headline: 'Retenu : La Cave à Musique',
       summary:
-        'Mention majoritaire : Bien. 3 votants sur 5 la jugent Bien ou mieux. À égalité avec Le Ferrailleur sur « Bien », départagé en retirant une mention « Bien » à chacune.',
+        'Mention majoritaire : Bien. 3 votants sur 5 la jugent Bien ou mieux. À égalité avec Le Ferrailleur sur «\u00a0Bien\u00a0», départagé en retirant une mention «\u00a0Bien\u00a0» à chacune.',
     })
     expect(voters).toBe(5)
     expect(rows.map((r) => [r.label, r.rank, r.status, r.majority, r.profileText])).toEqual([
@@ -96,7 +122,7 @@ describe('verdict Mentions (parcours §5.1, cadrage §2 et B5)', () => {
   it('M1 en anonyme : mêmes textes (agrégat seul)', () => {
     const { view } = mentions(ids.anonM1)
     expect(view.headline).toBe('Retenu : Studio Brume')
-    expect(view.summary).toContain('À égalité avec Atelier Gris sur « Bien »')
+    expect(spaced(view.summary)).toContain('À égalité avec Atelier Gris sur « Bien »')
   })
 
   it('M8 : retenue avec exactement « Passable », sans phrase de départage', () => {
@@ -138,7 +164,7 @@ describe('verdict Mentions (parcours §5.1, cadrage §2 et B5)', () => {
     expect(view).toEqual({
       outcome: 'rejected',
       headline: 'Aucune option retenue',
-      summary: "Aucune option n'obtient « Passable » ou mieux (meilleure mention : « Insuffisant »).",
+      summary: "Aucune option n'obtient «\u00a0Passable\u00a0» ou mieux (meilleure mention : «\u00a0Insuffisant\u00a0»).",
     })
     for (const label of ['Le Comptoir', 'Chez Paulette', 'L’Annexe']) expect(JSON.stringify(view)).not.toContain(label)
     expect(rows.map((r) => [r.rank, r.status])).toEqual([
@@ -161,7 +187,7 @@ describe('verdict Mentions (parcours §5.1, cadrage §2 et B5)', () => {
   it('M2 (B5) : meilleure mention « À rejeter »', () => {
     const c = extra('M2')
     expect(mentionsResult({ ...c, tally: parseMentionsTally(c.tally) }).view.summary).toBe(
-      "Aucune option n'obtient « Passable » ou mieux (meilleure mention : « À rejeter »)."
+      "Aucune option n'obtient «\u00a0Passable\u00a0» ou mieux (meilleure mention : «\u00a0À rejeter\u00a0»)."
     )
   })
 
@@ -169,7 +195,7 @@ describe('verdict Mentions (parcours §5.1, cadrage §2 et B5)', () => {
     const { view, rows } = mentions(ids.m4)
     expect(view).toEqual({
       outcome: 'tie',
-      headline: 'Égalité entre Studio Lumen et Atelier Argentique (mention « Passable ») — à départager',
+      headline: 'Égalité entre Studio Lumen et Atelier Argentique (mention «\u00a0Passable\u00a0») — à départager',
       summary: TIE_SUMMARY,
     })
     expect(rows.map((r) => [r.label, r.rank, r.status])).toEqual([
@@ -312,7 +338,7 @@ describe('verdict et frise Élimination (parcours §5.3, spec §6.3, cadrage §4
       [2, false, 'Tour 2 · Après la pluie est éliminée', 'Tour 2 · 3 options'],
       [1, false, 'Tour 1 · Nuits blanches est éliminée', 'Tour 1 · 4 options'],
     ])
-    expect(rounds.map((r) => r.pointsLine)).toEqual([
+    expect(rounds.map((r) => spaced(r.pointsLine))).toEqual([
       'Lignes de fuite 3 · Contre-jour 2',
       'Lignes de fuite 6 · Contre-jour 5 · Après la pluie 4 pts',
       'Lignes de fuite 11 · Contre-jour 10 · Après la pluie 8 · Nuits blanches 1 pt',
@@ -341,11 +367,22 @@ describe('verdict et frise Élimination (parcours §5.3, spec §6.3, cadrage §4
     expect(tour2.tieBreak).toBeNull()
   })
 
+  it('ligne de points : insécables autour du nombre, coupure seulement après un « · » (BAR-952)', () => {
+    const [duel, tour2] = elimination(ids.e1).rounds
+    expect(tour2.pointsLine).toBe('Lignes de fuite\u00a06\u00a0· Contre-jour\u00a05\u00a0· Après la pluie\u00a04\u00a0pts')
+    expect(duel.pointsLine).toBe('Lignes de fuite\u00a03\u00a0· Contre-jour\u00a02')
+    // Toutes les frises amorcées (E9 : 9 tours, 10 options) : aucune espace sécable avant un
+    // nombre, « pt(s) » ou « · ». La ligne ne peut se couper que dans un libellé ou après un « · ».
+    const lines = [ids.e1, ids.e3, ids.e4, ids.e8, ids.anonE1, ids.anonE9].flatMap((id) => elimination(id).rounds.map((r) => r.pointsLine))
+    expect(lines.length).toBeGreaterThan(15)
+    for (const line of lines) expect(line).not.toMatch(/ (?:\d|pts?\b|·)/)
+  })
+
   it('E2 : points du tour triés du plus haut au plus bas', () => {
     const c = extra('E2')
     const { view, rounds } = eliminationResult({ ...c, tally: parseEliminationTally(c.tally) })
     expect(view.headline).toBe('Retenu : A au 2e tour')
-    expect(rounds[1].pointsLine).toBe('B 7 · A 6 · C 2 pts')
+    expect(spaced(rounds[1].pointsLine)).toBe('B 7 · A 6 · C 2 pts')
   })
 
   it('E3 : égalité pour la dernière place, duel perdu', () => {
@@ -372,10 +409,10 @@ describe('verdict et frise Élimination (parcours §5.3, spec §6.3, cadrage §4
       isLast: true,
       title: 'Tour 1 · Le Renard et Le Chat Noir sont éliminées',
       expandedTitle: 'Tour 1 · Le Renard et Le Chat Noir sont éliminées',
-      pointsLine: 'Le Hibou 6 · Le Renard 3 · Le Chat Noir 3 pts',
       tieBreak: 'Égalité pour la dernière place : Le Renard et Le Chat Noir sont éliminées ensemble.',
       duelLine: null,
     })
+    expect(spaced(rounds[0].pointsLine)).toBe('Le Hibou 6 · Le Renard 3 · Le Chat Noir 3 pts')
     expect(rounds[0].rows.map((r) => [r.label, r.status, r.eliminated])).toEqual([
       ['Le Hibou', 'winner', false],
       ['Le Renard', null, true],
@@ -399,19 +436,21 @@ describe('verdict et frise Élimination (parcours §5.3, spec §6.3, cadrage §4
       headline: 'Égalité entre Rennes et Lyon au dernier tour — à départager',
       summary: TIE_SUMMARY,
     })
-    expect(rounds[0]).toMatchObject({ round: 2, title: 'Tour 2 · égalité', pointsLine: 'Rennes 2 · Lyon 2', duelLine: null })
+    expect(rounds[0]).toMatchObject({ round: 2, title: 'Tour 2 · égalité', duelLine: null })
+    expect(spaced(rounds[0].pointsLine)).toBe('Rennes 2 · Lyon 2')
     expect(rounds[0].rows.map((r) => [r.value, r.status, r.eliminated])).toEqual([
       ['2', 'tied', false],
       ['2', 'tied', false],
     ])
-    expect(rounds[1]).toMatchObject({ title: 'Tour 1 · Lille est éliminée', pointsLine: 'Rennes 6 · Lyon 6 · Lille 0 pt' })
+    expect(rounds[1].title).toBe('Tour 1 · Lille est éliminée')
+    expect(spaced(rounds[1].pointsLine)).toBe('Rennes 6 · Lyon 6 · Lille 0 pt')
   })
 
   it('E7 : toutes à égalité dès le 1er tour', () => {
     const c = extra('E7')
     const { view, rounds } = eliminationResult({ ...c, tally: parseEliminationTally(c.tally) })
     expect(view.headline).toBe('Égalité entre A, B et C au dernier tour — à départager')
-    expect(rounds.map((r) => [r.title, r.pointsLine])).toEqual([['Tour 1 · égalité', 'A 3 · B 3 · C 3 pts']])
+    expect(rounds.map((r) => [r.title, spaced(r.pointsLine)])).toEqual([['Tour 1 · égalité', 'A 3 · B 3 · C 3 pts']])
   })
 
   it('E9 anonyme : 9 tours, chaque intitulé garde son numéro', () => {
@@ -461,8 +500,16 @@ describe('« Comment le résultat est calculé ? » (parcours §5.6, au mot prè
         "Exemple, mêmes 5 votants : tour 1, A 11, B 10, C 8, D 1 → D est éliminée. Tour 2, entre A, B et C (2, 1 et 0 points) : A 6, B 5, C 4 → C est éliminée. Tour 3 : 3 votants sur 5 placent A devant B → A l'emporte.",
     },
   } as const
+  // Et des guillemets insécables (BAR-952).
   const screen = (text: string) =>
-    text.replace(/ʳᵉˢ/g, 'res').replace(/ʳᵉ/g, 're').replace(/ᵉʳ/g, 'er').replace(/ᵉ/g, 'e').replace(/'/g, '’')
+    text
+      .replace(/ʳᵉˢ/g, 'res')
+      .replace(/ʳᵉ/g, 're')
+      .replace(/ᵉʳ/g, 'er')
+      .replace(/ᵉ/g, 'e')
+      .replace(/'/g, '’')
+      .replace(/« /g, '«\u00a0')
+      .replace(/ »/g, '\u00a0»')
 
   for (const system of ['majority_judgment', 'ranking', 'elimination'] as const) {
     it(system, () => {
