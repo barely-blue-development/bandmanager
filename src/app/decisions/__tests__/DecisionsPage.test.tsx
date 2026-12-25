@@ -182,6 +182,77 @@ describe('DecisionsPage — lot 2 (BAR-141)', () => {
   })
 })
 
+describe('DecisionsPage — bulletin sur la dernière version (BAR-954)', () => {
+  // Fixtures conformes à la base : cast_decision_ballot enregistre `vote = null`, le choix est dans
+  // `choice` (migration 20261212120000). Seul « Pour / Contre » porte une valeur `vote`.
+  const ballots = [
+    { system: 'availability', subject: 'date', choice: { availability: { 'opt-1': 'yes' } } },
+    { system: 'choice', subject: 'options', choice: { options: ['opt-1'] } },
+    { system: 'rating', subject: 'options', choice: { ratings: { 'opt-1': 4 } } },
+  ] as const
+  const ballotDecision = (system: Decision['vote_system'], subject: Decision['subject']): Decision => ({
+    ...decision('o', 'Salle de la soirée de lancement'),
+    template_type: null,
+    subject,
+    vote_system: system,
+  })
+
+  it.each(ballots)('$system : j’ai voté sur la dernière version → « Tu as voté » dans « En cours », jamais « À revoter »', async ({ system, subject, choice }) => {
+    listDecisions.mockResolvedValue([ballotDecision(system, subject)])
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'o', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice },
+    ])
+    // L'historique lit toutes les versions, la dernière comprise : la décision y figure.
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'o', version_id: 'v1' }])
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    const card = within(inProgress).getByRole('link', { name: /Salle de la soirée de lancement/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(within(card).queryByTestId('decision-card-revote')).toBeNull()
+    expect(card).not.toHaveTextContent('À voter')
+    expect(card).not.toHaveTextContent('Ton vote :')
+    expect(card).toHaveTextContent('1/2 ont voté')
+    expect(screen.queryByRole('region', { name: /À toi de voter/ })).toBeNull()
+  })
+
+  it('historique illisible : « Tu as voté » quand même, jamais « À voter » sur une décision rangée « En cours »', async () => {
+    listDecisions.mockResolvedValue([ballotDecision('choice', 'options')])
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'o', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice: { options: ['opt-1'] } },
+    ])
+    listMyDecisionVoteHistory.mockRejectedValue(new Error('Failed to fetch'))
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    const card = within(inProgress).getByRole('link', { name: /Salle de la soirée de lancement/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(card).not.toHaveTextContent('À voter')
+  })
+
+  it('nouvelle version après mon bulletin : « À revoter » dans « À toi de voter »', async () => {
+    listDecisions.mockResolvedValue([ballotDecision('choice', 'options')])
+    // Seul Paul a voté sur la dernière version ; mon bulletin est sur la précédente.
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'o', user_id: 'uid-paul', voter_email: 'paul@x.fr', vote: null, choice: { options: ['opt-2'] } },
+    ])
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'o', version_id: 'v1' }])
+    renderPage()
+    const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
+    const card = within(toVote).getByRole('link', { name: /Salle de la soirée de lancement/ })
+    expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
+    expect(card).not.toHaveTextContent('Tu as voté')
+  })
+
+  it('bulletin d’un autre compte de la même personne (même e-mail membre) : « Tu as voté »', async () => {
+    listDecisions.mockResolvedValue([ballotDecision('rating', 'options')])
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'o', user_id: 'uid-ines-ancien', voter_email: 'ines@x.fr', vote: null, choice: { ratings: { 'opt-1': 5 } } },
+    ])
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    expect(within(inProgress).getByRole('link', { name: /Salle de la soirée de lancement/ })).toHaveTextContent('Tu as voté')
+  })
+})
+
 describe('DecisionsPage — lot 3, template_type absent (BAR-170)', () => {
   it('affiche la liste quand une décision n’a pas de template_type (sujet seul)', async () => {
     const sansModele = {
@@ -333,8 +404,10 @@ describe('DecisionsPage — vote anonyme (BAR-413)', () => {
 describe('DecisionsPage — lot 6 nominatif ouvert (B7, BAR-879)', () => {
   it('« x/N ont voté » vient de decision_voters : la base ne renvoie que ton bulletin', async () => {
     listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' }])
-    // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi.
-    listAllDecisionVotes.mockResolvedValue([{ decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: 'approve' }])
+    // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi. Bulletin : `vote` nul, choix dans `choice` (BAR-954).
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice: { ranking: ['opt-2', 'opt-1'] } },
+    ])
     listDecisionVoters.mockResolvedValue(['ines@x.fr', 'paul@x.fr'])
     renderPage()
     const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
@@ -350,7 +423,9 @@ describe('DecisionsPage — lot 6 nominatif ouvert (B7, BAR-879)', () => {
       { ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'elimination', deadline: '2099-12-18T19:00:00Z' },
     ])
     // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi, mais decision_voters échoue.
-    listAllDecisionVotes.mockResolvedValue([{ decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: 'approve' }])
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice: { ranking: ['opt-1', 'opt-2'] } },
+    ])
     listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
     renderPage()
     const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
@@ -383,5 +458,38 @@ describe('DecisionsPage — lot 6 nominatif ouvert (B7, BAR-879)', () => {
     renderPage()
     expect(await screen.findByRole('link', { name: /Ordre de la setlist/ })).not.toHaveTextContent(/ont voté/)
     expect(screen.getByRole('link', { name: /Salle de la release/ })).toHaveTextContent('1/2 ont voté')
+  })
+
+  // BAR-954 : un bulletin du lot 6 n'a jamais de valeur `vote` (cast_decision_ballot).
+  it.each([
+    { system: 'majority_judgment', choice: { mentions: { 'opt-1': 4, 'opt-2': 2 } } },
+    { system: 'ranking', choice: { ranking: ['opt-2', 'opt-1'] } },
+    { system: 'elimination', choice: { ranking: ['opt-1', 'opt-2'] } },
+  ] as const)('$system : j’ai voté sur la dernière version → « Tu as voté » dans « En cours », jamais « À revoter » (BAR-954)', async ({ system, choice }) => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist acoustique'), subject: 'options', vote_system: system }])
+    listAllDecisionVotes.mockResolvedValue([{ decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice }])
+    listDecisionVoters.mockResolvedValue(['ines@x.fr', 'paul@x.fr'])
+    // L'historique lit toutes les versions, la dernière comprise.
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'r', version_id: 'v1' }])
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    const card = within(inProgress).getByRole('link', { name: /Ordre de la setlist acoustique/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(within(card).queryByTestId('decision-card-revote')).toBeNull()
+    expect(card).not.toHaveTextContent('À voter')
+    expect(card).not.toHaveTextContent('Ton vote :')
+    expect(card).toHaveTextContent('2/2 ont voté')
+  })
+
+  it('nouvelle version après mon bulletin : « À revoter » dans « À toi de voter » (BAR-954)', async () => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist acoustique'), subject: 'options', vote_system: 'ranking' }])
+    // Mon bulletin est sur la version précédente : la base ne renvoie rien pour la dernière.
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockResolvedValue([])
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'r', version_id: 'v1' }])
+    renderPage()
+    const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
+    const card = within(toVote).getByRole('link', { name: /Ordre de la setlist acoustique/ })
+    expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
   })
 })

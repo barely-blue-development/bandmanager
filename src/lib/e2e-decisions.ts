@@ -551,7 +551,7 @@ function lot6Vote(decisionId: string, email: string, choice: Json, i: number): D
     version_id: `${decisionId}-v1`,
     user_id: memberUserId(email),
     voter_email: email,
-    vote: null as unknown as DecisionVote['vote'],
+    vote: null,
     choice,
     created_at: at,
     updated_at: at,
@@ -813,7 +813,8 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
       version_id: versionId,
       user_id: userId,
       voter_email: getE2EUser().email ?? null,
-      vote: null as unknown as DecisionVote['vote'],
+      // Comme cast_decision_ballot : un bulletin n'a jamais de valeur `vote` (BAR-954).
+      vote: null,
       choice,
       created_at: now,
       updated_at: now,
