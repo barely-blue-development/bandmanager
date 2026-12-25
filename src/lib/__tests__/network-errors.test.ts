@@ -1,0 +1,41 @@
+// BAR-843 : « Pas de connexion » seulement hors ligne avéré ; sinon « n'a pas abouti » (Zoé, BAR-948).
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
+import { isOfflineError } from '@/lib/network-errors'
+
+// Forme d'une erreur de postgrest-js quand `fetch` est rejeté : le rejet est recopié dans le message.
+const postgrestFetchError = (message: string) => ({ message, details: '', hint: '', code: '' })
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('isOfflineError', () => {
+  it.each([
+    ['fetch rejeté (TypeError)', new TypeError('Failed to fetch')],
+    ['postgrest-js, Chrome', postgrestFetchError('TypeError: Failed to fetch')],
+    ['postgrest-js, Firefox', postgrestFetchError('TypeError: NetworkError when attempting to fetch resource.')],
+    ['postgrest-js, Safari', postgrestFetchError('TypeError: Load failed')],
+    ['auth-js, sans réponse (statut 0)', new AuthRetryableFetchError('Failed to fetch', 0)],
+    ['Safari, connexion perdue', new Error('The network connection was lost.')],
+  ])('hors ligne avéré : %s', (_label, error) => {
+    expect(isOfflineError(error)).toBe(true)
+  })
+
+  it.each([
+    ['auth-js, passerelle indisponible (503)', new AuthRetryableFetchError('Service Unavailable', 503)],
+    ['auth-js, erreur serveur (500)', new AuthApiError('Internal error', 500, 'unexpected_failure')],
+    ['postgrest-js, délai dépassé', postgrestFetchError('AbortError: signal is aborted without reason')],
+    ['PostgREST, réponse 5xx', { message: 'Internal Server Error', details: null, hint: null, code: '500' }],
+    ['PostgREST, session expirée', { message: 'JWT expired', code: 'PGRST301' }],
+    ['erreur inconnue', new Error('boom')],
+    ['sans erreur', null],
+  ])('pas « hors ligne » : %s', (_label, error) => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+    expect(isOfflineError(error)).toBe(false)
+  })
+
+  it('le navigateur se dit hors ligne : hors ligne, quelle que soit l’erreur', () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    expect(isOfflineError(new AuthApiError('Internal error', 500, 'unexpected_failure'))).toBe(true)
+    expect(isOfflineError(null)).toBe(true)
+  })
+})
