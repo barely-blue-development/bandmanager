@@ -428,7 +428,8 @@ function upsertOwnVote(decisionId: string, versionId: string, ballot: Pick<Decis
 
 /** RPC `cast_decision_ballot` du harnais (lot 3) : bulletin entier, sans valeur Pour / Contre. */
 export function e2eCastBallot(decisionId: string, versionId: string, choice: Json) {
-  upsertOwnVote(decisionId, versionId, { vote: null as unknown as DecisionVote['vote'], choice })
+  // Comme cast_decision_ballot : un bulletin n'a jamais de valeur `vote` (BAR-954).
+  upsertOwnVote(decisionId, versionId, { vote: null, choice })
 }
 
 /**

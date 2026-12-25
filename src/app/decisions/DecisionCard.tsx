@@ -17,10 +17,14 @@ import { PrivacyBadge } from './PrivacyBadge'
 
 interface DecisionCardProps {
   decision: Decision
-  /** Vote de l'utilisateur courant, `null` s'il n'a pas voté. */
+  /**
+   * L'utilisateur courant a voté sur la dernière version : son bulletin existe (nominatif), ou sa
+   * participation (anonyme, on ne sait jamais quoi). Ne se déduit pas de `myVote`, toujours nul
+   * pour les systèmes à bulletin (BAR-954).
+   */
+  hasVoted: boolean
+  /** Pour / Contre / Abstention de son bulletin, pour le seul libellé « Ton vote : … » ; `null` sinon. */
   myVote: DecisionVoteValue | null
-  /** Vote anonyme (lot 5) : l'utilisateur a voté — on ne sait jamais quoi. */
-  participated?: boolean
   voted: number
   total: number
   /** Carte de la section « À toi de voter » : liseré primaire. */
@@ -35,8 +39,8 @@ interface DecisionCardProps {
 /** Carte de la liste : toute la carte est un seul lien, sans bouton imbriqué (parcours §5). */
 export function DecisionCard({
   decision,
+  hasVoted,
   myVote,
-  participated = false,
   voted,
   total,
   highlight = false,
@@ -50,7 +54,6 @@ export function DecisionCard({
   // Vote anonyme où tous ont voté : la base clôt dans la minute (BAR-410 §5.3), comme à l'échéance.
   const allVoted = anonymous && decision.auto_close_when_all_voted && total > 0 && voted >= total
   const closing = !isClosed && (isDecisionDeadlineReached(decision.deadline, now) || allVoted)
-  const hasVoted = anonymous ? participated : myVote !== null
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
   const verdict = result ? cardVerdict(result) : null
   const optionSystem = isOptionSystem(decision.vote_system)
