@@ -282,6 +282,9 @@ export default function ConcertPreparationPage() {
 
   const prepStatus = preparation?.status ?? derivedStatus
   const badge = preparationBadge(prepStatus)
+  // `equipment` ne contient que le matériel actif, lisible par tous les membres actifs (RLS) :
+  // vide, c'est l'inventaire du groupe qui est vide, pas un matériel déjà associé (BAR-1033).
+  const isInventoryEmpty = equipment.length === 0
 
   return (
     <div className="space-y-6" data-testid="concert-preparation">
@@ -323,19 +326,34 @@ export default function ConcertPreparationPage() {
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between gap-2 text-base">
             <span>Associer du matériel</span>
-            <Button
-              size="sm"
-              onClick={() => void onAddEquipment()}
-              disabled={!selectedEquipmentId || isSaving}
-              data-testid="preparation-add"
-            >
-              <PackagePlus className="h-4 w-4" />
-              Ajouter
-            </Button>
+            {/* Inventaire vide : pas de bouton grisé à côté du lien vers l'inventaire. */}
+            {isInventoryEmpty ? null : (
+              <Button
+                size="sm"
+                onClick={() => void onAddEquipment()}
+                disabled={!selectedEquipmentId || isSaving}
+                data-testid="preparation-add"
+              >
+                <PackagePlus className="h-4 w-4" />
+                Ajouter
+              </Button>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {availableEquipment.length === 0 ? (
+          {isInventoryEmpty ? (
+            // Le lien sert à tous : un membre y ajoute son matériel personnel, un administrateur
+            // le matériel partagé.
+            <>
+              <p className="text-sm text-muted-foreground">Aucun matériel actif dans l'inventaire.</p>
+              <Button variant="outline" asChild className="min-h-11 w-full sm:w-auto">
+                <Link to="/equipment" data-testid="preparation-inventory-link">
+                  <PackagePlus className="h-4 w-4" aria-hidden="true" />
+                  Ajouter du matériel
+                </Link>
+              </Button>
+            </>
+          ) : availableEquipment.length === 0 ? (
             <p className="text-sm text-muted-foreground">Tout le matériel actif est déjà associé.</p>
           ) : (
             <Select value={selectedEquipmentId} onValueChange={setSelectedEquipmentId}>
