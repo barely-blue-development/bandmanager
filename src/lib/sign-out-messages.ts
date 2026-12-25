@@ -20,3 +20,11 @@ export const SIGN_OUT_EVERYWHERE_MESSAGES = {
   push: 'Vos autres appareils sont déconnectés, mais ils reçoivent encore les notifications. Réessayez pour terminer. Cet appareil reste connecté d’ici là.',
   local: `Vos autres appareils sont déconnectés et ne reçoivent plus de notifications. Il reste à déconnecter cet appareil${NBSP}: réessayez.`,
 } as const satisfies Record<SignOutEverywhereStep, string>
+
+/**
+ * Étape `others` en échec sans coupure avérée : serveur, délai dépassé, cas inconnu (BAR-979).
+ * Rien n'a changé, comme hors ligne, mais on n'envoie pas vérifier un réseau qui marche. Le
+ * texte `others` ci-dessus reste celui du hors ligne avéré (`isOfflineError`).
+ */
+export const SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE =
+  'La déconnexion de vos appareils n’a pas abouti. Réessayez dans un instant.'
