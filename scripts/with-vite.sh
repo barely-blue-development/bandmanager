@@ -64,40 +64,60 @@ if port_listening; then
 fi
 
 LOG=$(mktemp -t with-vite.XXXXXX.log)
+VITE_PID=
+CMD_PID=
+
+# Arrête tout un groupe de processus : TERM, 5 s de grâce, puis KILL. Le signal part au groupe
+# sans condition : même si le chef est déjà mort, d'autres membres (service esbuild, Chromium…)
+# peuvent encore tourner.
+stop_group() {
+  local pgid=$1
+  kill -TERM -- "-$pgid" 2>/dev/null || return 0
+  for _ in $(seq 1 50); do
+    kill -0 -- "-$pgid" 2>/dev/null || return 0
+    sleep 0.1
+  done
+  kill -KILL -- "-$pgid" 2>/dev/null || true
+}
+
+stop_vite() {
+  local status=$?
+  trap - EXIT INT TERM
+  if [ -n "$CMD_PID" ]; then
+    stop_group "$CMD_PID"
+    wait "$CMD_PID" 2>/dev/null || true
+  fi
+  if [ -n "$VITE_PID" ]; then
+    stop_group "$VITE_PID"
+    wait "$VITE_PID" 2>/dev/null || true
+    if port_listening; then
+      echo "ATTENTION : le port $PORT est encore en écoute après l'arrêt de Vite (PID $VITE_PID)." >&2
+      status=1
+    fi
+  fi
+  rm -f "$LOG"
+  exit "$status"
+}
+# Pièges posés AVANT de lancer Vite : un signal reçu juste après le « & » ne laisse pas d'orphelin.
+trap stop_vite EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 # Script non interactif : le job d'arrière-plan n'est pas chef de groupe, donc setsid ne forke pas
 # et $! est à la fois le PID de Vite et l'identifiant de son groupe.
 setsid node "$VITE_JS" --port "$PORT" --strictPort >"$LOG" 2>&1 &
 VITE_PID=$!
 
-stop_vite() {
-  local status=$?
-  trap - EXIT INT TERM
-  if [ -n "${CMD_PID:-}" ] && kill -0 "$CMD_PID" 2>/dev/null; then
-    kill -TERM "$CMD_PID" 2>/dev/null || true
-    wait "$CMD_PID" 2>/dev/null || true
-  fi
-  if kill -0 "$VITE_PID" 2>/dev/null; then
-    kill -TERM -- "-$VITE_PID" 2>/dev/null || true
-    for _ in $(seq 1 50); do
-      kill -0 "$VITE_PID" 2>/dev/null || break
-      sleep 0.1
-    done
-    kill -KILL -- "-$VITE_PID" 2>/dev/null || true
-  fi
-  wait "$VITE_PID" 2>/dev/null || true
-  if port_listening; then
-    echo "ATTENTION : le port $PORT est encore en écoute après l'arrêt de Vite (PID $VITE_PID)." >&2
-    status=1
-  fi
-  rm -f "$LOG"
-  exit "$status"
-}
-trap stop_vite EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-
-if [ "$(ps -o pgid= -p "$VITE_PID" | tr -d ' ')" != "$VITE_PID" ]; then
+# ps peut passer avant que l'enfant ait appelé setsid() : on laisse jusqu'à 1 s.
+own_group=
+for _ in $(seq 1 10); do
+  if [ "$(ps -o pgid= -p "$VITE_PID" 2>/dev/null | tr -d ' ')" = "$VITE_PID" ]; then own_group=1; break; fi
+  kill -0 "$VITE_PID" 2>/dev/null || break
+  sleep 0.1
+done
+if [ -z "$own_group" ] && kill -0 "$VITE_PID" 2>/dev/null; then
   echo "ERREUR : Vite (PID $VITE_PID) n'a pas son propre groupe de processus ; arrêt." >&2
+  kill -TERM "$VITE_PID" 2>/dev/null || true
   exit 1
 fi
 
@@ -132,8 +152,11 @@ DIRTY=$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null | hea
 echo "Vite PID $VITE_PID sur http://localhost:$PORT — $ROOT @ ${BRANCH:-HEAD détachée} $REV${DIRTY:+ (+ modifications non commitées)}" >&2
 
 export CAPTURE_BASE_URL="http://localhost:$PORT"
-# En arrière-plan + wait : un SIGTERM/SIGINT reçu par ce script est traité tout de suite
-# (sinon bash attend la fin de la commande), et stop_vite arrête aussi la commande.
-"$@" &
+# La commande tourne dans son propre groupe (setsid), en arrière-plan + wait : un SIGTERM/SIGINT
+# reçu par ce script est traité tout de suite (sinon bash attend la fin de la commande), et
+# stop_vite arrête tout le groupe de la commande, petits-enfants compris (sh -c 'a && b',
+# Chromium lancé par capture-375.mjs…). Contrepartie : la commande n'a pas de terminal de
+# contrôle ; pas gênant pour les captures ni pour `playwright test`, mais à éviter avec --ui/--debug.
+setsid "$@" &
 CMD_PID=$!
 wait "$CMD_PID"

@@ -643,6 +643,11 @@ bash scripts/with-vite.sh --port 5199 -- sh -c '
   `with-vite.sh` refuse de démarrer si le port est déjà en écoute (il affiche alors le PID et le
   dossier du serveur en place), lance Vite dans son propre groupe de processus (`setsid`),
   vérifie que c'est bien lui qui répond, puis arrête tout le groupe (`kill -- -<PGID>`).
+- La commande tourne elle aussi dans son propre groupe, arrêté en entier à la sortie (Ctrl-C,
+  SIGTERM, erreur ou fin normale) : les petits-enfants (`node capture-375.mjs`, son Chromium,
+  un `&` oublié dans `sh -c`) ne restent pas en arrière-plan. Contrepartie : la commande n'a pas
+  de terminal de contrôle ; sans effet sur les captures ni sur `npx playwright test`, mais
+  n'utilisez pas le script pour `playwright test --ui` ou `--debug`.
 - La ligne `Vite PID … — <dossier> @ <branche> <commit>` du script indique la version servie :
   vérifiez-la, surtout pour des captures « avant / après » faites dans deux worktrees.
   Utilisez un port différent par worktree si deux runs capturent en même temps.
