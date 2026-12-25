@@ -17,6 +17,8 @@ describe('isOfflineError', () => {
     ['postgrest-js, Chrome', postgrestFetchError('TypeError: Failed to fetch')],
     ['postgrest-js, Firefox', postgrestFetchError('TypeError: NetworkError when attempting to fetch resource.')],
     ['postgrest-js, Safari', postgrestFetchError('TypeError: Load failed')],
+    // Seul `^TypeError: ` reconnaît ce texte (WebKit, échec DNS) : à garder (Victor, BAR-989).
+    ['postgrest-js, autre texte du navigateur', postgrestFetchError('TypeError: A server with the specified hostname could not be found.')],
     ['auth-js, sans réponse (statut 0)', new AuthRetryableFetchError('Failed to fetch', 0)],
     ['Safari, connexion perdue', new Error('The network connection was lost.')],
   ])('hors ligne avéré : %s', (_label, error) => {

@@ -2,6 +2,7 @@
 // cet appareil et on ne dit jamais « déconnecté partout ».
 // BAR-979 : quand rien n'a changé (« Se déconnecter », étape `others`), « Vérifiez votre
 // connexion » seulement hors ligne avéré ; sinon le texte serveur (Zoé, BAR-984).
+// BAR-998 : ce texte serveur est le même pour les deux déconnexions (Zoé, BAR-999).
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -24,7 +25,6 @@ vi.mock('../profile-toasts', async (importOriginal) => ({
 import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
 import {
   SIGN_OUT_EVERYWHERE_MESSAGES,
-  SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
   SIGN_OUT_FAILED_MESSAGE,
   SIGN_OUT_SERVER_FAILED_MESSAGE,
 } from '@/lib/sign-out-messages'
@@ -221,13 +221,13 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
 
     await waitFor(() =>
       expect(mocks.showRetryToast).toHaveBeenCalledWith(
-        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        SIGN_OUT_SERVER_FAILED_MESSAGE,
         expect.any(Function),
         CloudOff
       )
     )
     // On n'envoie pas vérifier un réseau qui marche, et rien n'est encore déconnecté.
-    expect(SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE).not.toMatch(/vérifiez votre connexion|partout/i)
+    expect(SIGN_OUT_SERVER_FAILED_MESSAGE).not.toMatch(/vérifiez votre connexion|partout/i)
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
 
@@ -246,7 +246,7 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
 
     await waitFor(() =>
       expect(mocks.showRetryToast).toHaveBeenCalledWith(
-        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        SIGN_OUT_SERVER_FAILED_MESSAGE,
         expect.any(Function),
         CloudOff
       )
@@ -262,10 +262,10 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     )
   })
 
-  it('texte de l’étape « others » en panne du serveur (Zoé, BAR-984)', () => {
-    expect(SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE).toBe(
-      'La déconnexion de vos appareils n’a pas abouti. Réessayez dans un instant.'
-    )
+  // BAR-998 : l'ancien texte (« La déconnexion de vos appareils n’a pas abouti… ») prenait
+  // 3 lignes à 375 px, la dernière pour « instant. » seul ; celui-ci en prend 2.
+  it('texte de l’étape « others » en panne du serveur : celui de « Se déconnecter », mot pour mot (Zoé, BAR-999)', () => {
+    expect(SIGN_OUT_SERVER_FAILED_MESSAGE).toBe('La déconnexion n’a pas abouti. Réessayez dans un instant.')
   })
 
   it('erreur inattendue (module non chargé hors connexion) : traitée comme « rien n’a changé »', async () => {
@@ -287,7 +287,7 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
 
     await waitFor(() =>
       expect(mocks.showRetryToast).toHaveBeenCalledWith(
-        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        SIGN_OUT_SERVER_FAILED_MESSAGE,
         expect.any(Function),
         CloudOff
       )
