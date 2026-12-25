@@ -52,8 +52,9 @@ export function DecisionVerdict({
         Verdict
       </h2>
       <Card className={cn('space-y-2 border-l-4 p-4', style.border)}>
-        <p className={cn('flex items-center gap-2 text-lg font-semibold sm:text-xl', style.text)} data-testid="verdict-headline">
-          <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        {/* Titre sur plusieurs lignes (lot 6) : l'icône reste sur la 1re, centrée sur ses 28 px. */}
+        <p className={cn('flex items-start gap-2 text-lg font-semibold sm:text-xl', style.text)} data-testid="verdict-headline">
+          <Icon className="mt-1 h-5 w-5 shrink-0" aria-hidden="true" />
           {verdict.headline}
         </p>
         <p className="text-sm" data-testid="verdict-summary">

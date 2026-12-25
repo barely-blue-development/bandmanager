@@ -3,20 +3,40 @@
  * Classer / Élimination.
  */
 
-/**
- * `focusVisible` : l'anneau de focus s'affiche aussi après un tap. Sans cette option, Chromium ne
- * le montre pas quand le focus est déplacé par script après un tap ou un clic (vérifié à 375 px).
- * Un navigateur qui ne connaît pas l'option fait un focus simple. Absente de lib.dom (TS 5.9).
- * `preventScroll` : le défilement est fait à part, voir `centerInView`.
- */
-export const FOCUS_OPTIONS: FocusOptions & { focusVisible?: boolean } = { focusVisible: true, preventScroll: true }
+/** `focusVisible` est absente de lib.dom (TS 5.9). Un navigateur qui ne la connaît pas fait un focus simple. */
+export type ScriptFocusOptions = FocusOptions & { focusVisible?: boolean }
 
-/** Focus déplacé par script, avec défilement natif (l'élément reste près de sa place). */
-export const FOCUS_IN_PLACE: FocusOptions & { focusVisible?: boolean } = { focusVisible: true }
+/**
+ * Noter en anonyme (lot 5, R1 de Zoé BAR-408) : l'anneau s'affiche aussi après un tap, seul
+ * repère de la ligne à noter. Sans `focusVisible`, Chromium ne le montre pas quand le focus est
+ * déplacé par script après un tap ou un clic (vérifié à 375 px). `preventScroll` : le défilement
+ * est fait à part, voir `centerInView`. Les bulletins du lot 6 utilisent `ballotFocus`.
+ */
+export const FOCUS_OPTIONS: ScriptFocusOptions = { focusVisible: true, preventScroll: true }
+
+/**
+ * Le geste vient du clavier : le `click` produit par Entrée ou Espace a `detail === 0` (nombre de
+ * clics), un tap ou un clic de souris a `detail >= 1`.
+ */
+export function fromKeyboard(event: { detail: number }): boolean {
+  return event.detail === 0
+}
+
+/**
+ * Focus déplacé par script dans un bulletin du lot 6 (spec Susan BAR-876 §2.4, rév. 7, BAR-952) :
+ * l'anneau seulement si le geste venait du clavier, ce qui respecte WCAG 2.4.7. Après un tap, il
+ * se lisait comme une présélection de l'option suivante. La carte dépliée, le centrage et
+ * l'annonce `aria-live` suffisent, et le lecteur d'écran suit toujours le focus.
+ * `focusVisible: false` plutôt que l'option absente : sinon, l'heuristique du navigateur décide.
+ */
+export function ballotFocus(keyboard: boolean, options: FocusOptions = {}): ScriptFocusOptions {
+  return { ...options, focusVisible: keyboard }
+}
 
 /** Bulletin du lot 6 : « Valider » incomplet amène le focus sur ce qui manque (spec Susan §2.4, §3.4). */
 export interface BallotRevealHandle {
-  revealFirstMissing: () => void
+  /** `keyboard` : « Valider » activé au clavier, l'anneau de focus s'affiche (voir `ballotFocus`). */
+  revealFirstMissing: (keyboard: boolean) => void
 }
 
 /** Mouvement réduit demandé dans les réglages du téléphone : pas de défilement animé. */

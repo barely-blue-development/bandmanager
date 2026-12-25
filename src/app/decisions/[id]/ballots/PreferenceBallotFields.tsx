@@ -15,8 +15,8 @@ interface PreferenceBallotFieldsProps {
   /** « Valider » a été touché avec des trous : « ⚠ À évaluer » en Mentions. */
   showMissing?: boolean
   onChange: (ballot: PreferenceBallot) => void
-  /** Bulletin complété par le dernier tap : le focus va sur « Valider mon vote ». */
-  onComplete?: () => void
+  /** Bulletin complété par le dernier geste : le focus va sur « Valider mon vote » (`keyboard` : voir `ballotFocus`). */
+  onComplete?: (keyboard: boolean) => void
   handleRef?: Ref<BallotRevealHandle>
 }
 

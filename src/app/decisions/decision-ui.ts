@@ -317,7 +317,7 @@ export const SYSTEM_CARDS: Record<VoteSystem, { label: string; description: stri
   },
   majority_judgment: {
     label: 'Mentions',
-    description: 'Chacun donne une mention à chaque option, de « Très bien » à « À rejeter ».',
+    description: 'Chacun donne une mention à chaque option, de «\u00a0Très bien\u00a0» à «\u00a0À rejeter\u00a0».',
     example: 'quelle salle pour la release ?',
     icon: Gauge,
   },

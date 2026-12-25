@@ -26,6 +26,18 @@ import { ANONYMOUS_LABELS, MENTION_LABEL, MENTION_ORDER, MENTION_VALUE, mentionL
 
 // --- Petits outils de texte ---
 
+/**
+ * Espace insécable (BAR-952) : un guillemet reste collé à son mot, et un nombre à son libellé et
+ * à son unité. À 375 px, la ligne se coupait après un guillemet ouvrant, ou entre « Néon Bleu »
+ * et « 1 pt ».
+ */
+const NBSP = '\u00a0'
+
+/** « Passable » entre guillemets français, insécables à l'intérieur. */
+function quoted(text: string): string {
+  return `«${NBSP}${text}${NBSP}»`
+}
+
 function pluriel(n: number, singulier: string, plurielForme = `${singulier}s`): string {
   return `${n} ${n > 1 ? plurielForme : singulier}`
 }
@@ -40,9 +52,9 @@ export function ordinalM(n: number): string {
   return n === 1 ? '1er' : `${n}e`
 }
 
-/** « 11 pts », « 1 pt », « 0 pt ». */
-export function pointsValue(points: number): string {
-  return `${points} ${points > 1 ? 'pts' : 'pt'}`
+/** « 11 pts », « 1 pt », « 0 pt ». `space` : insécable dans une ligne qui peut se couper. */
+export function pointsValue(points: number, space = ' '): string {
+  return `${points}${space}${points > 1 ? 'pts' : 'pt'}`
 }
 
 /** Verdict sans aucun vote (B6) : pas de résultat. */
@@ -155,7 +167,7 @@ export function mentionsResult(input: {
       view: {
         outcome: 'rejected',
         headline: 'Aucune option retenue',
-        summary: `Aucune option n'obtient « Passable » ou mieux (meilleure mention : « ${mentionLabel(best)} »).`,
+        summary: `Aucune option n'obtient ${quoted('Passable')} ou mieux (meilleure mention : ${quoted(mentionLabel(best))}).`,
       },
       rows,
       voters,
@@ -165,7 +177,7 @@ export function mentionsResult(input: {
   const mention = tally.bestMention
   if (verdict === 'tie') {
     const names = joinNames(tally.top.map(name))
-    const suffix = mention !== null ? ` (mention « ${mentionLabel(mention)} »)` : ''
+    const suffix = mention !== null ? ` (mention ${quoted(mentionLabel(mention))})` : ''
     return { view: { outcome: 'tie', headline: `Égalité entre ${names}${suffix} — à départager`, summary: TIE_SUMMARY }, rows, voters }
   }
 
@@ -180,7 +192,9 @@ export function mentionsResult(input: {
     const others = tally.options.filter((o) => o.option_id !== winnerId && o.majority === majority)
     if (others.length > 0) {
       const m = mentionLabel(majority)
-      parts.push(`À égalité avec ${joinNames(others.map((o) => name(o.option_id)))} sur « ${m} », départagé en retirant une mention « ${m} » à chacune.`)
+      parts.push(
+        `À égalité avec ${joinNames(others.map((o) => name(o.option_id)))} sur ${quoted(m)}, départagé en retirant une mention ${quoted(m)} à chacune.`
+      )
     }
   }
   return {
@@ -315,7 +329,7 @@ export interface EliminationRoundView {
   title: string
   /** Titre déplié : « Tour 2 · 3 options » (le dernier tour garde son titre). */
   expandedTitle: string
-  /** Points du tour sur une ligne : « A 6 · B 5 · C 4 pts ». */
+  /** Points du tour sur une ligne : « A 6 · B 5 · C 4 pts », coupée seulement après un « · ». */
   pointsLine: string
   /** Nom accessible de l'en-tête, chiffre du tour en premier. */
   accessibleName: string
@@ -368,9 +382,11 @@ function roundView(
     }
   })
 
-  const pointsLine = duelRound
-    ? ordered.map((p) => `${name(p.optionId)} ${p.points}`).join(' · ')
-    : ordered.map((p, i) => `${name(p.optionId)} ${i === ordered.length - 1 ? pointsValue(p.points) : p.points}`).join(' · ')
+  // Insécables : le nombre reste avec son libellé et avec « pt(s) », et « · » ne commence jamais
+  // une ligne. Seul le dernier nombre porte l'unité ; aucune en duel (des votants).
+  const pointsLine = ordered
+    .map((p, i) => `${name(p.optionId)}${NBSP}${!duelRound && i === ordered.length - 1 ? pointsValue(p.points, NBSP) : p.points}`)
+    .join(`${NBSP}· `)
   const spoken = ordered
     .map((p, i) => `${name(p.optionId)} ${i === 0 ? (duelRound ? pluriel(p.points, 'votant') : pluriel(p.points, 'point')) : p.points}`)
     .join(', ')
@@ -459,7 +475,7 @@ export const PREFERENCE_HOW_COMPUTED: Record<PreferenceSystem, HowComputedText> 
   majority_judgment: {
     title: 'Mentions',
     rule:
-      'Chacun donne une mention à chaque option. La mention majoritaire d’une option est la meilleure mention que plus de la moitié des votants lui donnent, ou mieux. Si aucune option n’a pour mention majoritaire « Passable » ou mieux, aucune n’est retenue. Sinon, l’option qui a la meilleure mention majoritaire est retenue ; si plusieurs options sont à égalité, on retire à chacune une mention égale à leur mention majoritaire, puis on recommence jusqu’à ce qu’elles se séparent.',
+      'Chacun donne une mention à chaque option. La mention majoritaire d’une option est la meilleure mention que plus de la moitié des votants lui donnent, ou mieux. Si aucune option n’a pour mention majoritaire «\u00a0Passable\u00a0» ou mieux, aucune n’est retenue. Sinon, l’option qui a la meilleure mention majoritaire est retenue ; si plusieurs options sont à égalité, on retire à chacune une mention égale à leur mention majoritaire, puis on recommence jusqu’à ce qu’elles se séparent.',
     example:
       'Exemple, 5 votants : A reçoit Très bien, Bien, Bien, Passable, À rejeter : 3 votants lui donnent Bien ou mieux, sa mention est Bien. B reçoit Très bien, Très bien, Bien, Assez bien, Insuffisant : Bien aussi. C : Bien, Assez bien, Assez bien, Passable, Passable, sa mention est Assez bien. A et B sont à égalité sur Bien : on retire un Bien à chacune. Il reste à A Très bien, Bien, Passable, À rejeter : Passable. Il reste à B Très bien, Très bien, Assez bien, Insuffisant : Assez bien. B est retenue.',
   },
