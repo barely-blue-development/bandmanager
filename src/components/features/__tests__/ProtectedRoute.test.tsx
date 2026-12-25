@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { ProtectedRoute } from '../ProtectedRoute'
-import { SIGN_OUT_FAILED_MESSAGE } from '../ProfileLoadError'
+import { PROFILE_RETRY_FAILED_MESSAGE } from '../ProfileLoadError'
 
 // État d'authentification modifiable d'un test à l'autre (et pendant un test : relecture réussie).
 const auth = vi.hoisted(() => ({
@@ -84,8 +85,15 @@ describe('ProtectedRoute', () => {
       renderAt('/settings/profile')
 
       expect(screen.getByTestId('profile-load-error')).toBeInTheDocument()
-      expect(screen.getByRole('alert')).toHaveTextContent('Impossible de charger votre profil')
-      expect(screen.getByRole('alert')).toHaveTextContent('Vérifiez votre connexion, puis réessayez.')
+      // Repère de l'appli, comme dans l'en-tête (Susan, BAR-947).
+      expect(screen.getByText('Band Manager')).toBeInTheDocument()
+      // Seul le message est annoncé, sans le bouton (Zoé, BAR-948).
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('Impossible de charger votre profil')
+      expect(alert).toHaveTextContent('Vérifiez votre connexion, puis réessayez.')
+      expect(within(alert).queryByRole('button')).not.toBeInTheDocument()
+      // Zone d'annonce présente dès l'affichage, vide tant qu'aucun essai n'a échoué.
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
       expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeInTheDocument()
       // Une erreur de lecture n'ouvre jamais l'accès (Charles, BAR-906)…
@@ -100,7 +108,7 @@ describe('ProtectedRoute', () => {
       expect(screen.queryByText('Accueil')).not.toBeInTheDocument()
     })
 
-    it('« Réessayer » relit le profil ; le bouton attend la réponse', async () => {
+    it('« Réessayer » relit le profil : « Nouvel essai… » pendant l’essai, puis l’issue est annoncée', async () => {
       let finish: (() => void) | undefined
       auth.refreshAppUser.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
       renderAt('/settings/profile')
@@ -108,9 +116,34 @@ describe('ProtectedRoute', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
 
       expect(auth.refreshAppUser).toHaveBeenCalledTimes(1)
-      expect(screen.getByRole('button', { name: 'Réessayer' })).toBeDisabled()
+      // Libellé pendant l'essai, comme « Déconnexion… » (Zoé, BAR-948).
+      expect(screen.getByRole('button', { name: 'Nouvel essai…' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeDisabled()
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+
+      // L'écran est toujours là après l'essai : la lecture a encore échoué, et on le dit.
       await act(async () => finish?.())
       expect(screen.getByRole('button', { name: 'Réessayer' })).toBeEnabled()
+      expect(screen.getByRole('status')).toHaveTextContent(PROFILE_RETRY_FAILED_MESSAGE)
+      expect(PROFILE_RETRY_FAILED_MESSAGE).toBe('Toujours impossible. Réessayez dans un instant.')
+    })
+
+    it('nouvel essai après un échec : le message s’efface pendant l’essai, puis revient', async () => {
+      renderAt('/settings/profile')
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+      })
+      expect(screen.getByRole('status')).toHaveTextContent(PROFILE_RETRY_FAILED_MESSAGE)
+
+      let finish: (() => void) | undefined
+      auth.refreshAppUser.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)))
+      fireEvent.click(screen.getByRole('button', { name: 'Réessayer' }))
+      // Vidée puis remplie : le lecteur d'écran annonce le message à chaque essai manqué.
+      expect(screen.getByRole('status')).toBeEmptyDOMElement()
+
+      await act(async () => finish?.())
+      expect(screen.getByRole('status')).toHaveTextContent(PROFILE_RETRY_FAILED_MESSAGE)
+      expect(auth.refreshAppUser).toHaveBeenCalledTimes(2)
     })
 
     it('la page s’affiche dès que le profil est relu (relecture automatique ou « Réessayer »)', () => {

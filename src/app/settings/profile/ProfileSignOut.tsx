@@ -15,9 +15,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { SIGN_OUT_FAILED_MESSAGE } from '@/components/features/ProfileLoadError'
 import { useAuth } from '@/contexts/AuthContext'
 import { SignOutEverywhereError, type SignOutEverywhereStep } from '@/lib/sign-out-everywhere'
+import { SIGN_OUT_EVERYWHERE_MESSAGES, SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { showRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
@@ -25,19 +25,6 @@ const NBSP = '\u00a0'
 /** Rouge lisible (AA) dans les deux thèmes (spec § 5) : `bg-red-700` en clair, `destructive` en sombre. */
 const DANGER_ACTION =
   'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:text-destructive-foreground dark:hover:bg-destructive/90'
-
-/**
- * Messages d'échec (textes proposés à Susan et Zoé, absents de la spec). Après un échec de la
- * coupure des notifications, on ne dit jamais « déconnecté partout » (A4).
- */
-export const SIGN_OUT_MESSAGES = {
-  failed: SIGN_OUT_FAILED_MESSAGE,
-  everywhere: {
-    others: 'La déconnexion de vos appareils n’a pas abouti. Vérifiez votre connexion, puis réessayez.',
-    push: `Vos autres appareils sont déconnectés, mais leurs notifications n’ont pas pu être coupées. Cet appareil reste connecté${NBSP}: réessayez.`,
-    local: 'Vos autres appareils sont déconnectés et leurs notifications coupées, mais pas cet appareil. Réessayez.',
-  } satisfies Record<SignOutEverywhereStep, string>,
-} as const
 
 export function ProfileSignOut() {
   const { signOut, signOutEverywhere } = useAuth()
@@ -54,7 +41,7 @@ export function ProfileSignOut() {
     } catch (error) {
       console.error('[Profil] déconnexion impossible', error)
       setSigningOut(false)
-      showRetryToast(SIGN_OUT_MESSAGES.failed, () => void signOutHere())
+      showRetryToast(SIGN_OUT_FAILED_MESSAGE, () => void signOutHere())
       return
     }
     navigate('/login', { replace: true })
@@ -70,7 +57,7 @@ export function ProfileSignOut() {
       const step: SignOutEverywhereStep = error instanceof SignOutEverywhereError ? error.step : 'others'
       setSigningOutEverywhere(false)
       setDialogOpen(false)
-      showRetryToast(SIGN_OUT_MESSAGES.everywhere[step], () => void signOutAll(true), step === 'others' ? WifiOff : CircleAlert)
+      showRetryToast(SIGN_OUT_EVERYWHERE_MESSAGES[step], () => void signOutAll(true), step === 'others' ? WifiOff : CircleAlert)
       return
     }
     navigate('/login', { replace: true })
@@ -122,7 +109,8 @@ export function ProfileSignOut() {
           <AlertDialogHeader>
             <AlertDialogTitle>Se déconnecter de tous les appareils{NBSP}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Toutes vos sessions seront fermées, y compris sur cet appareil. Vous devrez vous reconnecter.
+              Toutes vos sessions seront fermées, y compris sur cet appareil, et les notifications s’arrêteront partout.
+              Vous devrez vous reconnecter.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

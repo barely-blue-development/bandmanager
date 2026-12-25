@@ -84,10 +84,12 @@ test.describe('Profil — téléphone (375 px)', () => {
       expect(box?.height, testId).toBeGreaterThanOrEqual(44)
     }
 
-    // Toujours en échec : l'écran reste.
+    // Toujours en échec : l'écran reste, et dit que l'essai a eu lieu (Zoé, BAR-948).
+    await expect(page.getByTestId('profile-load-retry-status')).toBeEmpty()
     await page.getByTestId('profile-load-retry').click()
     await expect(page.getByTestId('profile-load-retry')).toBeEnabled()
     await expect(error).toBeVisible()
+    await expect(page.getByTestId('profile-load-retry-status')).toHaveText('Toujours impossible. Réessayez dans un instant.')
 
     // Le réseau revient : « Réessayer » affiche la page demandée.
     await page.evaluate(() => window.localStorage.removeItem('bm_e2e_profile_load_error'))

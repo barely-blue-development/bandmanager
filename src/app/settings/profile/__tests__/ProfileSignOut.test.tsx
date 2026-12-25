@@ -18,7 +18,10 @@ vi.mock('../profile-toasts', async (importOriginal) => ({
 }))
 
 import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
-import { ProfileSignOut, SIGN_OUT_MESSAGES } from '../ProfileSignOut'
+import { SIGN_OUT_EVERYWHERE_MESSAGES, SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
+import { ProfileSignOut } from '../ProfileSignOut'
+
+const NBSP = '\u00a0'
 
 function renderSignOut() {
   return render(
@@ -61,7 +64,7 @@ describe('Se déconnecter', () => {
     renderSignOut()
     await user.click(screen.getByTestId('profile-sign-out'))
 
-    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_MESSAGES.failed, expect.any(Function)))
+    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function)))
     expect(screen.getByTestId('profile-sign-out')).toBeEnabled()
 
     await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
@@ -71,18 +74,19 @@ describe('Se déconnecter', () => {
 })
 
 describe('Se déconnecter de tous les appareils (écran 17)', () => {
-  it('confirmation sans la phrase sur les notifications, bouton rouge lisible, puis /login', async () => {
+  it('confirmation : les notifications s’arrêtent partout, bouton rouge lisible, puis /login', async () => {
     const user = userEvent.setup()
     renderSignOut()
     await user.click(screen.getByTestId('profile-sign-out-everywhere'))
 
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('Se déconnecter de tous les appareils ?')
+    // Texte de Zoé (BAR-948) : ce qui arrive aux notifications est dit dans la même phrase.
     expect(dialog).toHaveTextContent(
-      'Toutes vos sessions seront fermées, y compris sur cet appareil. Vous devrez vous reconnecter.'
+      'Toutes vos sessions seront fermées, y compris sur cet appareil, et les notifications s’arrêteront partout. Vous devrez vous reconnecter.'
     )
-    // A4 : les notifications des autres appareils sont coupées, le paragraphe de la maquette disparaît.
-    expect(dialog).not.toHaveTextContent('notifications')
+    // A4 : les notifications sont coupées, le paragraphe « … continueront d’y arriver » de la maquette disparaît.
+    expect(dialog).not.toHaveTextContent('continueront')
     expect(screen.getByRole('button', { name: 'Annuler' })).toHaveFocus()
     const confirm = screen.getByTestId('profile-sign-out-everywhere-confirm')
     expect(confirm).toHaveTextContent('Se déconnecter partout')
@@ -116,10 +120,13 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     await confirmEverywhere(user)
 
     await waitFor(() =>
-      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_MESSAGES.everywhere.push, expect.any(Function), CircleAlert)
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.push, expect.any(Function), CircleAlert)
     )
-    expect(SIGN_OUT_MESSAGES.everywhere.push).toContain('Vos autres appareils sont déconnectés')
-    expect(SIGN_OUT_MESSAGES.everywhere.push).not.toMatch(/tous les appareils|partout/)
+    // Ce qui est fait, puis ce qui reste à faire (Zoé, BAR-948) ; jamais « déconnecté partout ».
+    expect(SIGN_OUT_EVERYWHERE_MESSAGES.push).toBe(
+      'Vos autres appareils sont déconnectés, mais ils reçoivent encore les notifications. Réessayez pour terminer. Cet appareil reste connecté d’ici là.'
+    )
+    expect(SIGN_OUT_EVERYWHERE_MESSAGES.push).not.toMatch(/tous les appareils|partout/)
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
 
@@ -138,9 +145,18 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     await confirmEverywhere(user)
 
     await waitFor(() =>
-      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_MESSAGES.everywhere[step], expect.any(Function), icon)
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES[step], expect.any(Function), icon)
     )
     expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
+  })
+
+  it('textes des étapes « others » et « local » (Zoé, BAR-948)', () => {
+    expect(SIGN_OUT_EVERYWHERE_MESSAGES.others).toBe(
+      'La déconnexion de vos appareils n’a pas abouti. Vérifiez votre connexion, puis réessayez.'
+    )
+    expect(SIGN_OUT_EVERYWHERE_MESSAGES.local).toBe(
+      `Vos autres appareils sont déconnectés et ne reçoivent plus de notifications. Il reste à déconnecter cet appareil${NBSP}: réessayez.`
+    )
   })
 
   it('erreur inattendue (module non chargé hors connexion) : traitée comme « rien n’a changé »', async () => {
@@ -150,7 +166,7 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     await confirmEverywhere(user)
 
     await waitFor(() =>
-      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_MESSAGES.everywhere.others, expect.any(Function), WifiOff)
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.others, expect.any(Function), WifiOff)
     )
   })
 })
