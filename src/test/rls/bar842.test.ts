@@ -72,7 +72,11 @@ async function maj(db: PGlite, uid: string, cible: string, colonne: string, vale
   return r.affectedRows
 }
 
-async function nouvelleBase({ migrer = true } = {}) {
+// suivantes : rejoue aussi les migrations postérieures (état du dossier). Le
+// retour arrière se teste sans elles : les retours arrière s'appliquent dans
+// l'ordre inverse, et BAR-921 (20261225030000) pose un déclencheur et une
+// contrainte qui dépendent de la colonne phone.
+async function nouvelleBase({ migrer = true, suivantes }: { migrer?: boolean; suivantes?: boolean } = {}) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of AVANT) await db.exec(read(`supabase/migrations/${f}`))
@@ -95,10 +99,8 @@ async function nouvelleBase({ migrer = true } = {}) {
       ('${U_LEA}','lea@t.test'),
       ('${U_ADMIN}','admin@t.test')
     on conflict (auth_uid) do nothing;`)
-  if (migrer) {
-    await db.exec(MIGRATION)
-    for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
-  }
+  if (migrer) await db.exec(MIGRATION)
+  if (suivantes ?? migrer) for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
   return db
 }
 
@@ -499,7 +501,7 @@ describe('BAR-842 : profil lot 1 (migration 20261224180000)', () => {
     }, 60_000)
 
     it('retour arrière : colonnes, contraintes, déclencheur et fonctions retirés, puis la migration se rejoue', async () => {
-      const db = await nouvelleBase()
+      const db = await nouvelleBase({ suivantes: false })
       try {
         await db.exec(ROLLBACK)
         const { rows } = await db.query<{ cols: number; fn: number; trg: number; cons: number; nn: boolean }>(

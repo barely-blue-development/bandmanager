@@ -119,16 +119,20 @@ const PROD_04_12 = {
 // update their own profile » (membre actif exigé), une fonction et un déclencheur
 // sur app_users ; « fonctions », « politiques » et « triggers » changent ; total
 // 8d4d71035b81e0a480f37f05d212184b (rejeu PGlite).
+// Puis 20261225030000_fiche_inactive_sans_telephone (BAR-921) : déclencheur
+// app_users_clear_phone_on_deactivation redéfini (INSERT ou UPDATE OF is_active,
+// phone) et contrainte app_users_phone_inactive_check ; seules « contraintes » et
+// « triggers » changent ; total e6399737b0b8c7e2d4c2a2d48ed44f0a (rejeu PGlite).
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
-  contraintes: '4a9952ca3de795b6a883ce536305e270',
+  contraintes: '04c465bbb109b9c441c374e3525240b7',
   fonctions: '3e3252cf78961142e89de51ab7d25c98',
   index: '94a12defe3106a195b0fe061df04d835',
   politiques: 'bc7e4b51cd005df3845babdbb3f40d62',
   'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
-  triggers: '62179f42a7b3a9df3cfa89844104a68b',
+  triggers: '82a98a969b0af4c3346f7c30e7ca598a',
   types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: '8d4d71035b81e0a480f37f05d212184b',
+  total: 'e6399737b0b8c7e2d4c2a2d48ed44f0a',
 }
 
 async function baseVierge() {

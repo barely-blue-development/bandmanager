@@ -104,7 +104,11 @@ async function empreinte(db: PGlite) {
   return Object.fromEntries(rows.map((r) => [r.part, r.h]))
 }
 
-async function nouvelleBase({ migrer = true } = {}) {
+// suivantes : rejoue aussi les migrations postérieures (état du dossier). Le
+// retour arrière se teste sans elles : les retours arrière s'appliquent dans
+// l'ordre inverse, et BAR-921 (20261225030000) redéfinit le déclencheur de
+// celle-ci.
+async function nouvelleBase({ migrer = true, suivantes }: { migrer?: boolean; suivantes?: boolean } = {}) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of AVANT) await db.exec(read(`supabase/migrations/${f}`))
@@ -131,10 +135,8 @@ async function nouvelleBase({ migrer = true } = {}) {
       ('${U_ALIX}','alix@t.test'),
       ('${U_CARL}','carl@t.test')
     on conflict (auth_uid) do nothing;`)
-  if (migrer) {
-    await db.exec(MIGRATION)
-    for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
-  }
+  if (migrer) await db.exec(MIGRATION)
+  if (suivantes ?? migrer) for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
   return db
 }
 
@@ -292,7 +294,10 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
           where tgname = 'app_users_clear_phone_on_deactivation' and tgrelid = 'public.app_users'::regclass`
       )
       expect(trg.rows).toHaveLength(1)
-      expect(trg.rows[0].def).toMatch(/BEFORE UPDATE OF is_active ON public\.app_users FOR EACH ROW WHEN/)
+      // Portée élargie par BAR-921 (20261225030000) : INSERT, et UPDATE OF phone.
+      expect(trg.rows[0].def).toMatch(
+        /BEFORE INSERT OR UPDATE OF is_active, phone ON public\.app_users FOR EACH ROW WHEN/
+      )
     })
 
     it('un membre ne peut pas appeler la fonction directement', async () => {
@@ -375,7 +380,7 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
   describe('retour arrière', () => {
     it('rend exactement le schéma d’avant la migration ; la désactivation ne touche plus au téléphone', async () => {
       const sans = await nouvelleBase({ migrer: false })
-      const db = await nouvelleBase()
+      const db = await nouvelleBase({ suivantes: false })
       try {
         await db.exec(ROLLBACK)
         expect(await empreinte(db)).toEqual(await empreinte(sans))
