@@ -150,8 +150,13 @@ export interface DecisionVote {
    * membre et par version, quel que soit le compte. Null : ancien membre sans identité.
    */
   voter_email: string | null
-  vote: DecisionVoteValue
-  /** Choix des systèmes futurs (lot 3) ; null pour approve_reject. */
+  /**
+   * Pour / Contre / Abstention : `approve_reject` seulement. Toujours null pour un bulletin
+   * (cast_decision_ballot), dont le choix est dans `choice` : pour savoir si quelqu'un a voté,
+   * tester la présence de la ligne, jamais cette valeur (BAR-954).
+   */
+  vote: DecisionVoteValue | null
+  /** Choix des systèmes à bulletin (lot 3) ; null pour approve_reject. */
   choice: Json | null
   created_at: string
   updated_at: string
