@@ -43,6 +43,27 @@ test.describe('Profil — téléphone (375 px)', () => {
     await expect(page.getByTestId('profile-row-name')).toContainText('Max')
   })
 
+  // BAR-997 : sans toucher la ligne (lien direct) ou après un rechargement de l'écran, rien ne
+  // disait à la page quelle ligne avait été modifiée ; le focus restait sur la page.
+  test('lien direct ou écran rechargé : après l’enregistrement, le focus revient sur la ligne modifiée (A7)', async ({ page }) => {
+    await page.goto('/settings/profile/name?__e2e')
+    await page.getByTestId('profile-name-input').fill('Max')
+    await page.getByTestId('profile-name-save').click()
+    await expect(page).toHaveURL(PROFILE_URL)
+    await expect(page.getByTestId('profile-row-name')).toContainText('Max')
+    await expect(page.getByTestId('profile-row-name')).toBeFocused()
+
+    // Ouvert depuis sa ligne, puis rechargé : la mémoire de la page est perdue, pas l'historique.
+    await page.getByTestId('profile-row-phone').click()
+    await expect(page).toHaveURL(/\/settings\/profile\/phone/)
+    await page.reload()
+    await page.getByTestId('profile-phone-input').fill('06 12 34 56 78')
+    await page.getByTestId('profile-phone-save').click()
+    await expect(page).toHaveURL(PROFILE_URL)
+    await expect(page.getByTestId('profile-row-phone')).toContainText('06 12 34 56 78')
+    await expect(page.getByTestId('profile-row-phone')).toBeFocused()
+  })
+
   test('nom vidé : message à l’envoi, focus dans le champ, rien n’est enregistré', async ({ page }) => {
     await page.goto('/settings/profile/name?__e2e')
     const input = page.getByTestId('profile-name-input')

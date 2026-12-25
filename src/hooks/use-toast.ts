@@ -1,6 +1,9 @@
 import * as React from 'react'
 import type { ToastActionElement, ToastProps } from '@/components/ui/toast'
 
+// Une seule notification à la fois : `releaseFocusOfClosedToast` (components/ui/toast.tsx) en
+// dépend. Si la limite augmente, revoir ce rendu du focus à la page : un utilisateur au clavier
+// perdrait sa place dans la liste quand une notification se ferme (revue de Victor, BAR-997).
 const TOAST_LIMIT = 1
 const TOAST_REMOVE_DELAY = 5000
 
