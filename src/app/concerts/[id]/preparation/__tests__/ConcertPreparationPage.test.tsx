@@ -114,6 +114,7 @@ function renderPage() {
     <MemoryRouter initialEntries={['/concerts/c1/preparation']}>
       <Routes>
         <Route path="/concerts/:id/preparation" element={<ConcertPreparationPage />} />
+        <Route path="/equipment" element={<p>Page inventaire</p>} />
       </Routes>
     </MemoryRouter>
   )
@@ -260,6 +261,57 @@ describe('Page Préparation — fonction des statuts membres en échec (BAR-965)
     expect(listConcertPreparationMemberStatuses).toHaveBeenCalledTimes(2)
     expect(within(membersBlock()).getByRole('alert')).toHaveTextContent('Impossible de charger la checklist des membres.')
     expect(screen.getByTestId('concert-preparation')).toBeInTheDocument()
+  })
+})
+
+// BAR-1033 : un inventaire vide (nouveau groupe) n'est pas « tout le matériel est déjà associé ».
+describe('Page Préparation — carte « Associer du matériel »', () => {
+  const allAssociated = 'Tout le matériel actif est déjà associé.'
+  const emptyInventory = "Aucun matériel actif dans l'inventaire."
+
+  it('inventaire sans matériel actif : le dit et mène à l’inventaire, sans « Tout le matériel actif est déjà associé. »', async () => {
+    listAllEquipment.mockResolvedValue([])
+    listConcertEquipment.mockResolvedValue([])
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(screen.getByText(emptyInventory)).toBeInTheDocument()
+    expect(screen.queryByText(allAssociated)).not.toBeInTheDocument()
+    // Rien à associer : ni liste de choix ni « Ajouter » grisé à côté du lien.
+    expect(screen.queryByTestId('preparation-equipment-select')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('preparation-add')).not.toBeInTheDocument()
+    expect(screen.getByText('Aucun matériel associé à ce concert.')).toBeInTheDocument()
+
+    // Lien pour tous (ici un membre, pas un administrateur) : chacun ajoute son matériel personnel.
+    const link = screen.getByRole('link', { name: 'Ajouter du matériel' })
+    expect(link).toHaveAttribute('href', '/equipment')
+    await user.click(link)
+    expect(await screen.findByText('Page inventaire')).toBeInTheDocument()
+  })
+
+  it('tout le matériel actif déjà associé : message inchangé, pas de lien vers l’inventaire', async () => {
+    // Cas par défaut : le seul matériel actif (Pedalboard) est associé au concert.
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(screen.getByText(allAssociated)).toBeInTheDocument()
+    expect(screen.queryByText(emptyInventory)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ajouter du matériel' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('preparation-add')).toBeDisabled()
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+  })
+
+  it('matériel actif encore à associer : liste de choix et « Ajouter », sans message', async () => {
+    listConcertEquipment.mockResolvedValue([])
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(screen.getByTestId('preparation-equipment-select')).toBeInTheDocument()
+    expect(screen.getByTestId('preparation-add')).toBeDisabled()
+    expect(screen.queryByText(allAssociated)).not.toBeInTheDocument()
+    expect(screen.queryByText(emptyInventory)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Ajouter du matériel' })).not.toBeInTheDocument()
   })
 })
 
