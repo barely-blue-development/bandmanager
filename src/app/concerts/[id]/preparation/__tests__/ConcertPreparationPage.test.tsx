@@ -1,0 +1,291 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+
+import type { AppUser } from '@/lib/app-users'
+import type { ConcertEquipment } from '@/lib/concert-preparation'
+import type { ConcertPreparationMemberChecklistStatus } from '@/lib/concert-preparation-members'
+import type { Concert } from '@/lib/concerts'
+import type { Equipment } from '@/lib/equipment'
+
+// BAR-965 : la page Préparation ne tombe plus sur « Concert introuvable. » quand la fonction
+// edge des statuts membres échoue ; seul le bloc « Checklist des membres » le dit.
+const auth = {
+  appUser: { email: 'ines@bandmanager.test', name: 'Inès' },
+  user: { email: 'ines@bandmanager.test' },
+  isAdmin: false,
+}
+const getConcert = vi.fn()
+const listAllEquipment = vi.fn()
+const listConcertEquipment = vi.fn()
+const getConcertPreparation = vi.fn()
+const listAppUsers = vi.fn()
+const listConcertPreparationMemberStatuses = vi.fn()
+const setConcertPreparationMemberChecklistStatus = vi.fn()
+const toast = vi.fn()
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('@/hooks/use-toast', () => ({ toast: (...args: unknown[]) => toast(...args) }))
+vi.mock('@/lib/concerts', () => ({ getConcert: (...args: unknown[]) => getConcert(...args) }))
+vi.mock('@/lib/equipment', () => ({ listAllEquipment: (...args: unknown[]) => listAllEquipment(...args) }))
+vi.mock('@/lib/app-users', () => ({ listAppUsers: (...args: unknown[]) => listAppUsers(...args) }))
+vi.mock('@/lib/concert-preparation', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/concert-preparation')>()),
+  listConcertEquipment: (...args: unknown[]) => listConcertEquipment(...args),
+  getConcertPreparation: (...args: unknown[]) => getConcertPreparation(...args),
+}))
+vi.mock('@/lib/concert-preparation-members', () => ({
+  listConcertPreparationMemberStatuses: (...args: unknown[]) => listConcertPreparationMemberStatuses(...args),
+  setConcertPreparationMemberChecklistStatus: (...args: unknown[]) => setConcertPreparationMemberChecklistStatus(...args),
+}))
+
+import ConcertPreparationPage from '@/app/concerts/[id]/preparation/page'
+
+const concert: Concert = {
+  id: 'c1',
+  date_start: '2030-06-21T20:30:00+02:00',
+  date_end: null,
+  doors_time: null,
+  soundcheck_time: null,
+  concert_start_time: null,
+  status: 'accepted',
+  venue_id: null,
+  contact_id: null,
+  cachet: null,
+  expenses: null,
+  notes: null,
+  gmail_thread_id: null,
+  setlist_id: null,
+  created_at: '2026-12-01T10:00:00Z',
+  created_by: null,
+  updated_at: '2026-12-01T10:00:00Z',
+}
+
+const pedalboard = {
+  id: 'eq1',
+  name: 'Pedalboard',
+  owner_type: 'personal',
+  owner_id: 'ines@bandmanager.test',
+  stored_at_user_id: 'ines@bandmanager.test',
+  is_active: true,
+} as Equipment
+
+const pedalboardRow = {
+  id: 'ce1',
+  concert_id: 'c1',
+  equipment_id: 'eq1',
+  is_required: true,
+  status: 'pending',
+  checked_by: null,
+  checked_at: null,
+  notes: null,
+} as ConcertEquipment
+
+const ines: ConcertPreparationMemberChecklistStatus = {
+  memberEmail: 'ines@bandmanager.test',
+  memberName: 'Inès',
+  isCompleted: false,
+  completedAt: null,
+}
+const leo: ConcertPreparationMemberChecklistStatus = {
+  memberEmail: 'leo@bandmanager.test',
+  memberName: 'Léo',
+  isCompleted: true,
+  completedAt: '2026-12-24T18:00:00Z',
+}
+
+// Échec réel constaté en recette (BAR-960) : CORS sur une préversion *.vercel.app.
+const edgeFunctionError = () => new Error('Failed to send a request to the Edge Function')
+
+// Promesse pilotée par le test, pour observer un état intermédiaire.
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function renderPage() {
+  render(
+    <MemoryRouter initialEntries={['/concerts/c1/preparation']}>
+      <Routes>
+        <Route path="/concerts/:id/preparation" element={<ConcertPreparationPage />} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+const membersBlock = () => screen.getByTestId('preparation-members')
+
+beforeEach(() => {
+  getConcert.mockReset().mockResolvedValue(concert)
+  listAllEquipment.mockReset().mockResolvedValue([pedalboard])
+  listConcertEquipment.mockReset().mockResolvedValue([pedalboardRow])
+  getConcertPreparation.mockReset().mockResolvedValue(null)
+  listAppUsers.mockReset().mockResolvedValue([{ email: 'ines@bandmanager.test', name: 'Inès' } as AppUser])
+  listConcertPreparationMemberStatuses.mockReset().mockResolvedValue([ines, leo])
+  setConcertPreparationMemberChecklistStatus.mockReset()
+  toast.mockReset()
+  // Les échecs de lecture sont journalisés dans la console : on garde la sortie des tests lisible.
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('Page Préparation — cas nominal', () => {
+  it('affiche le concert, la checklist des membres et le matériel', async () => {
+    renderPage()
+
+    expect(await screen.findByTestId('concert-preparation')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Préparation du concert/ })).toBeInTheDocument()
+    expect(screen.getByTestId('preparation-status-badge')).toBeInTheDocument()
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+    expect(screen.getByText('Pedalboard')).toBeInTheDocument()
+
+    const block = membersBlock()
+    expect(within(block).getByText('Membres: 2')).toBeInTheDocument()
+    expect(within(block).getByText('Checklist validée: 1')).toBeInTheDocument()
+    expect(within(block).getByText('Léo')).toBeInTheDocument()
+    expect(within(block).getByRole('button', { name: "J'ai rempli ma checklist" })).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(listConcertPreparationMemberStatuses).toHaveBeenCalledWith('c1')
+  })
+
+  it('« J’ai rempli ma checklist » coche la checklist du membre connecté', async () => {
+    setConcertPreparationMemberChecklistStatus.mockResolvedValue({
+      ...ines,
+      isCompleted: true,
+      completedAt: '2026-12-25T10:00:00Z',
+    })
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    await user.click(within(membersBlock()).getByRole('button', { name: "J'ai rempli ma checklist" }))
+
+    expect(setConcertPreparationMemberChecklistStatus).toHaveBeenCalledWith('c1', true)
+    // Enregistrement terminé : « Remettre en attente » redevient actif.
+    await waitFor(() =>
+      expect(within(membersBlock()).getByRole('button', { name: 'Remettre en attente' })).toBeEnabled()
+    )
+    expect(within(membersBlock()).getByText('Checklist validée: 2')).toBeInTheDocument()
+    expect(within(membersBlock()).getByRole('button', { name: "J'ai rempli ma checklist" })).toBeDisabled()
+    expect(toast).toHaveBeenCalledWith({ title: 'Checklist marquée comme remplie' })
+  })
+
+  it('attend les statuts des membres avant d’afficher la page : le bloc ne grandit pas sous le pouce', async () => {
+    const statuses = deferred<ConcertPreparationMemberChecklistStatus[]>()
+    listConcertPreparationMemberStatuses.mockReturnValue(statuses.promise)
+    renderPage()
+
+    // Les lectures du concert aboutissent (promesses déjà résolues, vidées par le setTimeout),
+    // celle des membres non : la page reste en chargement.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    expect(getConcert).toHaveBeenCalledWith('c1')
+    expect(screen.getByText('Chargement…')).toBeInTheDocument()
+    expect(screen.queryByTestId('concert-preparation')).not.toBeInTheDocument()
+
+    statuses.resolve([ines, leo])
+    expect(await screen.findByTestId('concert-preparation')).toBeInTheDocument()
+    expect(within(membersBlock()).getByText('Membres: 2')).toBeInTheDocument()
+  })
+})
+
+describe('Page Préparation — fonction des statuts membres en échec (BAR-965)', () => {
+  it('affiche le concert et le matériel ; l’erreur reste limitée au bloc membres', async () => {
+    listConcertPreparationMemberStatuses.mockRejectedValue(edgeFunctionError())
+    renderPage()
+
+    expect(await screen.findByTestId('concert-preparation')).toBeInTheDocument()
+    expect(screen.queryByText('Concert introuvable.')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Préparation du concert/ })).toBeInTheDocument()
+    expect(screen.getByTestId('preparation-status-badge')).toBeInTheDocument()
+    // La checklist matériel reste utilisable.
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+    expect(screen.getByTestId('preparation-status-ready')).toBeEnabled()
+
+    // Une seule erreur à l'écran, dans le bloc membres, et pas de notification.
+    const block = membersBlock()
+    expect(within(block).getByRole('heading', { name: 'Checklist des membres' })).toBeInTheDocument()
+    expect(within(block).getByRole('alert')).toHaveTextContent('Impossible de charger la checklist des membres.')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(within(block).getByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(toast).not.toHaveBeenCalled()
+    // Sans statuts lisibles, pas de compteurs ni de validation qui feraient croire à une liste vide.
+    expect(within(block).queryByText(/^Membres:/)).not.toBeInTheDocument()
+    expect(within(block).queryByRole('button', { name: "J'ai rempli ma checklist" })).not.toBeInTheDocument()
+  })
+
+  it('« Réessayer » relit les statuts et affiche la checklist des membres', async () => {
+    const retry = deferred<ConcertPreparationMemberChecklistStatus[]>()
+    listConcertPreparationMemberStatuses.mockRejectedValueOnce(edgeFunctionError()).mockReturnValueOnce(retry.promise)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    await user.click(within(membersBlock()).getByRole('button', { name: 'Réessayer' }))
+
+    // Relecture en cours : le bloc reste en erreur, le bouton l'indique et ne relance pas.
+    const busy = within(membersBlock()).getByRole('button', { name: 'Chargement…' })
+    expect(busy).toBeDisabled()
+    expect(busy).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByTestId('concert-preparation')).toBeInTheDocument()
+
+    retry.resolve([ines, leo])
+    expect(await within(membersBlock()).findByText('Membres: 2')).toBeInTheDocument()
+    expect(within(membersBlock()).getByText('Léo')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(listConcertPreparationMemberStatuses).toHaveBeenCalledTimes(2)
+    // Seul le bloc a été relu, pas la page.
+    expect(getConcert).toHaveBeenCalledTimes(1)
+  })
+
+  it('« Réessayer » encore en échec : le bloc reste en erreur et le bouton redevient actif', async () => {
+    listConcertPreparationMemberStatuses.mockRejectedValue(edgeFunctionError())
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    await user.click(within(membersBlock()).getByRole('button', { name: 'Réessayer' }))
+
+    expect(await within(membersBlock()).findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    expect(listConcertPreparationMemberStatuses).toHaveBeenCalledTimes(2)
+    expect(within(membersBlock()).getByRole('alert')).toHaveTextContent('Impossible de charger la checklist des membres.')
+    expect(screen.getByTestId('concert-preparation')).toBeInTheDocument()
+  })
+})
+
+describe('Page Préparation — « Concert introuvable. » réservé au concert', () => {
+  it('concert introuvable ou illisible : « Concert introuvable. »', async () => {
+    getConcert.mockRejectedValue(Object.assign(new Error('JSON object requested, multiple (or no) rows returned'), { code: 'PGRST116' }))
+    renderPage()
+
+    expect(await screen.findByText('Concert introuvable.')).toBeInTheDocument()
+    expect(screen.queryByTestId('concert-preparation')).not.toBeInTheDocument()
+    expect(screen.queryByTestId('preparation-members')).not.toBeInTheDocument()
+  })
+
+  it('matériel illisible : message de chargement et « Réessayer », jamais « Concert introuvable. »', async () => {
+    listAllEquipment.mockRejectedValueOnce(new Error('Failed to fetch'))
+    const user = userEvent.setup()
+    renderPage()
+
+    const error = await screen.findByTestId('preparation-load-error')
+    expect(within(error).getByRole('alert')).toHaveTextContent('Impossible de charger la préparation.')
+    expect(screen.queryByText('Concert introuvable.')).not.toBeInTheDocument()
+
+    await user.click(within(error).getByRole('button', { name: 'Réessayer' }))
+
+    expect(await screen.findByTestId('concert-preparation')).toBeInTheDocument()
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+    expect(screen.queryByTestId('preparation-load-error')).not.toBeInTheDocument()
+  })
+})
