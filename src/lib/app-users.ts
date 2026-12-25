@@ -89,6 +89,14 @@ export interface ActiveMembersResult {
   identitiesComplete: boolean
 }
 
+/**
+ * Libellé du rôle à l'écran (profil, en-tête) : jamais la valeur brute de la base
+ * (« member », « admin »), spec BAR-838 § 2 et revue de Susan (BAR-947).
+ */
+export function roleLabel(role: AppUser['role'] | undefined): string {
+  return role === 'admin' ? 'Administrateur' : 'Membre'
+}
+
 /** Nom affiché d'un membre : nom complet (sans espaces superflus), sinon partie locale de l'e-mail. */
 export function memberDisplayName(user: Pick<AppUser, 'name' | 'email'>): string {
   const name = user.name?.trim()
