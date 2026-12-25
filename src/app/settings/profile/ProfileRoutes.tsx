@@ -18,6 +18,10 @@ export function ProfileRoutes() {
       remember: (row) => {
         pending.current = { row, scrollY: window.scrollY }
       },
+      saved: (row) => {
+        const touched = pending.current
+        pending.current = { row, scrollY: touched?.row === row ? touched.scrollY : null }
+      },
       consume: () => {
         const value = pending.current
         pending.current = null

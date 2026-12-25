@@ -145,6 +145,41 @@ describe('Notification « Réessayer » du profil (BAR-966)', () => {
     await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
   })
 
+  it('écran Nom ouvert par un lien direct : après « Réessayer » et un envoi lent, le focus revient sur la ligne « Nom affiché » (A7, BAR-997)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    mocks.updateOwnProfile
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => setTimeout(resolve, 1500)))
+    renderProfile('/settings/profile/name')
+    await submitName(user, 'Maxou')
+    await waitFor(() => expect(shownToast()).toHaveTextContent(OFFLINE_INPUT_KEPT))
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    act(() => vi.advanceTimersByTime(1500))
+    expect(await screen.findByTestId('profile-page')).toBeInTheDocument()
+    expect(screen.getByTestId('profile-row-name')).toHaveFocus()
+  })
+
+  it('témoin : écran Nom ouvert depuis la ligne, l’envoi lent ne fait perdre ni le focus ni la position (BAR-997)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    mocks.updateOwnProfile
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => setTimeout(resolve, 1500)))
+    renderProfile('/settings/profile')
+    const scrollY = vi.spyOn(window, 'scrollY', 'get').mockReturnValue(240)
+    await user.click(screen.getByTestId('profile-row-name'))
+    scrollY.mockReturnValue(0)
+    await submitName(user, 'Maxou')
+    await waitFor(() => expect(shownToast()).toHaveTextContent(OFFLINE_INPUT_KEPT))
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    act(() => vi.advanceTimersByTime(1500))
+    expect(await screen.findByTestId('profile-page')).toBeInTheDocument()
+    expect(window.scrollTo).toHaveBeenLastCalledWith({ top: 240 })
+    expect(screen.getByTestId('profile-row-name')).toHaveFocus()
+    scrollY.mockRestore()
+  })
+
   it('bureau (écran 19) : « Annuler » après un échec sur place ferme la notification', async () => {
     setDesktop(true)
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
