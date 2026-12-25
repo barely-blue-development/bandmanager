@@ -411,6 +411,8 @@ test.describe('Décisions lot 6 — Mentions, Classer, Élimination (E2E mode, 3
 
   // BAR-940 / BAR-956 : liste des votants (decision_voters) illisible. La panne est posée avant
   // le chargement (`addInitScript`) et levée par `evaluate`, sans recharger la page.
+  // Textes de la revue de Zoé (BAR-941) : « Participation indisponible pour l'instant. » et
+  // « Des votes ont peut-être déjà été enregistrés », sans chiffre.
   test.describe('Participation inconnue si decision_voters échoue (BAR-940)', () => {
     const setVotersFault = (on: boolean) => {
       ;(window as unknown as { __e2eVotersFault?: boolean }).__e2eVotersFault = on || undefined
@@ -423,7 +425,7 @@ test.describe('Décisions lot 6 — Mentions, Classer, Élimination (E2E mode, 3
       await page.addInitScript(setVotersFault, true)
       await page.reload()
       const error = page.getByTestId('decision-participation-error')
-      await expect(error).toContainText("Impossible d'afficher la participation.")
+      await expect(error).toContainText("Participation indisponible pour l'instant.")
       await expect(page.getByTestId('participation-count')).toHaveCount(0)
       await expect(page.locator('main')).not.toContainText(/\d+\/\d+ ont voté/)
       await expect(page.locator('main')).not.toContainText('En attente')
@@ -434,7 +436,7 @@ test.describe('Décisions lot 6 — Mentions, Classer, Élimination (E2E mode, 3
 
       // Panne toujours active : l'erreur reste, aucun chiffre inventé.
       await retry.click()
-      await expect(error).toContainText("Impossible d'afficher la participation.")
+      await expect(error).toContainText("Participation indisponible pour l'instant.")
       await expect(page.getByTestId('participation-count')).toHaveCount(0)
 
       await page.evaluate(setVotersFault, false)
@@ -451,12 +453,14 @@ test.describe('Décisions lot 6 — Mentions, Classer, Élimination (E2E mode, 3
 
       await page.getByTestId('add-version').click()
       const warning = page.getByTestId('version-votes-reset-warning')
-      await expect(warning).toContainText('Les membres qui ont déjà voté devront revoter.')
+      await expect(warning).toContainText(
+        'Des votes ont peut-être déjà été enregistrés : ceux qui ont voté devront revoter.'
+      )
       await expect(warning).not.toContainText(/\d/)
       await page.getByRole('button', { name: 'Publier la version 2' }).click()
       const confirm = page.getByRole('alertdialog')
       await expect(confirm).toContainText('Remettre les votes à zéro ?')
-      await expect(confirm).toContainText('Les votes déjà exprimés seront effacés.')
+      await expect(confirm).toContainText('Des votes ont peut-être déjà été enregistrés : ils seront effacés.')
       await confirm.getByRole('button', { name: 'Annuler' }).click()
 
       await page.goto(`/decisions/${IDS.rankingVoted}?__e2e`)
