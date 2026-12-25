@@ -159,6 +159,26 @@ describe('codes de refus du lot 3 (BAR-168 §5, BAR-169)', () => {
   })
 })
 
+describe('codes du lot 6 (BAR-877, note de conception §7)', () => {
+  it('chaque refus de Mentions, Classer et Élimination a un message lisible et distinct', () => {
+    const codes = [
+      'decision_mention_out_of_range',
+      'decision_ranking_duplicate',
+      'decision_options_bounds',
+      'decision_choice_incomplete',
+    ]
+    const messages = codes.map((c) => messageErreurDecision(pg('22023', c)))
+    for (const m of messages) {
+      expect(m).not.toBe(MESSAGE_INCONNU)
+      expect(m).not.toMatch(/decision_/)
+    }
+    expect(new Set(messages).size).toBe(codes.length)
+    expect(messageErreurDecision(pg('22023', 'decision_options_bounds'))).toBe(
+      'Ce système de vote demande de 3 à 10 options.',
+    )
+  })
+})
+
 describe('BAR-185 : bulletin en double sur (version_id, user_id)', () => {
   const err = pg('23505', 'duplicate key value violates unique constraint "decision_votes_version_id_user_id_key"')
 
