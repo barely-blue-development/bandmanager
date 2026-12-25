@@ -36,6 +36,16 @@ export function isE2EProfileLoadFailing(): boolean {
   return e2eStorageGet<boolean>(E2E_PROFILE_LOAD_ERROR_KEY, false) === true
 }
 
+/**
+ * Erreur de la lecture du profil tant que la clé de l'écran 05 est posée, sinon `null` : la même
+ * pour la lecture au démarrage et pour « Réessayer ». Ce n'est pas un fetch rejeté : l'écran 05
+ * affiche le texte serveur, et « Vérifiez votre connexion » seulement si le navigateur se dit
+ * hors ligne (`isOfflineError`, BAR-998).
+ */
+export function getE2EProfileLoadError(): Error | null {
+  return isE2EProfileLoadFailing() ? new Error('E2E : lecture du profil en échec') : null
+}
+
 export function getE2EUser(): User {
   // Compte e-mail + mot de passe par défaut : la page Profil propose « Changer mon mot de passe » (BAR-843).
   const providers = e2eStorageGet<string[]>(E2E_SIGN_IN_PROVIDERS_KEY, ['email'])

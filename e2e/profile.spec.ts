@@ -76,6 +76,9 @@ test.describe('Profil — téléphone (375 px)', () => {
     const error = page.getByTestId('profile-load-error')
     await expect(error).toBeVisible()
     await expect(error.getByRole('alert')).toContainText('Impossible de charger votre profil')
+    // L'échec du harnais n'est pas un fetch rejeté : texte serveur, sans « Vérifiez votre
+    // connexion » (Zoé, BAR-999).
+    await expect(error.getByRole('alert')).toContainText('Le service ne répond pas pour l’instant.')
     await expect(page).toHaveURL(PROFILE_URL)
     await expect(page.getByRole('heading', { name: 'Accès refusé' })).toHaveCount(0)
     await expect(page.getByTestId('profile-page')).toHaveCount(0)
