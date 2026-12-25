@@ -648,18 +648,20 @@ describe('AuthContext', () => {
     // Garde par jeton de `refreshAppUser` (recommandation de Charles, BAR-944) : « Réessayer »
     // pose aussi `resolvedUserIdRef` et remet « profil illisible » à faux. Sans la garde, une
     // réponse arrivée après un changement de session ouvrirait l'accès avec le profil de A.
+    // Par défaut, la relecture de A aboutit ; `answerLate(échec)` la fait échouer.
+    type ProfileRead = { data: typeof profileA; error: null } | typeof networkError | typeof serverError
     async function slowRefreshOfA() {
       const callsBefore = mockState.singleMock.mock.calls.length
-      let resolveLate: ((value: { data: typeof profileA; error: null }) => void) | undefined
+      let resolveLate: ((value: ProfileRead) => void) | undefined
       mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveLate = resolve)))
       let pending: Promise<void> | undefined
       act(() => {
         pending = refresh?.()
       })
       await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
-      return async () => {
+      return async (answer: ProfileRead = { data: profileA, error: null }) => {
         await act(async () => {
-          resolveLate?.({ data: profileA, error: null })
+          resolveLate?.(answer)
           await pending
         })
       }
@@ -692,6 +694,28 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('profile')).toHaveTextContent('none')
       expect(screen.getByTestId('active')).toHaveTextContent('false')
       expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+    })
+
+    // Même garde quand la réponse périmée est un échec (Charles, BAR-1008) : la garde passe avant
+    // le traitement de l'erreur. Sinon, l'écran 05 de B prendrait la cause d'un échec de A.
+    it('« Réessayer » en cours, puis connexion d’un autre compte : un échec de A arrivé après ne change pas la cause affichée à B', async () => {
+      const userB = { id: 'user-2', email: 'other@example.com' }
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+
+      // Le compte B se connecte ; le serveur ne répond pas : écran 05 pour B, texte serveur.
+      mockState.singleMock.mockResolvedValue(serverError)
+      await emit('SIGNED_IN', { user: userB })
+      await waitFor(() => expect(screen.getByTestId('load-offline')).toHaveTextContent('false'))
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+
+      // La relecture de A échoue hors ligne, mais après la connexion de B : ignorée.
+      await answerLate(networkError)
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
     })
   })
 
