@@ -8,7 +8,7 @@
 # sur ces bibliothèques.
 #
 # Usage :
-#   bash scripts/playwright-userland-deps.sh          # une fois par conteneur
+#   bash scripts/playwright-userland-deps.sh          # une fois par run (HOME propre au run)
 #   source "${PW_DEPS_DIR:-$HOME/.cache/pw-userland}/env.sh"
 #   npx playwright test ...
 set -euo pipefail

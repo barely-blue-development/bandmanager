@@ -612,6 +612,43 @@ Pour appliquer des migrations sur Supabase cloud (prod), ne lancez jamais `npx s
 
 ---
 
+## Tests E2E (Playwright) dans un run d'agent
+
+Le conteneur de run n'a ni les bibliothèques système de Chromium ni **aucune police** (pas de
+`/etc/fonts` ni de `/usr/share/fonts`). Il faut fournir les deux, avec le script de BAR-273
+(détails dans la section suivante) :
+
+```sh
+env -u NODE_ENV npm ci                     # avec les dépendances de dev (Playwright)
+bash scripts/playwright-userland-deps.sh   # une fois par run : bibliothèques ET polices
+source ~/.cache/pw-userland/env.sh         # dans chaque shell : LD_LIBRARY_PATH ET FONTCONFIG_FILE
+npx playwright test e2e/profile.spec.ts --reporter=list
+```
+
+- **Une fois par run, pas par conteneur** : `HOME` est propre à chaque run (`/tmp/paperclip-ai-…`),
+  donc le cache `~/.cache/pw-userland` ne passe pas d'un run à l'autre. Relancez le script à chaque
+  run (20 s à 1 min). La ligne `rm: cannot remove '/var/cache/apt/archives/partial/*.deb':
+  Permission denied` est sans effet : seule compte la dernière, `OK : … paquets extraits`.
+
+- **Ne posez jamais `LD_LIBRARY_PATH` seul**, par exemple vers des bibliothèques extraites à la
+  main dans `/tmp` par un autre run. Chromium démarre, mais sans aucune police. Il ignore alors
+  la saisie (`fill`, `type`, `press`) dans un champ tant que la police web Inter n'y est pas
+  appliquée : aucun événement `input`, la valeur ne change pas, et le test échoue 30 s plus tard,
+  par exemple sur un bouton « Enregistrer » resté désactivé. Les tests sans saisie passent : les
+  échecs ont l'air instables. C'est la cause de BAR-1019 (6 échecs sur `profile.spec.ts` en
+  local, alors que la CI était verte).
+- `e2e/global-setup.ts` le vérifie avant les tests : sans police locale, le run s'arrête tout de
+  suite avec ce rappel.
+- La CI n'est pas concernée : elle installe les dépendances système de Chromium, polices
+  comprises (`npx playwright install --with-deps chromium`, ou `install-deps` si le navigateur
+  est en cache).
+- Hors CI, Playwright réutilise sans prévenir un serveur déjà en écoute sur le port 5173
+  (`reuseExistingServer`). Les runs d'agent partagent le même conteneur : vérifiez que le port est
+  libre avant de lancer (`lsof -nP -iTCP:5173 -sTCP:LISTEN`). Sinon, vos tests visent peut-être le
+  code d'un autre dossier.
+
+---
+
 ## Captures mobile 375 px (clair et sombre) dans un run d'agent
 
 Les PR d'écran doivent joindre une capture 375 px en thème clair et en thème sombre.
@@ -621,7 +658,7 @@ et les agents n'ont pas root : `npx playwright install --with-deps` échoue. Le 
 dans `~/.cache/pw-userland`, sans rien installer dans le système (BAR-273).
 
 ```sh
-# 1. Une fois par conteneur (~1 min, réutilisé ensuite tant que le cache existe)
+# 1. Une fois par run (~1 min ; HOME est propre au run, voir la section précédente)
 bash scripts/playwright-userland-deps.sh
 # 2. Dans chaque shell qui lance Chromium
 source ~/.cache/pw-userland/env.sh
@@ -633,7 +670,7 @@ bash scripts/with-vite.sh --port 5199 -- sh -c '
   node scripts/capture-375.mjs "$CAPTURE_BASE_URL/login" /tmp/captures &&
   node scripts/capture-375.mjs "$CAPTURE_BASE_URL/decisions" /tmp/captures /tmp/session.json'
 #    (page connectée : 3e argument = storageState Playwright d'une session de la base de test)
-# Les tests E2E fonctionnent aussi après le `source` : npx playwright test
+# Les tests E2E fonctionnent aussi après le `source` : voir la section précédente
 ```
 
 - **Ne lancez plus Vite avec `npx vite … &` puis `kill $!`** (BAR-978) : `$!` est le PID de
