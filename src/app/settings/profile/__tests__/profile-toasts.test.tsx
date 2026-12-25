@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const toastMock = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/use-toast', () => ({ toast: toastMock }))
 
-import { OFFLINE_INPUT_KEPT, showRetryToast, showSavedToast } from '../profile-toasts'
+import { OFFLINE_INPUT_KEPT, SAVE_FAILED_INPUT_KEPT, showRetryToast, showSaveFailedToast, showSavedToast } from '../profile-toasts'
 
 type ToastArgs = { title: ReactElement; action?: ReactElement<{ onClick: () => void; altText: string }>; variant?: string }
 const lastToast = () => toastMock.mock.calls.at(-1)?.[0] as ToastArgs
@@ -37,6 +37,32 @@ describe('Notifications du profil', () => {
     expect(variant).toBeUndefined()
     render(title)
     expect(screen.getByText('Pas de connexion. Votre saisie est gardée.')).toBeInTheDocument()
+    expect(action?.props.altText).toBe('Réessayer')
+    action?.props.onClick()
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('échec d’enregistrement hors ligne avéré : « Pas de connexion », icône WifiOff', () => {
+    const retry = vi.fn()
+    showSaveFailedToast(true, retry)
+    const { title, action, variant } = lastToast()
+    expect(variant).toBeUndefined()
+    const { container } = render(title)
+    expect(screen.getByText(OFFLINE_INPUT_KEPT)).toBeInTheDocument()
+    expect(container.querySelector('svg')).toHaveClass('lucide-wifi-off', 'text-muted-foreground')
+    action?.props.onClick()
+    expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('autre échec (serveur, délai, inconnu) : « n’a pas abouti », icône CloudOff (Zoé et Susan)', () => {
+    const retry = vi.fn()
+    showSaveFailedToast(false, retry)
+    const { title, action, variant } = lastToast()
+    expect(variant).toBeUndefined()
+    const { container } = render(title)
+    expect(screen.getByText('L’enregistrement n’a pas abouti. Votre saisie est gardée.')).toBeInTheDocument()
+    expect(SAVE_FAILED_INPUT_KEPT).not.toMatch(/connexion/)
+    expect(container.querySelector('svg')).toHaveClass('lucide-cloud-off', 'text-muted-foreground')
     expect(action?.props.altText).toBe('Réessayer')
     action?.props.onClick()
     expect(retry).toHaveBeenCalledTimes(1)

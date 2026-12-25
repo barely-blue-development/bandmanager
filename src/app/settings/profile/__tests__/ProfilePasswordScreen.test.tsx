@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
   showSavedToast: vi.fn(),
-  showRetryToast: vi.fn(),
+  showSaveFailedToast: vi.fn(),
 }))
 
 const auth = vi.hoisted(() => ({
@@ -31,12 +31,11 @@ vi.mock('@/lib/password-change', async (importOriginal) => ({
 vi.mock('../profile-toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../profile-toasts')>()),
   showSavedToast: mocks.showSavedToast,
-  showRetryToast: mocks.showRetryToast,
+  showSaveFailedToast: mocks.showSaveFailedToast,
 }))
 
-import { PASSWORD_MESSAGES } from '@/lib/password-change'
+import { PASSWORD_CHANGED_MESSAGE, PASSWORD_MESSAGES } from '@/lib/password-change'
 import { ProfilePasswordScreen } from '../ProfilePasswordScreen'
-import { OFFLINE_INPUT_KEPT } from '../profile-toasts'
 
 function renderScreen() {
   return render(
@@ -137,7 +136,7 @@ describe('Changer mon mot de passe', () => {
     expect(mocks.changePassword).not.toHaveBeenCalled()
   })
 
-  it('confirmation, puis vérification par Supabase et retour au profil avec « Mot de passe changé »', async () => {
+  it('confirmation (les autres appareils seront déconnectés), puis vérification par Supabase et retour au profil', async () => {
     const user = userEvent.setup()
     renderScreen()
     await fill(user, 'ancienmdp1', 'Scene-2027!')
@@ -145,14 +144,17 @@ describe('Changer mon mot de passe', () => {
 
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog).toHaveTextContent('Changer le mot de passe ?')
-    expect(dialog).toHaveTextContent('Vous utiliserez le nouveau mot de passe à votre prochaine connexion.')
+    // Auth ferme les sessions des autres appareils : annoncé avant l'action (écran 15, Zoé, BAR-948).
+    expect(dialog).toHaveTextContent(
+      'Vous utiliserez le nouveau mot de passe à votre prochaine connexion. Vos autres appareils seront déconnectés.'
+    )
     // Focus initial sur « Annuler » (Radix).
     expect(screen.getByRole('button', { name: 'Annuler' })).toHaveFocus()
 
     await user.click(screen.getByTestId('profile-password-dialog-confirm'))
     await waitFor(() => expect(screen.getByText('Page Profil')).toBeInTheDocument())
     expect(mocks.changePassword).toHaveBeenCalledWith('ancienmdp1', 'Scene-2027!')
-    expect(mocks.showSavedToast).toHaveBeenCalledWith('Mot de passe changé')
+    expect(mocks.showSavedToast).toHaveBeenCalledWith(PASSWORD_CHANGED_MESSAGE)
   })
 
   it('« Annuler » referme la confirmation sans rien envoyer', async () => {
@@ -223,15 +225,28 @@ describe('Changer mon mot de passe', () => {
     await fill(user, 'ancienmdp1', 'Scene-2027!')
     await confirmChange(user)
 
-    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(OFFLINE_INPUT_KEPT, expect.any(Function)))
+    await waitFor(() => expect(mocks.showSaveFailedToast).toHaveBeenCalledWith(true, expect.any(Function)))
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(field('next')).toHaveValue('Scene-2027!')
 
-    const retry = mocks.showRetryToast.mock.calls[0][1] as () => void
+    const retry = mocks.showSaveFailedToast.mock.calls[0][1] as () => void
     await act(async () => retry())
 
     await waitFor(() => expect(screen.getByText('Page Profil')).toBeInTheDocument())
     expect(mocks.changePassword).toHaveBeenCalledTimes(2)
     expect(mocks.changePassword).toHaveBeenLastCalledWith('ancienmdp1', 'Scene-2027!')
+  })
+
+  it('erreur serveur (503) : « n’a pas abouti », pas « Pas de connexion » ; saisie gardée', async () => {
+    const user = userEvent.setup()
+    mocks.changePassword.mockRejectedValueOnce(new AuthRetryableFetchError('Service Unavailable', 503))
+    renderScreen()
+    await fill(user, 'ancienmdp1', 'Scene-2027!')
+    await confirmChange(user)
+
+    await waitFor(() => expect(mocks.showSaveFailedToast).toHaveBeenCalledWith(false, expect.any(Function)))
+    expect(field('current')).toHaveValue('ancienmdp1')
+    expect(field('next')).toHaveValue('Scene-2027!')
+    expect(screen.queryByText('Page Profil')).not.toBeInTheDocument()
   })
 })

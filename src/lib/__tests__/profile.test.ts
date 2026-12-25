@@ -152,7 +152,8 @@ describe('classifyProfileSaveError : refus de la base, messages lisibles (BAR-84
       kind: 'field',
       message: PROFILE_SAVE_MESSAGES.invalid.name,
     })
-    expect(PROFILE_SAVE_MESSAGES.invalid.name).toBe(`Nom refusé${NBSP}: de 1 à 40 caractères.`)
+    // Une seule contrainte pour « vide » et « trop long » : un seul texte (Zoé, BAR-948).
+    expect(PROFILE_SAVE_MESSAGES.invalid.name).toBe('Le nom doit faire de 1 à 40 caractères.')
   })
 
   it('23514 sur le téléphone : le message du format, sous le champ', () => {
@@ -162,7 +163,7 @@ describe('classifyProfileSaveError : refus de la base, messages lisibles (BAR-84
   it('23514 sur les instruments : message général, faute de champ unique', () => {
     expect(classifyProfileSaveError(refusal('23514'), 'instruments')).toEqual({
       kind: 'form',
-      message: `Instruments refusés${NBSP}: 10 au plus, de 1 à 30 caractères chacun.`,
+      message: `Liste refusée${NBSP}: 10 instruments au plus, de 1 à 30 caractères chacun.`,
     })
   })
 
@@ -189,11 +190,29 @@ describe('classifyProfileSaveError : refus de la base, messages lisibles (BAR-84
     })
   })
 
-  it('réseau, serveur ou code inconnu : notification « Réessayer »', () => {
-    expect(classifyProfileSaveError(new TypeError('Failed to fetch'), 'name')).toEqual({ kind: 'retry' })
-    expect(classifyProfileSaveError({ code: 'PGRST301', message: 'JWT expired' }, 'phone')).toEqual({ kind: 'retry' })
-    expect(classifyProfileSaveError({ code: '', message: 'TypeError: Failed to fetch' }, 'phone')).toEqual({ kind: 'retry' })
-    expect(classifyProfileSaveError(null, 'instruments')).toEqual({ kind: 'retry' })
+  it('hors ligne avéré : notification « Réessayer », « Pas de connexion »', () => {
+    expect(classifyProfileSaveError(new TypeError('Failed to fetch'), 'name')).toEqual({ kind: 'retry', offline: true })
+    // Forme de postgrest-js quand fetch est rejeté : une erreur sans code, le rejet recopié.
+    expect(classifyProfileSaveError({ code: '', message: 'TypeError: Failed to fetch' }, 'phone')).toEqual({
+      kind: 'retry',
+      offline: true,
+    })
+  })
+
+  it('serveur, délai dépassé ou code inconnu : « Réessayer », sans parler de connexion', () => {
+    expect(classifyProfileSaveError({ code: 'PGRST301', message: 'JWT expired' }, 'phone')).toEqual({
+      kind: 'retry',
+      offline: false,
+    })
+    expect(classifyProfileSaveError({ code: '', message: 'AbortError: signal is aborted without reason' }, 'name')).toEqual({
+      kind: 'retry',
+      offline: false,
+    })
+    expect(classifyProfileSaveError({ code: '500', message: 'Internal Server Error' }, 'name')).toEqual({
+      kind: 'retry',
+      offline: false,
+    })
+    expect(classifyProfileSaveError(null, 'instruments')).toEqual({ kind: 'retry', offline: false })
   })
 
   it('aucun message ne montre de code brut', () => {

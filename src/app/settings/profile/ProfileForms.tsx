@@ -34,7 +34,7 @@ import {
 import { PHONE_ERROR_MESSAGE, PHONE_PLACEHOLDER, parsePhoneInput, phoneToInputValue } from '@/lib/phone'
 import { cn } from '@/lib/utils'
 import { FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from './profile-ui'
-import { OFFLINE_INPUT_KEPT, showRetryToast } from './profile-toasts'
+import { showSaveFailedToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
@@ -58,8 +58,8 @@ type SaveRefusal = Exclude<ProfileSaveFailure, { kind: 'retry' }>
 
 /**
  * Enregistrement de sa propre fiche, un champ par envoi. En cas d'échec, on reste sur le
- * formulaire et la saisie est gardée : hors connexion ou erreur serveur, la notification
- * « Réessayer » relance l'envoi (écran 16) ; un refus de la base (contrainte 23514, droit
+ * formulaire et la saisie est gardée : hors connexion (écran 16) ou erreur serveur, la
+ * notification « Réessayer » relance l'envoi ; un refus de la base (contrainte 23514, droit
  * 42501) passe à `onRefused`, avec un message lisible.
  */
 function useProfileSave(field: ProfileField, onSaved: () => void, onRefused: (refusal: SaveRefusal) => void) {
@@ -80,7 +80,7 @@ function useProfileSave(field: ProfileField, onSaved: () => void, onRefused: (re
       busy.current = false
       setSaving(false)
       const failure = classifyProfileSaveError(error, field)
-      if (failure.kind === 'retry') showRetryToast(OFFLINE_INPUT_KEPT, retry)
+      if (failure.kind === 'retry') showSaveFailedToast(failure.offline, retry)
       else onRefused(failure)
       return
     }
@@ -292,7 +292,7 @@ export function NameForm({ layout, onSaved, onCancel }: ProfileFormProps) {
           {input}
           <div className="flex items-start justify-between gap-3">
             {error ? <FieldError id={errorId}>{error}</FieldError> : <span />}
-            <span id={countId} className="shrink-0 text-xs text-muted-foreground">
+            <span id={countId} className="shrink-0 text-xs leading-5 text-muted-foreground">
               {count}
             </span>
           </div>

@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabase'
 import { E2E_ADMINS_KEY, E2E_PREVIOUS_LOGIN_KEY, E2E_PROFILE_KEY, e2eStorageGet, e2eStorageSet, isE2EMode } from '@/lib/e2e'
 import { memberDisplayName, type AppUser } from '@/lib/app-users'
 import { PARIS_TIME_ZONE } from '@/lib/paris-time'
+import { isOfflineError } from '@/lib/network-errors'
 import { PHONE_ERROR_MESSAGE } from '@/lib/phone'
 
 const NBSP = '\u00a0'
@@ -153,14 +154,16 @@ export async function updateOwnProfile(email: string, patch: ProfilePatch): Prom
 }
 
 /**
- * Messages d'un refus de la base, sans code brut. Les contraintes (23514) reprennent les
- * règles du formulaire, que la saisie a déjà passées : le refus signale un écart entre le
- * navigateur et la base, et le message redit la règle.
+ * Messages d'un refus de la base, sans code brut (textes validés par Zoé, BAR-948). Les
+ * contraintes (23514) reprennent les règles du formulaire, que la saisie a déjà passées : le
+ * refus signale un écart entre le navigateur et la base, et le message redit la règle. Pour
+ * le nom, une seule contrainte (`app_users_name_check`) couvre « vide » et « trop long » :
+ * faute de savoir laquelle a échoué, un seul texte pour les deux.
  */
 export const PROFILE_SAVE_MESSAGES = {
   invalid: {
-    name: `Nom refusé${NBSP}: de 1 à ${NAME_MAX_LENGTH} caractères.`,
-    instruments: `Instruments refusés${NBSP}: ${INSTRUMENTS_MAX} au plus, de 1 à ${OTHER_INSTRUMENT_MAX_LENGTH} caractères chacun.`,
+    name: `Le nom doit faire de 1 à ${NAME_MAX_LENGTH} caractères.`,
+    instruments: `Liste refusée${NBSP}: ${INSTRUMENTS_MAX} instruments au plus, de 1 à ${OTHER_INSTRUMENT_MAX_LENGTH} caractères chacun.`,
     phone: PHONE_ERROR_MESSAGE,
   } satisfies Record<ProfileField, string>,
   forbidden: `Modification refusée${NBSP}: vous n’avez pas les droits nécessaires. Si c’est une erreur, parlez-en à un administrateur du groupe.`,
@@ -171,9 +174,13 @@ export const PROFILE_SAVE_MESSAGES = {
  * `classifyPasswordChangeError`) ; la saisie est gardée dans tous les cas :
  * - `field` : message sous le champ, qui reçoit le focus ;
  * - `form` : message général en tête du formulaire ;
- * - `retry` : réseau, serveur, refus inconnu → notification « Réessayer » (écran 16).
+ * - `retry` : réseau, serveur, refus inconnu → notification « Réessayer ». `offline` : hors
+ *   ligne avéré (« Pas de connexion », écran 16) ; sinon, « L'enregistrement n'a pas abouti ».
  */
-export type ProfileSaveFailure = { kind: 'field'; message: string } | { kind: 'form'; message: string } | { kind: 'retry' }
+export type ProfileSaveFailure =
+  | { kind: 'field'; message: string }
+  | { kind: 'form'; message: string }
+  | { kind: 'retry'; offline: boolean }
 
 const errorCode = (error: unknown): unknown =>
   typeof error === 'object' && error !== null && 'code' in error ? (error as { code?: unknown }).code : undefined
@@ -195,7 +202,7 @@ export function classifyProfileSaveError(error: unknown, field: ProfileField): P
     case PROFILE_NOT_UPDATED:
       return { kind: 'form', message: PROFILE_SAVE_MESSAGES.forbidden }
     default:
-      return { kind: 'retry' }
+      return { kind: 'retry', offline: isOfflineError(error) }
   }
 }
 

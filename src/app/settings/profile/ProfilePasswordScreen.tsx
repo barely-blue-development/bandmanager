@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useAuth } from '@/contexts/AuthContext'
 import {
+  PASSWORD_CHANGED_MESSAGE,
   PASSWORD_FIELDS,
   changePassword,
   classifyPasswordChangeError,
@@ -31,7 +32,7 @@ import { cn } from '@/lib/utils'
 import { EditScreen, FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from './profile-ui'
 import { SubmitButton } from './ProfileForms'
 import { PROFILE_PATH, useReturnToProfile, useScrollToTopOnMount } from './profile-return'
-import { OFFLINE_INPUT_KEPT, showRetryToast, showSavedToast } from './profile-toasts'
+import { showSaveFailedToast, showSavedToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
@@ -130,7 +131,7 @@ function PasswordForm({ email }: { email: string }) {
       } else if (failure.kind === 'form') {
         setFormAlert(failure.message)
       } else {
-        showRetryToast(OFFLINE_INPUT_KEPT, retry)
+        showSaveFailedToast(failure.offline, retry)
       }
       setPending(false)
       if (fromDialog) {
@@ -145,7 +146,7 @@ function PasswordForm({ email }: { email: string }) {
     setPending(false)
     setConfirmOpen(false)
     returnToProfile()
-    showSavedToast('Mot de passe changé')
+    showSavedToast(PASSWORD_CHANGED_MESSAGE)
   }
 
   /** « Réessayer » (écran 16) : relance l'envoi avec la saisie du moment, après les mêmes contrôles. */
@@ -247,7 +248,10 @@ function PasswordForm({ email }: { email: string }) {
         >
           <AlertDialogHeader>
             <AlertDialogTitle>Changer le mot de passe{NBSP}?</AlertDialogTitle>
-            <AlertDialogDescription>Vous utiliserez le nouveau mot de passe à votre prochaine connexion.</AlertDialogDescription>
+            {/* Auth ferme les sessions des autres appareils au changement : on l'annonce avant (Zoé, BAR-948). */}
+            <AlertDialogDescription>
+              Vous utiliserez le nouveau mot de passe à votre prochaine connexion. Vos autres appareils seront déconnectés.
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={pending}>Annuler</AlertDialogCancel>

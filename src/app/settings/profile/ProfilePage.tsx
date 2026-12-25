@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAuth } from '@/contexts/AuthContext'
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '@/hooks/useMediaQuery'
-import { memberDisplayName } from '@/lib/app-users'
+import { memberDisplayName, roleLabel } from '@/lib/app-users'
 import { getStoredBandName } from '@/lib/group-settings'
 import { memberColorName } from '@/lib/member-colors'
 import { formatPhoneForDisplay } from '@/lib/phone'
@@ -86,7 +86,7 @@ function LoadableValue<T>({ state, children }: { state: Loadable<T>; children: (
   if (state.status === 'loading') {
     return (
       <>
-        <Skeleton className="h-4 w-20" aria-hidden="true" />
+        <Skeleton className="my-0.5 h-4 w-20" aria-hidden="true" />
         <span className="sr-only">Chargement…</span>
       </>
     )
@@ -207,21 +207,26 @@ export function ProfilePage() {
     )
   }
 
-  const colorHelp = (
-    <>
-      {color ? 'Couleur attribuée par un administrateur.' : 'Aucune couleur pour l’instant. Un administrateur peut vous en attribuer une.'}
-      {isAdmin && (
-        <>
-          {' '}
-          {color ? 'Vous pouvez la changer dans ' : 'Vous pouvez en attribuer une dans '}
-          <Link to="/settings/users" className={INLINE_LINK} data-testid="profile-color-users-link">
-            Utilisateurs
-          </Link>
-          .
-        </>
-      )}
-    </>
+  // Aide de la couleur (spec § 2 ; admin sans couleur : texte de Zoé, BAR-948).
+  const usersLink = (
+    <Link to="/settings/users" className={INLINE_LINK} data-testid="profile-color-users-link">
+      Utilisateurs
+    </Link>
   )
+  let colorHelp: ReactNode
+  if (color) {
+    colorHelp = isAdmin ? (
+      <>Couleur attribuée par un administrateur. Vous pouvez la changer dans {usersLink}.</>
+    ) : (
+      'Couleur attribuée par un administrateur.'
+    )
+  } else {
+    colorHelp = isAdmin ? (
+      <>Aucune couleur pour l’instant. Vous pouvez vous en attribuer une dans {usersLink}.</>
+    ) : (
+      'Aucune couleur pour l’instant. Un administrateur peut vous en attribuer une.'
+    )
+  }
 
   return (
     <div className="space-y-6" data-testid="profile-page">
@@ -249,7 +254,7 @@ export function ProfilePage() {
           {bandName ? <span className="truncate text-foreground">{bandName}</span> : <span>Non renseigné</span>}
         </ReadOnlyRow>
         <ReadOnlyRow label="Rôle" testId="profile-row-role">
-          <Badge variant={isAdmin ? 'default' : 'secondary'}>{isAdmin ? 'Administrateur' : 'Membre'}</Badge>
+          <Badge variant={isAdmin ? 'default' : 'secondary'}>{roleLabel(appUser.role)}</Badge>
         </ReadOnlyRow>
       </ProfileSectionBlock>
 
@@ -294,9 +299,10 @@ export function ProfilePage() {
         <ReadOnlyRow label="Connexion" testId="profile-row-sign-in">
           <SignInMethodValue methods={methods} />
         </ReadOnlyRow>
-        <ReadOnlyRow label="Connexion précédente" testId="profile-row-previous-login">
+        {/* Empilée comme l'e-mail : « Aujourd’hui, 9 h 05 » ne tient pas à côté du libellé à 375 px (Susan, BAR-947). */}
+        <StackedRow label="Connexion précédente" testId="profile-row-previous-login">
           <LoadableValue state={previousLogin}>{(iso) => formatPreviousLogin(iso)}</LoadableValue>
-        </ReadOnlyRow>
+        </StackedRow>
         {methods.email && (
           <EditableRow
             ref={rowRef('password')}

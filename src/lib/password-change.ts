@@ -12,6 +12,7 @@
 import { isAuthError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
+import { isOfflineError } from '@/lib/network-errors'
 
 /** Longueur minimale (A3), alignée sur le réglage Auth « longueur minimale » (BAR-842). */
 export const PASSWORD_MIN_LENGTH = 8
@@ -57,13 +58,14 @@ export function validatePasswordChange({ current, next, confirm }: PasswordChang
  * Refus du serveur, traduit pour l'écran :
  * - `field` : message sous un champ (le focus y va) ;
  * - `form` : message général en tête du formulaire (écran 14 bis) ;
- * - `retry` : hors connexion, erreur serveur ou refus inconnu → notification « Réessayer » (écran 16).
+ * - `retry` : hors connexion, erreur serveur ou refus inconnu → notification « Réessayer ».
+ *   `offline` : hors ligne avéré (écran 16) ; sinon, « L'enregistrement n'a pas abouti ».
  * La saisie est gardée dans tous les cas.
  */
 export type PasswordChangeFailure =
   | { kind: 'field'; field: Exclude<PasswordField, 'confirm'>; message: string }
   | { kind: 'form'; message: string }
-  | { kind: 'retry' }
+  | { kind: 'retry'; offline: boolean }
 
 /**
  * Le message affiché dépend du code d'erreur d'Auth, jamais de son texte : sans mot de
@@ -92,8 +94,14 @@ export function classifyPasswordChangeError(error: unknown): PasswordChangeFailu
       return { kind: 'form', message: PASSWORD_MESSAGES.reauthenticationNeeded }
   }
   if (status === 429) return { kind: 'form', message: PASSWORD_MESSAGES.rateLimited }
-  return { kind: 'retry' }
+  return { kind: 'retry', offline: isOfflineError(error) }
 }
+
+/**
+ * Notification après le changement (Zoé, BAR-948) : Supabase Auth ferme aussi les sessions
+ * des autres appareils quand le mot de passe change (`LogoutAllExceptMe`, BAR-844).
+ */
+export const PASSWORD_CHANGED_MESSAGE = 'Mot de passe changé. Vos autres appareils sont déconnectés.'
 
 /** Change le mot de passe du compte connecté. Lève l'erreur d'Auth telle quelle. */
 export async function changePassword(current: string, next: string): Promise<void> {

@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   getPushNotificationStatus: vi.fn(),
   showSavedToast: vi.fn(),
   showRetryToast: vi.fn(),
+  showSaveFailedToast: vi.fn(),
 }))
 
 const auth = vi.hoisted(() => ({
@@ -49,11 +50,11 @@ vi.mock('../profile-toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../profile-toasts')>()),
   showSavedToast: mocks.showSavedToast,
   showRetryToast: mocks.showRetryToast,
+  showSaveFailedToast: mocks.showSaveFailedToast,
 }))
 
 import { formatPreviousLogin } from '@/lib/profile'
 import { ProfileRoutes } from '../ProfileRoutes'
-import { OFFLINE_INPUT_KEPT } from '../profile-toasts'
 
 const MAX: TestAppUser = {
   email: 'max@exemple.fr',
@@ -205,6 +206,23 @@ describe('Page Profil (écrans 01 à 03)', () => {
     expect(screen.getByText('Page Utilisateurs')).toBeInTheDocument()
   })
 
+  it('administrateur sans couleur : il peut s’en attribuer une dans Utilisateurs (Zoé, BAR-948)', async () => {
+    auth.isAdmin = true
+    auth.appUser = { ...MAX, role: 'admin', color: null }
+    renderProfile()
+    // Lignes chargées à part : le test finit une fois leurs réponses arrivées.
+    await waitFor(() => expect(row('previous-login')).not.toHaveTextContent('Chargement…'))
+    await waitFor(() => expect(row('notifications')).not.toHaveTextContent('Chargement…'))
+
+    expect(row('color')).toHaveTextContent('Non attribuée')
+    expect(row('color')).toHaveAccessibleDescription(
+      loose('Aucune couleur pour l’instant. Vous pouvez vous en attribuer une dans Utilisateurs.')
+    )
+    // Pas de « Un administrateur peut vous en attribuer une » : c'est lui, l'administrateur.
+    expect(screen.queryByText(/Un administrateur peut/)).not.toBeInTheDocument()
+    expect(screen.getByTestId('profile-color-users-link')).toHaveAttribute('href', '/settings/users')
+  })
+
   it('une donnée qui manque affiche « Indisponible », le reste de la page aussi s’affiche', async () => {
     mocks.fetchPreviousLogin.mockRejectedValue(new Error('réseau'))
     mocks.getPushNotificationStatus.mockRejectedValue(new Error('réseau'))
@@ -304,16 +322,33 @@ describe('Nom affiché (écrans 07, 08, 06 et 16)', () => {
     await user.type(input, 'Maxou')
     await user.click(screen.getByTestId('profile-name-save'))
 
-    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(OFFLINE_INPUT_KEPT, expect.any(Function)))
+    // Hors ligne avéré : « Pas de connexion » (écran 16).
+    await waitFor(() => expect(mocks.showSaveFailedToast).toHaveBeenCalledWith(true, expect.any(Function)))
     expect(screen.getByTestId('profile-name-input')).toHaveValue('Maxou')
     expect(screen.getByTestId('profile-name-save')).toBeEnabled()
 
-    const retry = mocks.showRetryToast.mock.calls[0][1] as () => void
+    const retry = mocks.showSaveFailedToast.mock.calls[0][1] as () => void
     await act(async () => retry())
 
     await waitFor(() => expect(screen.getByTestId('profile-page')).toBeInTheDocument())
     expect(mocks.updateOwnProfile).toHaveBeenCalledTimes(2)
     expect(mocks.updateOwnProfile).toHaveBeenLastCalledWith(MAX.email, { name: 'Maxou' })
+  })
+
+  it('erreur serveur : « n’a pas abouti », pas « Pas de connexion » ; la saisie est gardée (Zoé, BAR-948)', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.updateOwnProfile.mockRejectedValueOnce({ code: '', message: 'Internal Server Error', details: null, hint: null })
+    renderProfile('/settings/profile/name')
+
+    const input = screen.getByTestId('profile-name-input')
+    await user.clear(input)
+    await user.type(input, 'Maxou')
+    await user.click(screen.getByTestId('profile-name-save'))
+
+    await waitFor(() => expect(mocks.showSaveFailedToast).toHaveBeenCalledWith(false, expect.any(Function)))
+    expect(screen.getByTestId('profile-name-input')).toHaveValue('Maxou')
+    expect(screen.queryByTestId('profile-page')).not.toBeInTheDocument()
   })
 })
 
@@ -430,12 +465,12 @@ describe('Refus de la base (BAR-842) : messages lisibles, saisie gardée', () =>
     await user.type(input, 'Maxou')
     await user.click(screen.getByTestId('profile-name-save'))
 
-    expect(await screen.findByText('Nom refusé : de 1 à 40 caractères.')).toBeInTheDocument()
+    expect(await screen.findByText('Le nom doit faire de 1 à 40 caractères.')).toBeInTheDocument()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveFocus()
     expect(input).toHaveValue('Maxou')
     expect(screen.queryByText(/23514/)).not.toBeInTheDocument()
-    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+    expect(mocks.showSaveFailedToast).not.toHaveBeenCalled()
     expect(screen.queryByTestId('profile-page')).not.toBeInTheDocument()
     // Journal : code et message seulement, jamais le détail (e-mail, téléphone).
     expect(console.error).toHaveBeenCalledWith('[Profil] enregistrement impossible', {
@@ -460,7 +495,7 @@ describe('Refus de la base (BAR-842) : messages lisibles, saisie gardée', () =>
     ).toBeInTheDocument()
     expect(input).toHaveAttribute('aria-invalid', 'true')
     expect(input).toHaveFocus()
-    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+    expect(mocks.showSaveFailedToast).not.toHaveBeenCalled()
   })
 
   it('23514 sur les instruments : message général en tête du formulaire', async () => {
@@ -472,9 +507,9 @@ describe('Refus de la base (BAR-842) : messages lisibles, saisie gardée', () =>
     await user.click(screen.getByTestId('profile-instruments-save'))
 
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Instruments refusés : 10 au plus, de 1 à 30 caractères chacun.')
+    expect(alert).toHaveTextContent('Liste refusée : 10 instruments au plus, de 1 à 30 caractères chacun.')
     expect(screen.getByTestId('profile-instrument-basse')).toHaveAttribute('aria-pressed', 'true')
-    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+    expect(mocks.showSaveFailedToast).not.toHaveBeenCalled()
   })
 
   it('42501 : message général, sans « Réessayer » ; il disparaît au prochain envoi', async () => {
@@ -495,7 +530,7 @@ describe('Refus de la base (BAR-842) : messages lisibles, saisie gardée', () =>
     expect(alert).not.toHaveTextContent(/42501/)
     expect(input).not.toHaveAttribute('aria-invalid')
     expect(input).toHaveValue('Maxou')
-    expect(mocks.showRetryToast).not.toHaveBeenCalled()
+    expect(mocks.showSaveFailedToast).not.toHaveBeenCalled()
 
     await user.click(screen.getByTestId('profile-name-save'))
     await waitFor(() => expect(screen.getByTestId('profile-page')).toBeInTheDocument())

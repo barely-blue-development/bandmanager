@@ -14,6 +14,7 @@ vi.mock('@/lib/supabase', () => ({
 }))
 
 import {
+  PASSWORD_CHANGED_MESSAGE,
   PASSWORD_MESSAGES,
   changePassword,
   classifyPasswordChangeError,
@@ -101,12 +102,17 @@ describe('classifyPasswordChangeError : chaque code d’erreur → son message',
   })
 
   it.each([
-    ['hors connexion', new AuthRetryableFetchError('Failed to fetch', 0)],
-    ['erreur serveur', new AuthApiError('Internal error', 500, 'unexpected_failure')],
-    ['session absente', new AuthSessionMissingError()],
-    ['erreur inconnue', new Error('boom')],
-  ])('%s : notification « Réessayer » (écran 16)', (_label, error) => {
-    expect(classifyPasswordChangeError(error)).toEqual({ kind: 'retry' })
+    ['hors connexion', new AuthRetryableFetchError('Failed to fetch', 0), true],
+    ['passerelle indisponible (503)', new AuthRetryableFetchError('Service Unavailable', 503), false],
+    ['erreur serveur', new AuthApiError('Internal error', 500, 'unexpected_failure'), false],
+    ['session absente', new AuthSessionMissingError(), false],
+    ['erreur inconnue', new Error('boom'), false],
+  ])('%s : notification « Réessayer », « Pas de connexion » seulement hors ligne avéré', (_label, error, offline) => {
+    expect(classifyPasswordChangeError(error)).toEqual({ kind: 'retry', offline })
+  })
+
+  it('après le changement, la notification annonce la fin des autres sessions (Zoé, BAR-948)', () => {
+    expect(PASSWORD_CHANGED_MESSAGE).toBe('Mot de passe changé. Vos autres appareils sont déconnectés.')
   })
 })
 
