@@ -20,6 +20,8 @@ export default async function globalSetup() {
     const page = await browser.newPage()
     width = await page.evaluate(() => {
       const context = document.createElement('canvas').getContext('2d')
+      // Pas de canvas 2D (jamais vu) : NaN, que le test `=== 0` laisse passer. Exprès : on ne
+      // bloque que le cas connu (aucune police), pas un navigateur qu'on ne sait pas mesurer.
       if (!context) return Number.NaN
       context.font = '16px sans-serif'
       return context.measureText('Band Manager').width
@@ -35,7 +37,7 @@ export default async function globalSetup() {
         'Sans police, il ignore la saisie (fill, type, press) : les tests qui remplissent un champ',
         'échouent après 30 s, sans rapport avec le code (BAR-1019).',
         'Dans un run d’agent, chargez les bibliothèques ET les polices de Chromium :',
-        '  bash scripts/playwright-userland-deps.sh   # une fois par conteneur',
+        '  bash scripts/playwright-userland-deps.sh   # une fois par run (HOME propre au run)',
         '  source ~/.cache/pw-userland/env.sh         # pose LD_LIBRARY_PATH et FONTCONFIG_FILE',
         // Titre exact de la section, apostrophe droite comprise, pour la retrouver par recherche.
         "Voir GUIDE.md, section « Tests E2E (Playwright) dans un run d'agent ».",

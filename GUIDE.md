@@ -620,10 +620,15 @@ Le conteneur de run n'a ni les bibliothèques système de Chromium ni **aucune p
 
 ```sh
 env -u NODE_ENV npm ci                     # avec les dépendances de dev (Playwright)
-bash scripts/playwright-userland-deps.sh   # une fois par conteneur : bibliothèques ET polices
+bash scripts/playwright-userland-deps.sh   # une fois par run : bibliothèques ET polices
 source ~/.cache/pw-userland/env.sh         # dans chaque shell : LD_LIBRARY_PATH ET FONTCONFIG_FILE
 npx playwright test e2e/profile.spec.ts --reporter=list
 ```
+
+- **Une fois par run, pas par conteneur** : `HOME` est propre à chaque run (`/tmp/paperclip-ai-…`),
+  donc le cache `~/.cache/pw-userland` ne passe pas d'un run à l'autre. Relancez le script à chaque
+  run (20 s à 1 min). La ligne `rm: cannot remove '/var/cache/apt/archives/partial/*.deb':
+  Permission denied` est sans effet : seule compte la dernière, `OK : … paquets extraits`.
 
 - **Ne posez jamais `LD_LIBRARY_PATH` seul**, par exemple vers des bibliothèques extraites à la
   main dans `/tmp` par un autre run. Chromium démarre, mais sans aucune police. Il ignore alors
@@ -653,7 +658,7 @@ et les agents n'ont pas root : `npx playwright install --with-deps` échoue. Le 
 dans `~/.cache/pw-userland`, sans rien installer dans le système (BAR-273).
 
 ```sh
-# 1. Une fois par conteneur (~1 min, réutilisé ensuite tant que le cache existe)
+# 1. Une fois par run (~1 min ; HOME est propre au run, voir la section précédente)
 bash scripts/playwright-userland-deps.sh
 # 2. Dans chaque shell qui lance Chromium
 source ~/.cache/pw-userland/env.sh
