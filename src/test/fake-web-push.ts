@@ -60,7 +60,8 @@ export function installFakeWebPush({
   vi.stubGlobal('Notification', { permission: 'granted', requestPermission: vi.fn(async () => 'granted') })
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { ready: Promise.resolve({ pushManager }) },
+    // `getRegistration` : désabonnement local de « tous les appareils » (BAR-843).
+    value: { ready: Promise.resolve({ pushManager }), getRegistration: vi.fn(async () => ({ pushManager })) },
   })
 
   const invoke = vi.fn(async (name: string, { body }: { body: InvokeBody }) => {
@@ -86,7 +87,7 @@ export function installFakeWebPush({
 export function makeServiceWorkerSilent() {
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { ready: new Promise(() => {}) },
+    value: { ready: new Promise(() => {}), getRegistration: vi.fn(async () => undefined) },
   })
 }
 

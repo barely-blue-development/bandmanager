@@ -35,10 +35,10 @@ const GmailCallback = lazyNamedPage(
 
 // Settings
 const SettingsLayout = lazyNamedPage(() => import('./app/settings/SettingsLayout'), 'SettingsLayout')
-const SettingsProfilePage = lazyNamedPage(
-  () => import('./app/settings/SettingsProfilePage'),
-  'SettingsProfilePage'
-)
+// Profil (BAR-843) : la page et ses écrans d'édition dans un même chunk.
+const loadProfile = () => import('./app/settings/profile')
+const SettingsProfileRoutes = lazyNamedPage(loadProfile, 'ProfileRoutes')
+const SettingsProfilePage = lazyNamedPage(loadProfile, 'ProfilePage')
 const SettingsNotificationsPage = lazyNamedPage(
   () => import('./app/settings/SettingsNotificationsPage'),
   'SettingsNotificationsPage'
@@ -128,7 +128,7 @@ export function App() {
               <Route path="settings" element={<SettingsLayout />}>
                 {/* Default: on desktop, show profile. On mobile, the sidebar is the landing */}
                 <Route index element={<SettingsDefaultRedirect />} />
-                <Route path="profile" element={<SettingsProfilePage />} />
+                <Route path="profile/*" element={<SettingsProfileRoutes />} />
                 <Route path="group" element={<SettingsGroupPage />} />
                 <Route path="notifications" element={<SettingsNotificationsPage />} />
                 <Route path="locale" element={<SettingsLocalePage />} />

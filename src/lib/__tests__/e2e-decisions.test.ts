@@ -7,16 +7,19 @@ import {
   E2E_ANONYMOUS_IDS,
   E2E_DECISIONS_KEY,
   E2E_LOT6_IDS,
+  E2E_NOMINATIVE_OPEN_ID,
   E2E_OVERDUE_DEADLINE,
   e2eAddVersion,
   e2eCastAnonymousBallot,
   e2eCastBallot,
+  e2eCastNominativeVote,
   e2eCloseAnonymous,
   e2eClosePreference,
   e2eCreateDecision,
   e2eListParticipations,
   e2eListVoters,
   e2eReadableVotes,
+  e2eRetractVote,
   readE2EDecisions,
   seedE2EDecisions,
   writeE2EDecisions,
@@ -490,6 +493,71 @@ describe('harnais E2E : close_decision anonyme (BAR-412)', () => {
 
   it('décision inconnue : decision_not_found', () => {
     expect(refus(() => e2eCloseAnonymous('inconnue'))).toEqual({ code: 'P0002', message: 'decision_not_found' })
+  })
+})
+
+describe('harnais E2E : Pour / Contre nominatif (BAR-1003)', () => {
+  const id = E2E_NOMINATIVE_OPEN_ID
+  const TITRE = 'On achète un nouvel ampli ?'
+  /** Mes bulletins sur une décision, dans la forme lue par l'écran (`listDecisionVotes`). */
+  const mesBulletins = (decisionId = id) =>
+    readE2EDecisions()
+      .votes.filter((v) => v.decision_id === decisionId)
+      .map(({ voter_email, user_id, version_id, vote, choice }) => ({ voter_email, user_id, version_id, vote, choice }))
+  /** Ligne attendue pour le membre connecté du harnais (`getE2EUser`), sur la V1. */
+  const bulletin = (vote: string | null, choice: Json | null, decisionId = id) => ({
+    voter_email: MOI,
+    user_id: '00000000-0000-0000-0000-000000000001',
+    version_id: v1(decisionId),
+    vote,
+    choice,
+  })
+
+  it('amorce : une décision ouverte, nominative, sans échéance ni vote, au titre unique', () => {
+    const db = seedE2EDecisions()
+    expect(db.decisions.find((x) => x.id === id)).toMatchObject({
+      id: 'e2e-pour',
+      title: TITRE,
+      vote_system: 'approve_reject',
+      privacy: 'nominative',
+      subject: 'question',
+      status: 'open',
+      // Pas d'échéance : l'état ne dépend pas du jour où la spec tourne (BAR-215).
+      deadline: null,
+    })
+    expect(db.versions.filter((v) => v.decision_id === id).map((v) => v.id)).toEqual([v1(id)])
+    for (const rows of [db.options, db.votes, db.results, db.participations ?? []]) {
+      expect(rows.filter((r) => r.decision_id === id)).toEqual([])
+    }
+    // Les specs retrouvent une carte par son titre (correspondance partielle) : aucun autre titre
+    // amorcé ne contient celui-ci, et il n'en contient aucun.
+    for (const other of db.decisions.filter((x) => x.id !== id)) {
+      expect(other.title.includes(TITRE) || TITRE.includes(other.title), other.id).toBe(false)
+    }
+  })
+
+  it('e2eCastNominativeVote : un bulletin par membre, le changement de vote remplace la ligne', () => {
+    e2eCastNominativeVote(id, v1(id), 'approve')
+    expect(mesBulletins()).toEqual([bulletin('approve', null)])
+    e2eCastNominativeVote(id, v1(id), 'reject')
+    expect(mesBulletins()).toEqual([bulletin('reject', null)])
+  })
+
+  it('retrait (e2eRetractVote) puis nouveau vote : la ligne revient, les autres décisions sont intactes', () => {
+    const choix = { options: [o('e2e-choix', 2)] }
+    e2eCastBallot('e2e-choix', v1('e2e-choix'), choix)
+    e2eCastNominativeVote(id, v1(id), 'abstain')
+    e2eRetractVote(id)
+    expect(mesBulletins()).toEqual([])
+    e2eCastNominativeVote(id, v1(id), 'approve')
+    expect(mesBulletins()).toEqual([bulletin('approve', null)])
+    expect(mesBulletins('e2e-choix')).toEqual([bulletin(null, choix, 'e2e-choix')])
+  })
+
+  it('e2eCastBallot (lot 3) inchangé : bulletin sans valeur Pour / Contre, remplacé d’un coup', () => {
+    e2eCastBallot('e2e-choix', v1('e2e-choix'), { options: [o('e2e-choix', 1)] })
+    e2eCastBallot('e2e-choix', v1('e2e-choix'), { options: [o('e2e-choix', 3)] })
+    expect(mesBulletins('e2e-choix')).toEqual([bulletin(null, { options: [o('e2e-choix', 3)] }, 'e2e-choix')])
   })
 })
 
