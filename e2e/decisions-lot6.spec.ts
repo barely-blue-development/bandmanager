@@ -408,4 +408,75 @@ test.describe('Décisions lot 6 — Mentions, Classer, Élimination (E2E mode, 3
       await expect(how).toContainText(/mention|point|tour/i)
     }
   })
+
+  // BAR-940 / BAR-956 : liste des votants (decision_voters) illisible. La panne est posée avant
+  // le chargement (`addInitScript`) et levée par `evaluate`, sans recharger la page.
+  test.describe('Participation inconnue si decision_voters échoue (BAR-940)', () => {
+    const setVotersFault = (on: boolean) => {
+      ;(window as unknown as { __e2eVotersFault?: boolean }).__e2eVotersFault = on || undefined
+    }
+
+    test('Fiche : erreur et « Réessayer » sans compteur, puis la vraie participation revient', async ({ page }) => {
+      await openDecision(page, IDS.rankingVoted, 'Ordre de la setlist acoustique')
+      await expect(page.getByTestId('participation-count')).toContainText('2/5')
+
+      await page.addInitScript(setVotersFault, true)
+      await page.reload()
+      const error = page.getByTestId('decision-participation-error')
+      await expect(error).toContainText("Impossible d'afficher la participation.")
+      await expect(page.getByTestId('participation-count')).toHaveCount(0)
+      await expect(page.locator('main')).not.toContainText(/\d+\/\d+ ont voté/)
+      await expect(page.locator('main')).not.toContainText('En attente')
+      const retry = error.getByRole('button', { name: 'Réessayer' })
+      const box = await retry.boundingBox()
+      expect(box!.height).toBeGreaterThanOrEqual(44)
+      await expectNoHorizontalScroll(page)
+
+      // Panne toujours active : l'erreur reste, aucun chiffre inventé.
+      await retry.click()
+      await expect(error).toContainText("Impossible d'afficher la participation.")
+      await expect(page.getByTestId('participation-count')).toHaveCount(0)
+
+      await page.evaluate(setVotersFault, false)
+      await retry.click()
+      await expect(page.getByTestId('participation-count')).toContainText('2/5')
+      await expect(error).toHaveCount(0)
+      await expect(page.locator('main')).toContainText('En attente')
+    })
+
+    test('Nouvelle version et clôture : avertissements sans chiffre', async ({ page }) => {
+      await page.addInitScript(setVotersFault, true)
+      await openDecision(page, IDS.rankingVoted, 'Ordre de la setlist acoustique')
+      await expect(page.getByTestId('decision-participation-error')).toBeVisible()
+
+      await page.getByTestId('add-version').click()
+      const warning = page.getByTestId('version-votes-reset-warning')
+      await expect(warning).toContainText('Les membres qui ont déjà voté devront revoter.')
+      await expect(warning).not.toContainText(/\d/)
+      await page.getByRole('button', { name: 'Publier la version 2' }).click()
+      const confirm = page.getByRole('alertdialog')
+      await expect(confirm).toContainText('Remettre les votes à zéro ?')
+      await expect(confirm).toContainText('Les votes déjà exprimés seront effacés.')
+      await confirm.getByRole('button', { name: 'Annuler' }).click()
+
+      await page.goto(`/decisions/${IDS.rankingVoted}?__e2e`)
+      await page.getByRole('button', { name: "Plus d'actions" }).click()
+      await page.getByRole('menuitem', { name: 'Clôturer' }).click()
+      await expect(page.getByRole('alertdialog')).toContainText(
+        "Impossible de vérifier qui n'a pas encore voté. Clôturer quand même ?"
+      )
+    })
+
+    test('Liste : pas de compteur sur les cartes lot 6 nominatives ouvertes, les autres le gardent', async ({
+      page,
+    }) => {
+      await page.addInitScript(setVotersFault, true)
+      await page.goto('/decisions?__e2e')
+      const card = (title: string) => page.locator('a').filter({ hasText: title })
+      await expect(card('Ordre de la setlist acoustique')).toBeVisible()
+      await expect(card('Ordre de la setlist acoustique')).not.toContainText('ont voté')
+      await expect(card('Salle de la soirée de lancement')).not.toContainText('ont voté')
+      await expect(page.locator('main a').filter({ hasText: 'ont voté' }).first()).toBeVisible()
+    })
+  })
 })
