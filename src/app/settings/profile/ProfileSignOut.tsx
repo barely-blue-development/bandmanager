@@ -20,7 +20,6 @@ import { isOfflineError } from '@/lib/network-errors'
 import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
 import {
   SIGN_OUT_EVERYWHERE_MESSAGES,
-  SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
   SIGN_OUT_FAILED_MESSAGE,
   SIGN_OUT_SERVER_FAILED_MESSAGE,
 } from '@/lib/sign-out-messages'
@@ -50,13 +49,14 @@ function nothingChangedFailure(error: unknown, offlineMessage: string, serverMes
  * Échec de « Se déconnecter de tous les appareils ». Aux étapes `push` et `local`, le texte dit
  * ce qui est fait, puis ce qui reste à faire. À l'étape `others`, rien n'a changé. Une erreur
  * inattendue (module non chargé…) survient avant toute déconnexion : on la traite comme `others`.
+ * Hors coupure avérée, c'est le texte serveur de « Se déconnecter », mot pour mot (Zoé, BAR-999).
  */
 function signOutEverywhereFailure(error: unknown): Failure {
   if (error instanceof SignOutEverywhereError && error.step !== 'others') {
     return { message: SIGN_OUT_EVERYWHERE_MESSAGES[error.step], icon: CircleAlert }
   }
   const reason = error instanceof SignOutEverywhereError ? error.reason : error
-  return nothingChangedFailure(reason, SIGN_OUT_EVERYWHERE_MESSAGES.others, SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE)
+  return nothingChangedFailure(reason, SIGN_OUT_EVERYWHERE_MESSAGES.others, SIGN_OUT_SERVER_FAILED_MESSAGE)
 }
 
 export function ProfileSignOut() {
