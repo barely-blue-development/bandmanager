@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 
 // BAR-1003 : vote Pour / Contre nominatif, « Retirer mon vote » → « Annuler » → « Vote rétabli ».
+// BAR-1014 : « Annuler » ne vaut que sur la fiche, la notification se ferme quand on la quitte.
 // Données : harnais `?__e2e` (src/lib/e2e-decisions.ts), décision `e2e-pour`, sans échéance.
 // Le test Vitest de toast.test.tsx (BAR-975) couvre le même correctif sans navigateur. Ici, le
 // focus rendu par Radix et les minuteurs des notifications tournent dans Chromium.
@@ -89,5 +90,36 @@ test.describe('Décisions — vote Pour / Contre nominatif (E2E mode)', () => {
     await expect(restored).toBeVisible()
     await page.clock.runFor(100)
     await expect(restored).toBeHidden()
+  })
+
+  test('« Retirer mon vote » puis « Retour aux décisions » : la notification se ferme avec la fiche, le vote reste retiré (BAR-1014)', async ({
+    page,
+  }) => {
+    await page.goto(`/decisions/${DECISION.id}?__e2e`)
+    const heading = page.getByRole('heading', { name: DECISION.title })
+    await expect(heading).toBeVisible()
+    const status = page.getByTestId('my-vote-status')
+    await page.getByRole('group', { name: 'Ton vote' }).getByRole('button', { name: 'Approuver' }).tap()
+    await expect(status).toHaveText('Ton vote : Approuver')
+
+    // Horloge figée : sans le correctif, rien ne fermerait la notification pendant tout le parcours
+    // (sur dev, « Annuler » était encore proposé sur la fiche rouverte, vérifié le 25/12).
+    await freezeClock(page)
+    await page.getByRole('button', { name: 'Retirer mon vote' }).tap()
+    const removed = page.getByTestId('toast').filter({ hasText: 'Vote retiré' })
+    await expect(removed).toBeVisible()
+    expect(await harnessVotes(page)).toEqual([])
+
+    await page.getByRole('button', { name: 'Retour aux décisions' }).tap()
+    const card = page.getByRole('link', { name: DECISION.title })
+    await expect(card).toBeVisible()
+    await expect(removed).toHaveCount(0)
+
+    await card.tap()
+    await expect(heading).toBeVisible()
+    await expect(status).toHaveText("Tu n'as pas encore voté.")
+    await expect(removed).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Annuler' })).toHaveCount(0)
+    expect(await harnessVotes(page)).toEqual([])
   })
 })
