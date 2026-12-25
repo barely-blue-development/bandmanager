@@ -180,7 +180,7 @@ export function useDecisionBallot({
           if (isBallotEmpty(next.ballot)) await deleteDecisionVote(decisionId, userId, versionId)
           else await castDecisionBallot(decisionId, versionId, next.ballot)
         } catch (err) {
-          const refusal = refusDecision(err) ?? undefined
+          const refusal = refusDecision(err, system) ?? undefined
           // Un tap arrivé pendant cet envoi est construit sur celui-ci : il le contient. On le
           // garde pour « Réessayer », qui renverra donc les deux réponses d'un coup.
           const latest = wanted.current ?? next
@@ -209,7 +209,7 @@ export function useDecisionBallot({
       setSavingOption(null)
     }
     if (reload) onChanged?.()
-  }, [decisionId, userId, versionId, onChanged])
+  }, [decisionId, userId, versionId, system, onChanged])
 
   const answer = useCallback(
     (optionId: string, next: Ballot) => {
@@ -255,7 +255,7 @@ export function useDecisionBallot({
       toast({ title: hasVote ? 'Vote modifié' : 'Vote enregistré' })
       onChanged?.()
     } catch (err) {
-      const refusal = refusDecision(err) ?? undefined
+      const refusal = refusDecision(err, system) ?? undefined
       // Le bulletin composé reste à l'écran (parcours de Zoé BAR-875, lot 6) : seul le message change.
       setFailure({ action: 'vote', refusal, offline: messageErreurDecision(err) === MESSAGE_RESEAU })
       if (votesFermes(refusal)) onChanged?.()
@@ -263,7 +263,7 @@ export function useDecisionBallot({
       busy.current = false
       setPending(null)
     }
-  }, [decisionId, userId, versionId, progress.complete, draft, confirmed, hasVote, onChanged])
+  }, [decisionId, userId, versionId, system, progress.complete, draft, confirmed, hasVote, onChanged])
 
   const remove = useCallback(async () => {
     if (busy.current || !decisionId || !userId || !hasVote) return
@@ -283,7 +283,7 @@ export function useDecisionBallot({
       toast({ title: 'Vote retiré' })
       onChanged?.()
     } catch (err) {
-      const refusal = refusDecision(err) ?? undefined
+      const refusal = refusDecision(err, system) ?? undefined
       setFailure({ action: 'remove', refusal })
       if (votesFermes(refusal)) onChanged?.()
     } finally {

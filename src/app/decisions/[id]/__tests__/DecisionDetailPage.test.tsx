@@ -603,7 +603,7 @@ describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879
     // BAR-940 : ni compteur ni « En attente » inventés, mais l'erreur et « Réessayer ».
     expect(screen.queryByTestId('participation-count')).toBeNull()
     expect(screen.queryByTestId('pending-names')).toBeNull()
-    expect(screen.getByTestId('decision-participation-error')).toHaveTextContent("Impossible d'afficher la participation.")
+    expect(screen.getByTestId('decision-participation-error')).toHaveTextContent("Participation indisponible pour l'instant.")
     expect(within(screen.getByTestId('decision-participation-error')).getByRole('button', { name: 'Réessayer' })).toBeEnabled()
     // Le reste de la fiche ne bouge pas : ton vote et « Résultat affiché après la clôture. ».
     expect(screen.getByTestId('my-ranking')).toBeInTheDocument()
@@ -629,6 +629,56 @@ describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879
       await userEvent.setup().click(within(block).getByRole('button', { name: 'Réessayer' }))
       expect(await screen.findByTestId('participation-count')).toHaveTextContent('3/3 ont voté')
       expect(screen.queryByTestId('decision-participation-error')).toBeNull()
+    })
+
+    it('carte Participation : le message et « Réessayer » (44 px) remplacent compteur, barre et avatars, dans la carte (BAR-941)', async () => {
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      const card = await screen.findByRole('region', { name: 'Participation' })
+      // Lecteur d'écran : le message est dans la carte (`role="alert"`), pas dans une notification.
+      const alert = within(card).getByRole('alert')
+      expect(alert).toHaveTextContent("Participation indisponible pour l'instant.")
+      expect(within(alert).getByRole('button', { name: 'Réessayer' })).toHaveClass('min-h-11')
+      expect(within(card).queryByRole('progressbar')).toBeNull()
+      expect(within(card).queryByTestId('participation-count')).toBeNull()
+      // La ligne de B7 reste affichée, et ton propre état ne dépend pas de decision_voters.
+      expect(screen.getByTestId('result-pending')).toHaveTextContent(/^Résultat affiché après la clôture\.$/)
+      expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote est enregistré')
+    })
+
+    it('pas encore voté : « Tu n’as pas encore voté. » reste affiché sans la liste des votants (BAR-941)', async () => {
+      listDecisionVotes.mockResolvedValue([])
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      expect(await screen.findByTestId('decision-participation-error')).toBeInTheDocument()
+      expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+    })
+
+    it('hors ligne : même texte, « Réessayer » échoue encore ; au retour du réseau, la fiche relit seule (BAR-941)', async () => {
+      const offline = () => new TypeError('Failed to fetch')
+      listDecisionVoters.mockRejectedValueOnce(offline()).mockRejectedValueOnce(offline()).mockResolvedValue(everyone)
+      await renderPage()
+      const block = await screen.findByTestId('decision-participation-error')
+      expect(block).toHaveTextContent("Participation indisponible pour l'instant.")
+
+      await userEvent.setup().click(within(block).getByRole('button', { name: 'Réessayer' }))
+      await waitFor(() => expect(listDecisionVoters).toHaveBeenCalledTimes(2))
+      expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+      expect(screen.getByTestId('decision-participation-error')).toHaveTextContent("Participation indisponible pour l'instant.")
+
+      // La connexion revient : relecture sans attendre un tap.
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      expect(await screen.findByTestId('participation-count')).toHaveTextContent('3/3 ont voté')
+      expect(screen.queryByTestId('decision-participation-error')).toBeNull()
+      expect(listDecisionVoters).toHaveBeenCalledTimes(3)
+
+      // Participation connue : un autre retour du réseau ne relance rien.
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      expect(listDecisionVoters).toHaveBeenCalledTimes(3)
     })
 
     it('relecture ratée : la liste d’avant n’est pas gardée (elle peut dater d’une autre version)', async () => {
@@ -666,8 +716,9 @@ describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879
       await renderPage()
       await userEvent.setup().click(screen.getByRole('button', { name: /Ajouter une version/ }))
       const warning = await screen.findByTestId('version-votes-reset-warning')
+      // BAR-941 : prudent, sans chiffre ni affirmation qu'il y a des votes.
       expect(warning).toHaveTextContent(
-        'Publier une nouvelle version remet tous les votes à zéro. Les membres qui ont déjà voté devront revoter.'
+        'Publier une nouvelle version remet tous les votes à zéro. Des votes ont peut-être déjà été enregistrés : ceux qui ont voté devront revoter.'
       )
       expect(warning).not.toHaveTextContent(/membre qui a voté|\d+ membres/)
     })

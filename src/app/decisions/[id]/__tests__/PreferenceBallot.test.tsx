@@ -365,6 +365,70 @@ describe('« Ton vote » nominatif du lot 6 (B3 : bulletin complet, rien au tap)
   })
 })
 
+describe('Lot 6 : suites UX de la revue de rendu (BAR-941)', () => {
+  // Refus `decision_choice_incomplete` de cast_decision_ballot (B3 le rend presque impossible).
+  const incomplete = { code: '22023', message: 'decision_choice_incomplete', details: null, hint: null }
+
+  // Les 3 premières dans l'ordre ; la dernière se place toute seule (B2).
+  const rankAll = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByTestId('ballot-unranked-0'))
+    await user.click(screen.getByTestId('ballot-unranked-1'))
+    await user.click(screen.getByTestId('ballot-unranked-2'))
+  }
+
+  it('Mentions : le serveur refuse un bulletin incomplet → « donne une mention à chaque option »', async () => {
+    const user = userEvent.setup()
+    castDecisionBallot.mockRejectedValueOnce(incomplete)
+    render(<CardHarness system="majority_judgment" options={VENUES} />)
+    await user.click(screen.getByTestId('ballot-mention-0-good'))
+    await user.click(await screen.findByTestId('ballot-mention-1-excellent'))
+    await user.click(await screen.findByTestId('ballot-mention-2-reject'))
+    await waitFor(() => expect(screen.getByTestId('ballot-submit')).not.toHaveAttribute('aria-disabled'))
+    await user.click(screen.getByTestId('ballot-submit'))
+    const error = await screen.findByTestId('ballot-submit-error')
+    expect(error).toHaveTextContent('Ton vote est incomplet : donne une mention à chaque option.')
+    expect(error).not.toHaveTextContent(/chaque date/)
+    // Refus du serveur : pas de « Réessayer », le bulletin composé reste à l'écran.
+    expect(within(error).queryByRole('button', { name: 'Réessayer' })).toBeNull()
+  })
+
+  it.each(['ranking', 'elimination'] as const)('%s : le serveur refuse un bulletin incomplet → « classe toutes les options »', async (system) => {
+    const user = userEvent.setup()
+    castDecisionBallot.mockRejectedValueOnce(incomplete)
+    render(<CardHarness system={system} options={SONGS} />)
+    await rankAll(user)
+    await user.click(screen.getByTestId('ballot-submit'))
+    const error = await screen.findByTestId('ballot-submit-error')
+    expect(error).toHaveTextContent('Ton vote est incomplet : classe toutes les options.')
+    expect(error).not.toHaveTextContent(/chaque date/)
+  })
+
+  it.each([
+    ['Classer', 'ranking', SONGS],
+    ['Mentions', 'majority_judgment', VENUES],
+  ] as const)('%s : « Valider mon vote » incomplet en variante secondaire, sans opacité sur le libellé', (_, system, options) => {
+    render(<CardHarness system={system} options={[...options]} />)
+    const submit = screen.getByTestId('ballot-submit')
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    // Une opacité ferait tomber le libellé sous 4,5:1 en sombre ; la variante garde son contraste.
+    // (`disabled:opacity-50` de shadcn ne joue pas : le bouton n'est jamais `disabled`.)
+    expect(submit).toBeEnabled()
+    expect(submit.className.split(/\s+/).filter((c) => c.startsWith('opacity-'))).toEqual([])
+    expect(submit).toHaveClass('bg-secondary', 'text-secondary-foreground')
+    expect(submit).not.toHaveClass('bg-primary')
+  })
+
+  it('Classer : bulletin complété, « Valider mon vote » repasse en variante principale', async () => {
+    const user = userEvent.setup()
+    render(<CardHarness system="ranking" options={SONGS} />)
+    await rankAll(user)
+    const submit = screen.getByTestId('ballot-submit')
+    expect(submit).not.toHaveAttribute('aria-disabled')
+    expect(submit).toHaveClass('bg-primary', 'text-primary-foreground')
+    expect(submit).not.toHaveClass('bg-secondary')
+  })
+})
+
 /**
  * Espionne `focus` sans l'empêcher. `last()` : dernier focus déplacé par script (appel avec
  * `focusVisible`), avec l'élément visé ; les focus de user-event et des tests n'ont pas d'options.

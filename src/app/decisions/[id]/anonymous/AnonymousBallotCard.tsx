@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AnonymousBallotState } from '@/hooks/useAnonymousBallot'
 import type { AnonymousDraft } from '@/lib/decision-participations'
 import type { DecisionOption } from '@/lib/decision-systems'
-import { cn } from '@/lib/utils'
 import { ANONYMOUS_LABELS } from '../../decision-ui'
 import { PrivacyBadge } from '../../PrivacyBadge'
 import { BallotActionBar } from '../ballots/BallotActionBar'
@@ -218,7 +217,9 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           <Button
             ref={state.submitRef}
             size="lg"
-            className={cn('h-12 w-full md:w-auto', !progress.complete && 'opacity-50')}
+            // Incomplet : variante secondaire plutôt qu'une opacité, libellé lisible en sombre (BAR-941).
+            variant={progress.complete ? 'default' : 'secondary'}
+            className="h-12 w-full md:w-auto"
             // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes du lot 3).
             aria-disabled={!progress.complete || undefined}
             aria-describedby={describedBy}
