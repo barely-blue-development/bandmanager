@@ -1,6 +1,13 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eAddVersion, e2eCloseAnonymous, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import {
+  e2eAddVersion,
+  e2eCastNominativeVote,
+  e2eCloseAnonymous,
+  e2eCreateDecision,
+  e2eRetractVote,
+  readE2EDecisions,
+} from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -466,7 +473,7 @@ export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
  * Le votant est l'utilisateur connecté (auth.uid()) : `_userId` n'est plus envoyé.
  * `versionId` (la version affichée) est obligatoire : null est refusé par la base
  * (decision_version_required). Codes de refus : voir DECISION_VOTE_REFUS
- * (decision-errors.ts).
+ * (decision-errors.ts). En `?__e2e`, le vote va dans le harnais (BAR-1003).
  */
 export async function upsertDecisionVote(
   decisionId: string,
@@ -474,6 +481,7 @@ export async function upsertDecisionVote(
   vote: DecisionVoteValue,
   versionId: string | null
 ): Promise<void> {
+  if (isE2EMode()) return e2eCastNominativeVote(decisionId, versionId as string, vote)
   const { error } = await supabase.rpc('cast_decision_vote', {
     p_decision_id: decisionId,
     p_vote: vote,
