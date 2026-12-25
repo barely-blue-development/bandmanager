@@ -1,7 +1,7 @@
 /**
  * Harnais `?__e2e` des décisions (BAR-200) : une petite base en localStorage, amorcée avec
- * des décisions du lot 3 (Disponibilités, Choisir, Noter), ouvertes et closes, et des votes
- * anonymes du lot 5 (BAR-413).
+ * une décision Pour / Contre nominative ouverte (BAR-1003), des décisions du lot 3
+ * (Disponibilités, Choisir, Noter), ouvertes et closes, et des votes anonymes du lot 5 (BAR-413).
  *
  * Utilisé uniquement en mode E2E (`isE2EMode()`, donc jamais en production). Il ne
  * recalcule **aucun** verdict : les résultats des décisions closes sont figés dans les
@@ -20,6 +20,7 @@ import type {
   DecisionVersion,
   DecisionVersionDraft,
   DecisionVote,
+  DecisionVoteValue,
 } from '@/lib/decisions'
 
 export const E2E_DECISIONS_KEY = 'bm_e2e_decisions'
@@ -158,6 +159,12 @@ export const E2E_AVAILABILITY_DATES = [
   '2027-04-02T18:30:00.000Z', // ven. 2 avr. · 20:30 (heure d'été)
 ]
 
+/**
+ * Pour / Contre nominatif (BAR-1003) : ouverte, sans échéance ni vote amorcé. Sert à la spec
+ * « Retirer mon vote » → « Annuler » → « Vote rétabli » (e2e/decisions-vote.spec.ts).
+ */
+export const E2E_NOMINATIVE_OPEN_ID = 'e2e-pour'
+
 /** Votes anonymes amorcés (BAR-413) : identifiants stables, cités dans la PR et les specs. */
 export const E2E_ANONYMOUS_IDS = {
   /** S1 : ouverte, pas encore votée par le membre connecté (Pour / Contre, 1 participation). */
@@ -285,6 +292,13 @@ export function seedE2EDecisions(): E2EDecisionsDb {
   }
 
   add(
+    e2eDecisionRow(E2E_NOMINATIVE_OPEN_ID, 'On achète un nouvel ampli ?', 'approve_reject', {
+      subject: 'question',
+      template_type: 'binary',
+    }),
+    []
+  )
+  add(
     e2eDecisionRow('e2e-dispo', 'Date de la répétition générale', 'availability'),
     options('e2e-dispo', E2E_AVAILABILITY_DATES.map((date_at) => ({ date_at })))
   )
@@ -390,12 +404,13 @@ export function e2eCreateDecision(draft: DecisionDraftInput, versions: DecisionV
   return d
 }
 
-export function e2eCastBallot(decisionId: string, versionId: string, choice: Json) {
+/** Bulletin du membre connecté : une ligne par décision, créée au premier vote puis remplacée. */
+function upsertOwnVote(decisionId: string, versionId: string, ballot: Pick<DecisionVote, 'vote' | 'choice'>) {
   const db = readE2EDecisions()
   const userId = getE2EUser().id
   const now = new Date().toISOString()
   const existing = db.votes.find((v) => v.decision_id === decisionId && v.user_id === userId)
-  if (existing) Object.assign(existing, { version_id: versionId, choice, updated_at: now })
+  if (existing) Object.assign(existing, { version_id: versionId, ...ballot, updated_at: now })
   else {
     db.votes.push({
       id: e2eUuid(),
@@ -403,14 +418,27 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
       version_id: versionId,
       user_id: userId,
       voter_email: getE2EUser().email ?? null,
-      // Comme cast_decision_ballot : un bulletin n'a jamais de valeur `vote` (BAR-954).
-      vote: null,
-      choice,
+      ...ballot,
       created_at: now,
       updated_at: now,
     })
   }
   writeE2EDecisions(db)
+}
+
+/** RPC `cast_decision_ballot` du harnais (lot 3) : bulletin entier, sans valeur Pour / Contre. */
+export function e2eCastBallot(decisionId: string, versionId: string, choice: Json) {
+  // Comme cast_decision_ballot : un bulletin n'a jamais de valeur `vote` (BAR-954).
+  upsertOwnVote(decisionId, versionId, { vote: null, choice })
+}
+
+/**
+ * RPC `cast_decision_vote` du harnais (Pour / Contre nominatif, BAR-1003) : vote ou changement
+ * de vote. Comme `e2eCastBallot`, ne simule aucun refus de la base (décision close, échéance
+ * passée, version dépassée).
+ */
+export function e2eCastNominativeVote(decisionId: string, versionId: string, vote: DecisionVoteValue) {
+  upsertOwnVote(decisionId, versionId, { vote, choice: null })
 }
 
 export function e2eRetractVote(decisionId: string) {

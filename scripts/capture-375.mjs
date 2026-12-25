@@ -5,8 +5,11 @@
 // Le thème est forcé via la clé localStorage `theme` (src/lib/theme.ts).
 // Pour une page connectée, passer un storageState Playwright (session de la base de TEST).
 // Ne pas commiter les captures : les joindre à la PR.
+// Lancer Vite via scripts/with-vite.sh (arrêt garanti, BAR-978), pas avec `npx vite &` + `kill $!`.
+// Pleine page : la barre de navigation et les autres éléments fixes restent en bas (BAR-979).
 import { chromium } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
+import { screenshotFullPage } from './capture-full-page.mjs'
 
 const [url, outDir = 'captures', storageState] = process.argv.slice(2)
 if (!url) {
@@ -34,7 +37,7 @@ try {
     page.on('pageerror', (e) => console.error(`[${theme}] erreur page : ${e.message}`))
     await page.goto(url, { waitUntil: 'networkidle' })
     const path = `${outDir}/${slug}-375-${theme}.png`
-    await page.screenshot({ path, fullPage: true })
+    await screenshotFullPage(page, { path })
     console.log(path)
     await context.close()
   }

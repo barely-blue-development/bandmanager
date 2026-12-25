@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Faux client Supabase : rpc() et une chaîne from().update/delete().eq().select().
 const rpcMock = vi.hoisted(() => vi.fn())
@@ -24,10 +24,12 @@ import {
   DecisionRefusError,
   deleteDecision,
   deleteDecisionVersion,
+  listDecisionVotes,
   updateDecision,
   updateDecisionVersion,
   upsertDecisionVote,
 } from '../decisions'
+import { E2E_DECISIONS_KEY } from '../e2e-decisions'
 
 beforeEach(() => {
   rpcMock.mockReset()
@@ -186,5 +188,42 @@ describe('moteur de vote (BAR-140)', () => {
   it('updateDecision({ status: "open" }) est refusé : la clôture est définitive', async () => {
     await expect(updateDecision('d1', { status: 'open' })).rejects.toThrow('decision_closed_final')
     expect(rpcMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('vote Pour / Contre : base ou harnais ?__e2e (BAR-1003)', () => {
+  /** Mode E2E (`isE2EMode`) : `?__e2e` dans l'URL, retenu ensuite pour la session. */
+  function modeE2E(actif: boolean) {
+    window.sessionStorage.clear()
+    window.localStorage.clear()
+    window.history.pushState({}, '', actif ? '/decisions/e2e-pour?__e2e' : '/decisions/d1')
+  }
+
+  afterEach(() => modeE2E(false))
+
+  it('hors ?__e2e : cast_decision_vote, rien dans le harnais', async () => {
+    modeE2E(false)
+    rpcMock.mockResolvedValue({ data: {}, error: null })
+    await upsertDecisionVote('d1', 'u1', 'approve', 'v2')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+    expect(rpcMock).toHaveBeenCalledWith('cast_decision_vote', {
+      p_decision_id: 'd1',
+      p_vote: 'approve',
+      p_version_id: 'v2',
+    })
+    expect(window.localStorage.getItem(E2E_DECISIONS_KEY)).toBeNull()
+  })
+
+  it('en ?__e2e : le vote, son changement et son retrait passent par le harnais, sans appel à la base', async () => {
+    modeE2E(true)
+    const mien = async () => (await listDecisionVotes('e2e-pour')).map((v) => [v.version_id, v.vote])
+    await upsertDecisionVote('e2e-pour', 'u1', 'approve', 'e2e-pour-v1')
+    expect(await mien()).toEqual([['e2e-pour-v1', 'approve']])
+    await upsertDecisionVote('e2e-pour', 'u1', 'reject', 'e2e-pour-v1')
+    expect(await mien()).toEqual([['e2e-pour-v1', 'reject']])
+    await deleteDecisionVote('e2e-pour', 'u1', 'e2e-pour-v1')
+    expect(await mien()).toEqual([])
+    expect(rpcMock).not.toHaveBeenCalled()
+    expect(fromMock).not.toHaveBeenCalled()
   })
 })

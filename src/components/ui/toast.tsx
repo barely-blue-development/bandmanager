@@ -6,6 +6,21 @@ import { cn } from '@/lib/utils'
 
 const ToastProvider = ToastPrimitives.Provider
 
+/**
+ * Quand la notification qui a le focus se ferme (« Réessayer », « Annuler », croix, Échap), Radix
+ * place le focus sur la liste des notifications. Or il met en pause les minuteurs de toutes les
+ * notifications tant que le focus est dans la liste : la suivante (« Enregistré » après
+ * « Réessayer », « Vote rétabli » après « Annuler ») ne se fermait plus seule, jusqu'à un toucher
+ * ailleurs (BAR-975). La liste n'affiche qu'une notification à la fois (TOAST_LIMIT de
+ * use-toast) : on rend le focus à la page, ce qui relance les minuteurs. F8, qui place le focus
+ * sur la liste depuis la page, n'est pas concerné.
+ */
+function releaseFocusOfClosedToast(event: React.FocusEvent<HTMLOListElement>) {
+  const list = event.currentTarget
+  const from = event.relatedTarget
+  if (event.target === list && from instanceof Node && list.contains(from)) list.blur()
+}
+
 // Téléphone : en bas, au-dessus de la navigation basse (MobileNav : 4rem + zone sûre, masquée
 // à partir de md). En haut, la notification masquait l'en-tête et le bouton retour (BAR-406).
 // Bureau (md) : en bas à droite, comme avant.
@@ -15,13 +30,17 @@ const ToastProvider = ToastPrimitives.Provider
 const ToastViewport = React.forwardRef<
   React.ElementRef<typeof ToastPrimitives.Viewport>,
   React.ComponentPropsWithoutRef<typeof ToastPrimitives.Viewport>
->(({ className, ...props }, ref) => (
+>(({ className, onFocus, ...props }, ref) => (
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
       'fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom)+var(--bottom-bar-h,0px))] z-[100] flex max-h-screen w-full flex-col p-4 transition-[bottom] duration-200 ease-out motion-reduce:transition-none md:bottom-[var(--bottom-bar-h,0px)] md:left-auto md:max-w-[420px]',
       className
     )}
+    onFocus={(event) => {
+      onFocus?.(event)
+      releaseFocusOfClosedToast(event)
+    }}
     {...props}
   />
 ))
@@ -78,9 +97,14 @@ const ToastClose = React.forwardRef<
     ref={ref}
     className={cn(
       'absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600',
+      // Notification qui ne se ferme pas seule (`persistent`, « Réessayer ») : croix toujours
+      // visible, y compris sur téléphone où le survol n'existe pas, cible de 44 px, couleur AA
+      // (WCAG 2.5.7 : fermer sans glisser). Le toast réserve sa place avec pr-12 (Susan, BAR-966).
+      'group-[.persistent]:right-1 group-[.persistent]:top-1 group-[.persistent]:inline-flex group-[.persistent]:size-11 group-[.persistent]:items-center group-[.persistent]:justify-center group-[.persistent]:p-0 group-[.persistent]:text-muted-foreground group-[.persistent]:opacity-100 group-[.persistent]:hover:text-foreground',
       className
     )}
     toast-close=""
+    aria-label="Fermer"
     {...props}
   >
     <X className="h-4 w-4" />
