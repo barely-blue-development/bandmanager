@@ -98,7 +98,9 @@ export function GoogleLogo({ className }: { className?: string }) {
 /** Ligne d'une notification du profil : icône puis texte (écrans 06 et 16). */
 export function ToastLine({ icon: Icon, iconClassName, children }: { icon: LucideIcon; iconClassName: string; children: ReactNode }) {
   return (
-    <span className="flex items-center gap-3">
+    // items-start : sur un message de plusieurs lignes, l'icône reste sur la première (BAR-966).
+    // text-sm a 20 px de hauteur de ligne, comme l'icône : rien ne bouge sur une seule ligne.
+    <span className="flex items-start gap-3">
       <Icon className={cn('h-5 w-5 shrink-0', iconClassName)} aria-hidden="true" />
       <span>{children}</span>
     </span>

@@ -3,15 +3,25 @@ import { render, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const toastMock = vi.hoisted(() => vi.fn())
+const dismissMock = vi.hoisted(() => vi.fn())
+const toastMock = vi.hoisted(() => vi.fn((_args: unknown) => ({ id: '1', dismiss: dismissMock, update: vi.fn() })))
 vi.mock('@/hooks/use-toast', () => ({ toast: toastMock }))
 
-import { OFFLINE_INPUT_KEPT, SAVE_FAILED_INPUT_KEPT, showRetryToast, showSaveFailedToast, showSavedToast } from '../profile-toasts'
+import { OFFLINE_INPUT_KEPT, SAVE_FAILED_INPUT_KEPT, dismissRetryToast, showRetryToast, showSaveFailedToast, showSavedToast } from '../profile-toasts'
 
-type ToastArgs = { title: ReactElement; action?: ReactElement<{ onClick: () => void; altText: string }>; variant?: string }
+type ToastArgs = {
+  title: ReactElement
+  action?: ReactElement<{ onClick: () => void; altText: string; className?: string }>
+  variant?: string
+  duration?: number
+  className?: string
+}
 const lastToast = () => toastMock.mock.calls.at(-1)?.[0] as ToastArgs
 
-beforeEach(() => toastMock.mockClear())
+beforeEach(() => {
+  toastMock.mockClear()
+  dismissMock.mockClear()
+})
 
 describe('Notifications du profil', () => {
   it('« Enregistré » : variante par défaut (jamais `destructive`), icône de réussite', () => {
@@ -66,5 +76,26 @@ describe('Notifications du profil', () => {
     expect(action?.props.altText).toBe('Réessayer')
     action?.props.onClick()
     expect(retry).toHaveBeenCalledTimes(1)
+  })
+
+  it('« Réessayer » reste affichée jusqu’à une action, croix visible, bouton sous le texte (BAR-966)', () => {
+    showRetryToast(OFFLINE_INPUT_KEPT, vi.fn())
+    const { duration, className, action } = lastToast()
+    expect(duration).toBe(Infinity)
+    expect(className).toContain('persistent')
+    expect(className).toContain('flex-col')
+    expect(action?.props.className).toContain('!ml-8')
+  })
+
+  it('« Enregistré » garde la durée par défaut', () => {
+    showSavedToast()
+    expect(lastToast().duration).toBeUndefined()
+  })
+
+  it('dismissRetryToast ferme la dernière notification « Réessayer », une seule fois', () => {
+    showRetryToast(OFFLINE_INPUT_KEPT, vi.fn())
+    dismissRetryToast()
+    dismissRetryToast()
+    expect(dismissMock).toHaveBeenCalledTimes(1)
   })
 })
