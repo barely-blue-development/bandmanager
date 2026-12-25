@@ -66,6 +66,35 @@ test.describe('Profil — téléphone (375 px)', () => {
     await expect(page).toHaveURL(PROFILE_URL)
     await expect(page.getByTestId('profile-page')).toBeVisible()
   })
+
+  // KO de la recette (BAR-905) : une lecture du profil en échec renvoyait vers « Accès refusé ».
+  test('profil illisible : écran 05 sur place, puis la page après « Réessayer »', async ({ page }) => {
+    // Clé du harnais E2E_PROFILE_LOAD_ERROR_KEY (src/lib/e2e.ts) : lecture du profil en échec.
+    await page.evaluate(() => window.localStorage.setItem('bm_e2e_profile_load_error', 'true'))
+    await page.goto('/settings/profile?__e2e')
+
+    const error = page.getByTestId('profile-load-error')
+    await expect(error).toBeVisible()
+    await expect(error.getByRole('alert')).toContainText('Impossible de charger votre profil')
+    await expect(page).toHaveURL(PROFILE_URL)
+    await expect(page.getByRole('heading', { name: 'Accès refusé' })).toHaveCount(0)
+    await expect(page.getByTestId('profile-page')).toHaveCount(0)
+    for (const testId of ['profile-load-retry', 'profile-load-sign-out']) {
+      const box = await page.getByTestId(testId).boundingBox()
+      expect(box?.height, testId).toBeGreaterThanOrEqual(44)
+    }
+
+    // Toujours en échec : l'écran reste.
+    await page.getByTestId('profile-load-retry').click()
+    await expect(page.getByTestId('profile-load-retry')).toBeEnabled()
+    await expect(error).toBeVisible()
+
+    // Le réseau revient : « Réessayer » affiche la page demandée.
+    await page.evaluate(() => window.localStorage.removeItem('bm_e2e_profile_load_error'))
+    await page.getByTestId('profile-load-retry').click()
+    await expect(page.getByTestId('profile-page')).toBeVisible()
+    await expect(error).toHaveCount(0)
+  })
 })
 
 test.describe('Profil — bureau', () => {

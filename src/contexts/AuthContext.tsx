@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback, ty
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app-users'
-import { getE2EAppUser, getE2EUser, isE2EMode } from '@/lib/e2e'
+import { getE2EAppUser, getE2EUser, isE2EMode, isE2EProfileLoadFailing } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
 
 function isAbortError(error: unknown): boolean {
@@ -26,6 +26,13 @@ interface AuthState {
   isAuthenticated: boolean
   isActive: boolean
   isAdmin: boolean
+  /**
+   * La lecture du profil a échoué (réseau, serveur) et aucun profil n'est connu pour ce compte :
+   * on ne sait pas s'il est actif. Ce n'est pas un refus : ProtectedRoute affiche l'écran 05,
+   * jamais l'appli ni « Accès refusé » (BAR-843, recette BAR-905). Repasse à `false` dès qu'une
+   * lecture aboutit (relecture automatique ou `refreshAppUser`).
+   */
+  profileLoadFailed: boolean
 }
 
 interface AuthContextType extends AuthState {
@@ -48,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [appUser, setAppUser] = useState<AppUser | null>(null)
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
   // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
@@ -72,12 +80,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshAppUser = useCallback(async () => {
     if (!user?.email) return
+    const userId = user.id
     const token = syncTokenRef.current
     const result = await fetchAppUser(user.email)
-    // Erreur réseau : on garde le profil connu. Réponse périmée (compte changé) : ignorée.
+    // Erreur réseau : on garde l'état connu (le profil, ou l'écran 05). Réponse périmée (compte
+    // changé) : ignorée.
     if (result.status === 'error' || token !== syncTokenRef.current) return
+    // Profil résolu pour ce compte : un SIGNED_IN ré-émis ne repasse plus en chargement (BAR-254).
+    resolvedUserIdRef.current = userId
     setAppUser(result.status === 'found' ? result.appUser : null)
-  }, [user?.email, fetchAppUser])
+    setProfileLoadFailed(false)
+  }, [user?.id, user?.email, fetchAppUser])
 
   useEffect(() => {
     let cancelled = false
@@ -120,6 +133,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!session || !currentUser || !email) {
         invalidateProfileSync()
         if (!cancelled) setAppUser(null)
+        if (!cancelled) setProfileLoadFailed(false)
         if (!cancelled) setIsAppUserResolved(true)
         return
       }
@@ -134,14 +148,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const applyLookup = (result: AppUserLookup) => {
         if (result.status === 'error') {
           if (resolvedUserIdRef.current !== currentUser.id) {
+            // Aucun profil connu pour ce compte : ni accès ni refus, l'écran 05 (BAR-843).
             resolvedUserIdRef.current = null
             setAppUser(null)
+            setProfileLoadFailed(true)
           }
           setIsAppUserResolved(true)
           scheduleProfileRetry(session)
           return
         }
         setAppUser(result.status === 'found' ? result.appUser : null)
+        setProfileLoadFailed(false)
         setIsAppUserResolved(true)
         resolvedUserIdRef.current = currentUser.id
       }
@@ -188,7 +205,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const e2eUser = getE2EUser()
       setSession({ user: e2eUser } as unknown as Session)
       setUser(e2eUser)
-      setAppUser(getE2EAppUser())
+      // Harnais : lecture du profil en échec tant que la clé est posée (écran 05, BAR-843).
+      const profileFails = isE2EProfileLoadFailing()
+      setAppUser(profileFails ? null : getE2EAppUser())
+      setProfileLoadFailed(profileFails)
       setIsAppUserResolved(true)
       safeSetIsLoading(false)
       return
@@ -244,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(null)
             setUser(null)
             setAppUser(null)
+            setProfileLoadFailed(false)
             setIsAppUserResolved(true)
           }
         }
@@ -271,6 +292,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           invalidateProfileSync()
           resolvedUserIdRef.current = null
           setAppUser(null)
+          setProfileLoadFailed(false)
           setIsAppUserResolved(true)
           return
         }
@@ -347,6 +369,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null)
       setUser(null)
       setAppUser(null)
+      setProfileLoadFailed(false)
       return
     }
     // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
@@ -359,6 +382,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncTokenRef.current += 1
     resolvedUserIdRef.current = null
     setAppUser(null)
+    setProfileLoadFailed(false)
   }
 
   const signOutEverywhere = async (options?: { skipLog?: boolean }) => {
@@ -367,6 +391,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null)
       setUser(null)
       setAppUser(null)
+      setProfileLoadFailed(false)
       return
     }
     // Import dynamique : le module (et celui des notifications push) reste hors du chunk
@@ -377,6 +402,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncTokenRef.current += 1
     resolvedUserIdRef.current = null
     setAppUser(null)
+    setProfileLoadFailed(false)
   }
 
   const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
@@ -394,6 +420,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAuthenticated,
         isActive,
         isAdmin,
+        profileLoadFailed,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

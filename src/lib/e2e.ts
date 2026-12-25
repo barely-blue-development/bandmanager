@@ -26,6 +26,15 @@ export const E2E_PREVIOUS_LOGIN_KEY = 'bm_e2e_previous_login'
 export const E2E_SIGN_IN_PROVIDERS_KEY = 'bm_e2e_providers'
 /** Autres administrateurs actifs, pour « Mes données » (aucun par défaut). */
 export const E2E_ADMINS_KEY = 'bm_e2e_admins'
+/**
+ * Lecture du profil en échec (réseau, serveur) tant que la clé vaut `true` : l'appli affiche
+ * l'écran 05 au lieu des pages (BAR-843). Retirer la clé puis « Réessayer » relit le profil.
+ */
+export const E2E_PROFILE_LOAD_ERROR_KEY = 'bm_e2e_profile_load_error'
+
+export function isE2EProfileLoadFailing(): boolean {
+  return e2eStorageGet<boolean>(E2E_PROFILE_LOAD_ERROR_KEY, false) === true
+}
 
 export function getE2EUser(): User {
   // Compte e-mail + mot de passe par défaut : la page Profil propose « Changer mon mot de passe » (BAR-843).

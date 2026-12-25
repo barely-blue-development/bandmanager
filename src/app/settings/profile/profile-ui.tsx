@@ -1,8 +1,8 @@
-// Éléments communs des écrans du profil : gabarit d'édition, messages d'erreur, logo Google et
-// erreur de chargement (écran 05). Squelette (04) : ProfileSkeleton.tsx ; notifications : profile-toasts.tsx.
+// Éléments communs des écrans du profil : gabarit d'édition, messages d'erreur et logo Google.
+// Squelette (04) : ProfileSkeleton.tsx ; notifications : profile-toasts.tsx ; erreur de chargement
+// (05) : components/features/ProfileLoadError.tsx, affichée par ProtectedRoute.
 import { forwardRef, type ReactNode } from 'react'
-import { CircleAlert, CloudOff, RotateCw, type LucideIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { CircleAlert, type LucideIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 /** Champ en erreur : bordure rouge lisible (AA) dans les deux thèmes, jamais `text-destructive`. */
@@ -92,33 +92,6 @@ export function GoogleLogo({ className }: { className?: string }) {
         d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"
       />
     </svg>
-  )
-}
-
-/**
- * Écran 05 : le profil n'a pas pu être chargé. « Se déconnecter » reste disponible : il est
- * passé en `children`, sous l'encadré.
- */
-export function ProfileLoadError({ onRetry, children }: { onRetry: () => void; children?: ReactNode }) {
-  return (
-    <div className="space-y-6" data-testid="profile-load-error">
-      <div>
-        <h2 className="text-xl font-semibold">Profil</h2>
-        <p className="text-sm text-muted-foreground">Gérez vos informations personnelles.</p>
-      </div>
-      <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border p-6 text-center">
-        <CloudOff className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
-        <div className="space-y-1">
-          <p className="font-medium">Impossible de charger votre profil</p>
-          <p className="text-sm text-muted-foreground">Vérifiez votre connexion, puis réessayez.</p>
-        </div>
-        <Button variant="outline" className="w-full" onClick={onRetry} data-testid="profile-load-retry">
-          <RotateCw className="h-4 w-4" aria-hidden="true" />
-          Réessayer
-        </Button>
-      </div>
-      {children}
-    </div>
   )
 }
 

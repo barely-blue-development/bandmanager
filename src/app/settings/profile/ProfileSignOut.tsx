@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { SIGN_OUT_FAILED_MESSAGE } from '@/components/features/ProfileLoadError'
 import { useAuth } from '@/contexts/AuthContext'
 import { SignOutEverywhereError, type SignOutEverywhereStep } from '@/lib/sign-out-everywhere'
 import { showRetryToast } from './profile-toasts'
@@ -30,7 +31,7 @@ const DANGER_ACTION =
  * coupure des notifications, on ne dit jamais « déconnecté partout » (A4).
  */
 export const SIGN_OUT_MESSAGES = {
-  failed: 'La déconnexion n’a pas abouti. Vérifiez votre connexion, puis réessayez.',
+  failed: SIGN_OUT_FAILED_MESSAGE,
   everywhere: {
     others: 'La déconnexion de vos appareils n’a pas abouti. Vérifiez votre connexion, puis réessayez.',
     push: `Vos autres appareils sont déconnectés, mais leurs notifications n’ont pas pu être coupées. Cet appareil reste connecté${NBSP}: réessayez.`,
@@ -38,7 +39,7 @@ export const SIGN_OUT_MESSAGES = {
   } satisfies Record<SignOutEverywhereStep, string>,
 } as const
 
-export function ProfileSignOut({ everywhere = true }: { everywhere?: boolean }) {
+export function ProfileSignOut() {
   const { signOut, signOutEverywhere } = useAuth()
   const navigate = useNavigate()
   const [signingOut, setSigningOut] = useState(false)
@@ -101,50 +102,46 @@ export function ProfileSignOut({ everywhere = true }: { everywhere?: boolean }) 
         )}
       </Button>
 
-      {everywhere && (
-        <>
-          <Button
-            variant="ghost"
-            className="w-full text-red-700 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
-            onClick={() => setDialogOpen(true)}
-            disabled={busy}
-            data-testid="profile-sign-out-everywhere"
-          >
-            {signingOutEverywhere && !dialogOpen ? pendingLabel : 'Se déconnecter de tous les appareils'}
-          </Button>
+      <Button
+        variant="ghost"
+        className="w-full text-red-700 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+        onClick={() => setDialogOpen(true)}
+        disabled={busy}
+        data-testid="profile-sign-out-everywhere"
+      >
+        {signingOutEverywhere && !dialogOpen ? pendingLabel : 'Se déconnecter de tous les appareils'}
+      </Button>
 
-          <AlertDialog
-            open={dialogOpen}
-            onOpenChange={(open) => {
-              if (!signingOutEverywhere) setDialogOpen(open)
-            }}
-          >
-            <AlertDialogContent data-testid="profile-sign-out-everywhere-dialog">
-              <AlertDialogHeader>
-                <AlertDialogTitle>Se déconnecter de tous les appareils{NBSP}?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Toutes vos sessions seront fermées, y compris sur cet appareil. Vous devrez vous reconnecter.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel disabled={signingOutEverywhere}>Annuler</AlertDialogCancel>
-                <AlertDialogAction
-                  className={DANGER_ACTION}
-                  disabled={signingOutEverywhere}
-                  onClick={(event) => {
-                    // La boîte reste ouverte pendant la déconnexion (« Déconnexion… »).
-                    event.preventDefault()
-                    void signOutAll(false)
-                  }}
-                  data-testid="profile-sign-out-everywhere-confirm"
-                >
-                  {signingOutEverywhere ? pendingLabel : 'Se déconnecter partout'}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </>
-      )}
+      <AlertDialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (!signingOutEverywhere) setDialogOpen(open)
+        }}
+      >
+        <AlertDialogContent data-testid="profile-sign-out-everywhere-dialog">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Se déconnecter de tous les appareils{NBSP}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Toutes vos sessions seront fermées, y compris sur cet appareil. Vous devrez vous reconnecter.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={signingOutEverywhere}>Annuler</AlertDialogCancel>
+            <AlertDialogAction
+              className={DANGER_ACTION}
+              disabled={signingOutEverywhere}
+              onClick={(event) => {
+                // La boîte reste ouverte pendant la déconnexion (« Déconnexion… »).
+                event.preventDefault()
+                void signOutAll(false)
+              }}
+              data-testid="profile-sign-out-everywhere-confirm"
+            >
+              {signingOutEverywhere ? pendingLabel : 'Se déconnecter partout'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

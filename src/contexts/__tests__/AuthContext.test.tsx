@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../AuthContext'
 
@@ -378,6 +378,168 @@ describe('AuthContext', () => {
       })
 
       expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    })
+  })
+
+  describe('profil illisible sans profil connu : écran 05, ni accès ni refus (BAR-843, recette BAR-905)', () => {
+    const userA = { id: 'user-1', email: 'artist@example.com' }
+    const profileA = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+    const networkError = { data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }
+    let refresh: (() => Promise<void>) | undefined
+    let consoleError: ReturnType<typeof vi.spyOn> | undefined
+
+    function Probe({ trace }: { trace: boolean[] }) {
+      const { isLoading, isActive, appUser, profileLoadFailed, refreshAppUser } = useAuth()
+      refresh = refreshAppUser
+      trace.push(isLoading)
+      return (
+        <div>
+          <span data-testid="loading">{isLoading.toString()}</span>
+          <span data-testid="active">{isActive.toString()}</span>
+          <span data-testid="profile">{appUser?.email ?? 'none'}</span>
+          <span data-testid="load-failed">{profileLoadFailed.toString()}</span>
+        </div>
+      )
+    }
+
+    // Ouverture de l'appli (session déjà en mémoire) avec la lecture du profil en échec.
+    async function coldStartOffline(trace: boolean[] = []) {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue(networkError)
+      render(
+        <AuthProvider>
+          <Probe trace={trace} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+    }
+
+    async function emit(event: string, session: unknown) {
+      await act(async () => {
+        await mockState.authStateChangeCallback?.(event, session)
+      })
+    }
+
+    beforeEach(() => {
+      refresh = undefined
+      consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      consoleError?.mockRestore()
+    })
+
+    it('au démarrage, une erreur de lecture signale « profil illisible », pas un compte inactif', async () => {
+      await coldStartOffline()
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    })
+
+    it('se rétablit seul au retour du réseau', async () => {
+      await coldStartOffline()
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » (refreshAppUser) relit le profil, et le compte est ensuite connu', async () => {
+      const trace: boolean[] = []
+      await coldStartOffline(trace)
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+
+      // Profil résolu pour ce compte : le SIGNED_IN ré-émis au retour au premier plan ne
+      // repasse pas en chargement (BAR-254), et une erreur réseau garde le profil (BAR-267).
+      trace.length = 0
+      mockState.singleMock.mockResolvedValue(networkError)
+      await emit('SIGNED_IN', { user: userA })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(trace).not.toContain(true)
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » encore en échec : l’écran 05 reste, l’accès reste fermé', async () => {
+      await coldStartOffline()
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('relecture qui trouve un compte désactivé : refus, plus « profil illisible »', async () => {
+      await coldStartOffline()
+      mockState.singleMock.mockResolvedValue({ data: { ...profileA, is_active: false }, error: null })
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('profil introuvable (PGRST116) au démarrage : refus, pas « profil illisible »', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue({
+        data: null,
+        error: { message: 'JSON object requested, multiple (or no) rows returned', details: '', hint: '', code: 'PGRST116' },
+      })
+      render(
+        <AuthProvider>
+          <Probe trace={[]} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('profil déjà connu : une erreur réseau ne signale pas « profil illisible » (BAR-267)', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+      render(
+        <AuthProvider>
+          <Probe trace={[]} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+      mockState.singleMock.mockResolvedValue(networkError)
+
+      await emit('SIGNED_IN', { user: userA })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+    })
+
+    it('la déconnexion efface l’état « profil illisible »', async () => {
+      await coldStartOffline()
+
+      await emit('SIGNED_OUT', null)
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
     })
   })
 

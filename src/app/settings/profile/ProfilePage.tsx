@@ -1,6 +1,7 @@
-// Page Paramètres > Profil (spec BAR-838 § 2, écrans 01 à 06 et 19 ; BAR-843).
+// Page Paramètres > Profil (spec BAR-838 § 2, écrans 01 à 04, 06 et 19 ; BAR-843).
 // Lit le profil du contexte d'authentification (déjà chargé par ProtectedRoute) : pas d'attente
 // à l'ouverture. Seules la connexion précédente et l'état push de l'appareil se chargent ici.
+// Profil illisible (écran 05) : ProtectedRoute affiche ProfileLoadError à la place de l'appli.
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Eye, Info, Mail, Palette } from 'lucide-react'
@@ -24,11 +25,10 @@ import {
 import { getPushNotificationStatus } from '@/lib/push-notifications'
 import { readStoredTheme, type Theme } from '@/lib/theme'
 import { cn, nameInitials } from '@/lib/utils'
-import { GoogleLogo, ProfileLoadError } from './profile-ui'
+import { GoogleLogo } from './profile-ui'
 import { EditableRow, ProfileHelp, ProfileSectionBlock, ReadOnlyRow, StackedRow } from './ProfileRows'
 import { InstrumentsForm, NameForm, PhoneForm, type ProfileFormProps } from './ProfileForms'
 import { ProfileSignOut } from './ProfileSignOut'
-import { ProfileSkeleton } from './ProfileSkeleton'
 import { FROM_PROFILE_STATE, PROFILE_PATH, useProfileReturn, type ProfileRowKey } from './profile-return'
 import { showSavedToast } from './profile-toasts'
 
@@ -120,11 +120,10 @@ function ColorSwatch({ color }: { color: string | null }) {
 }
 
 export function ProfilePage() {
-  const { user, appUser, isAdmin, refreshAppUser } = useAuth()
+  const { user, appUser, isAdmin } = useAuth()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const profileReturn = useProfileReturn()
   const [inline, setInline] = useState<InlineRow | null>(null)
-  const [reloading, setReloading] = useState(false)
   const rows = useRef<Partial<Record<ProfileRowKey, HTMLAnchorElement | null>>>({})
   const focusAfterInline = useRef<ProfileRowKey | null>(null)
   const colorHelpId = useId()
@@ -149,20 +148,8 @@ export function ProfilePage() {
     focusAfterInline.current = null
   }, [inline])
 
-  if (!appUser) {
-    if (reloading) return <ProfileSkeleton />
-    return (
-      <ProfileLoadError
-        onRetry={async () => {
-          setReloading(true)
-          await refreshAppUser()
-          setReloading(false)
-        }}
-      >
-        <ProfileSignOut everywhere={false} />
-      </ProfileLoadError>
-    )
-  }
+  // ProtectedRoute n'affiche la page qu'avec un profil actif chargé (sinon écran 05 ou refus).
+  if (!appUser) return null
 
   const displayName = memberDisplayName(appUser)
   const instruments = formatInstruments(appUser.instruments)
