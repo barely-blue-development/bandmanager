@@ -209,12 +209,16 @@ describe('BAR-847 : purge des abonnements push à la désactivation', () => {
       expect(await abonnements(db)).toMatchObject({ 'alice@t.test': 0, 'bob@t.test': 1 })
     })
 
-    it('après réactivation, le membre se réabonne lui-même (RLS inchangée)', async () => {
-      await as(db, 'authenticated', U_ALICE, () =>
-        db.exec(
+    it('après réactivation, le membre se réabonne (fonction push-notifications, service-role)', async () => {
+      // Depuis BAR-916, seul le client service-role des fonctions edge écrit dans la table.
+      await db.exec('set role service_role')
+      try {
+        await db.exec(
           `insert into public.push_subscriptions (app_user_email, endpoint, p256dh, auth) values ${sub('alice@t.test', 3)}`
         )
-      )
+      } finally {
+        await db.exec('reset role')
+      }
       expect(await abonnements(db)).toMatchObject({ 'alice@t.test': 1, 'bob@t.test': 1 })
     })
 
