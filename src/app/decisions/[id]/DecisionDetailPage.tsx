@@ -324,7 +324,8 @@ export default function DecisionDetailPage() {
   const currentVoteCount = preferenceSystem && !isAnonymous ? (participation?.voted ?? null) : votes.length
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
-    for (const v of votes) counts[v.vote]++
+    // Bulletin à options : `vote` nul, rien à compter ici (BAR-954).
+    for (const v of votes) if (v.vote) counts[v.vote]++
     return counts
   }, [votes])
 
@@ -402,7 +403,7 @@ export default function DecisionDetailPage() {
     const numberById = new Map(versions.map((v) => [v.id, v.version_number]))
     let best: { vote: DecisionVoteValue; version: number; versionId: string } | null = null
     for (const v of voteHistory) {
-      if (!isOwnVote(v, user.id, memberEmail) || v.version_id === latestVersion.id) continue
+      if (!v.vote || !isOwnVote(v, user.id, memberEmail) || v.version_id === latestVersion.id) continue
       const n = numberById.get(v.version_id)
       if (n !== undefined && (!best || n > best.version)) best = { vote: v.vote, version: n, versionId: v.version_id }
     }
