@@ -32,7 +32,7 @@ import { cn } from '@/lib/utils'
 import { EditScreen, FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from './profile-ui'
 import { SubmitButton } from './ProfileForms'
 import { PROFILE_PATH, useReturnToProfile, useScrollToTopOnMount } from './profile-return'
-import { showSaveFailedToast, showSavedToast } from './profile-toasts'
+import { showSavedToast, useRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
@@ -73,6 +73,7 @@ function PasswordForm({ email }: { email: string }) {
   const [shown, setShown] = useState<Record<PasswordField, boolean>>({ current: false, next: false, confirm: false })
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [pending, setPending] = useState(false)
+  const { showSaveFailedToast } = useRetryToast()
   const formRef = useRef<HTMLFormElement>(null)
   const inputs = useRef<Partial<Record<PasswordField, HTMLInputElement | null>>>({})
   const submitRef = useRef<HTMLButtonElement>(null)

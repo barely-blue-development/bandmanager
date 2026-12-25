@@ -34,7 +34,7 @@ import {
 import { PHONE_ERROR_MESSAGE, PHONE_PLACEHOLDER, parsePhoneInput, phoneToInputValue } from '@/lib/phone'
 import { cn } from '@/lib/utils'
 import { FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from './profile-ui'
-import { showSaveFailedToast } from './profile-toasts'
+import { useRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
@@ -64,6 +64,8 @@ type SaveRefusal = Exclude<ProfileSaveFailure, { kind: 'retry' }>
  */
 function useProfileSave(field: ProfileField, onSaved: () => void, onRefused: (refusal: SaveRefusal) => void) {
   const { appUser, refreshAppUser } = useAuth()
+  // Notification liée au formulaire : fermée quand il disparaît (écran quitté, « Annuler » sur place).
+  const { showSaveFailedToast } = useRetryToast()
   const [saving, setSaving] = useState(false)
   const busy = useRef(false)
 

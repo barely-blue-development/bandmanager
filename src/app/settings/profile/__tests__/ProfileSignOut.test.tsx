@@ -6,7 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { CircleAlert, WifiOff } from 'lucide-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ showRetryToast: vi.fn() }))
+const mocks = vi.hoisted(() => ({ showRetryToast: vi.fn(), showSaveFailedToast: vi.fn() }))
 
 const auth = vi.hoisted(() => ({ signOut: vi.fn(), signOutEverywhere: vi.fn() }))
 
@@ -14,7 +14,8 @@ vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 
 vi.mock('../profile-toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../profile-toasts')>()),
-  showRetryToast: mocks.showRetryToast,
+  // Les notifications « Réessayer » passent par le hook (BAR-966) : ses deux fonctions sont simulées.
+  useRetryToast: () => ({ showRetryToast: mocks.showRetryToast, showSaveFailedToast: mocks.showSaveFailedToast }),
 }))
 
 import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
