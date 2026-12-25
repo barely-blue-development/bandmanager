@@ -7,7 +7,9 @@ import { cn } from '@/lib/utils'
 import { MORE_SYSTEMS, SYSTEM_CARDS } from '../decision-ui'
 import { SystemHelper } from './SystemHelper'
 
-const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
+// `ring-offset-background` : sans lui, le décalage de l'anneau est blanc en sombre (BAR-952).
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
 
 const isMore = (system: VoteSystem) => (MORE_SYSTEMS as readonly VoteSystem[]).includes(system)
 

@@ -15,7 +15,9 @@ import { helperQuestion, helperWhy, type HelperAnswer, type HelperQuestion, type
 const SHEET =
   'bottom-0 left-0 top-auto max-h-[85dvh] w-full max-w-none translate-x-0 translate-y-0 space-y-4 rounded-b-none rounded-t-xl border-x-0 border-b-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:bottom-auto sm:left-[50%] sm:top-[50%] sm:w-[calc(100vw-2rem)] sm:max-w-[480px] sm:translate-x-[-50%] sm:translate-y-[-50%] sm:rounded-lg sm:border sm:pb-6 [&>button:last-child]:hidden'
 
-const FOCUS_RING = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
+// `ring-offset-background` : sans lui, le décalage de l'anneau est blanc en sombre (BAR-952).
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background'
 
 type Exit = { action: 'use'; system: VoteSystem } | { action: 'all' }
 

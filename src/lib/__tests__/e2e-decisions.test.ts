@@ -62,6 +62,7 @@ function enLigne() {
 beforeEach(() => {
   window.localStorage.clear()
   window.__e2eAnonymousFault = undefined
+  window.__e2eVotersFault = undefined
 })
 
 afterEach(() => {
@@ -73,6 +74,7 @@ afterEach(() => {
     // relecture en échec consommée
   }
   window.__e2eAnonymousFault = undefined
+  window.__e2eVotersFault = undefined
   window.localStorage.clear()
 })
 
@@ -675,6 +677,11 @@ describe('harnais E2E : amorce du lot 6 (BAR-879)', () => {
     expect(e2eListVoters(l6.rankingOpen8)).toEqual([])
     expect(e2eListVoters(l6.rankingVoted)).toEqual([MOI, 'leo@example.com'])
     expect(e2eListVoters(l6.eliminationOpen)).toEqual(['nina@example.com'])
+    // Panne simulée de decision_voters (BAR-940) : échec réseau tant qu'elle est posée.
+    window.__e2eVotersFault = true
+    expect(() => e2eListVoters(l6.rankingVoted)).toThrow('Failed to fetch')
+    window.__e2eVotersFault = undefined
+    expect(e2eListVoters(l6.rankingVoted)).toEqual([MOI, 'leo@example.com'])
     const db = readE2EDecisions()
     const ouvertes = (Object.values(l6) as string[]).filter((id) => db.decisions.find((d) => d.id === id)?.status === 'open')
     expect(ouvertes).toHaveLength(10)

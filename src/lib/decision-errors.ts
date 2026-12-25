@@ -156,7 +156,7 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_rating_out_of_range', 'Chaque note doit aller de 1 à 5 étoiles.'],
   ['decision_options_missing', "Cette version n'a aucune date ni option : le vote est impossible."],
   // Lot 6 (BAR-877, note de conception §7). Textes provisoires, à valider par Zoé.
-  ['decision_mention_out_of_range', 'Chaque option reçoit une mention, de « À rejeter » à « Très bien ».'],
+  ['decision_mention_out_of_range', 'Chaque option reçoit une mention, de «\u00a0À rejeter\u00a0» à «\u00a0Très bien\u00a0».'],
   ['decision_ranking_duplicate', 'Chaque option ne se classe qu’une seule fois.'],
   ['decision_options_bounds', 'Ce système de vote demande de 3 à 10 options.'],
   ['decision_options_invalid', 'Les dates ou options ne correspondent pas au système de vote.'],

@@ -33,8 +33,10 @@ import {
   listDecisionVoteHistory,
   listDecisionVoters,
   listDecisionVotes,
+  needsVoterList,
   type Decision,
   type DecisionComment,
+  type DecisionParticipation,
   type DecisionResult,
   type DecisionVersion,
   type DecisionVote,
@@ -75,7 +77,7 @@ import { DecisionVersionsSection } from './DecisionVersionsSection'
 import { DecisionVoteSection } from './DecisionVoteSection'
 import { useDecisionClosingWatch } from './useDecisionClosingWatch'
 import { ParticipationSummary, VoteResults } from './ParticipationSummary'
-import { OptionsLoadError } from './RetryButton'
+import { OptionsLoadError, ParticipationLoadError } from './RetryButton'
 import { AnonymousResultPending } from './anonymous/AnonymousResultPending'
 import { AnonymousVoteSection } from './anonymous/AnonymousVoteSection'
 import { closeNeedsConfirmation, confirmTexts, type Confirmation } from './confirm-texts'
@@ -84,14 +86,6 @@ import { lazyNamedPage } from '@/lib/lazy-page'
 
 // Lot 4 (BAR-214) : fiche d'une publication, chargée seulement pour ce système de vote.
 const PublicationDetail = lazyNamedPage(() => import('../publication/PublicationDetail'), 'PublicationDetail')
-
-/**
- * Lot 6 en nominatif, décision ouverte : la base ne renvoie que ton bulletin (L6-9, B7) ; la
- * participation se lit par la RPC decision_voters (qui a voté, jamais quoi).
- */
-function needsVoterList(d: Decision | null | undefined): boolean {
-  return !!d && d.privacy !== 'anonymous' && d.status !== 'closed' && isPreferenceSystem(d.vote_system)
-}
 
 function errorToast(e: unknown) {
   toast({ title: 'Erreur', description: messageErreurDecision(e), variant: 'destructive' })
@@ -136,7 +130,7 @@ export default function DecisionDetailPage() {
   // Lot 5 (BAR-413) : vote anonyme, qui a voté (jamais quoi).
   const [participations, setParticipations] = useState<DecisionParticipationRow[]>([])
   // Lot 6 (B7) : Mentions, Classer, Élimination en nominatif ouvert — qui a voté, sans le bulletin
-  // (RPC decision_voters) ; `null` si la liste n'a pas pu être lue.
+  // (RPC decision_voters) ; `null` si la liste n'a pas pu être lue : participation inconnue (BAR-940).
   const [voterEmails, setVoterEmails] = useState<string[] | null>(null)
   // « Réessayer » sur un bloc en erreur (options, verdict) : relecture en cours (BAR-174).
   const [isRetrying, setIsRetrying] = useState(false)
@@ -229,7 +223,9 @@ export default function DecisionDetailPage() {
     ])
     if (seq !== reloadSeq.current) return
     if (p.status === 'fulfilled' && p.value) setParticipations(p.value)
-    if (vr.status === 'fulfilled' && vr.value) setVoterEmails(vr.value)
+    // Pas de liste d'avant en cas d'échec : une nouvelle version remet les votes à zéro, et ton
+    // vote vient peut-être de changer. La participation devient inconnue (BAR-940).
+    if (needsVoterList(decision)) setVoterEmails(vr.status === 'fulfilled' ? vr.value : null)
     if (o.status === 'fulfilled') {
       setOptions(o.value)
       setOptionsError(false)
@@ -308,24 +304,24 @@ export default function DecisionDetailPage() {
   const allowMultiple = !!decision?.allow_multiple
   const latestOptions = useMemo(() => options.filter((o) => o.version_id === latestVersion?.id), [options, latestVersion])
   // Lot 6 nominatif ouvert : la base ne renvoie que ton bulletin (L6-9) ; qui a voté vient de
-  // decision_voters. Si la liste n'a pas pu être lue, on se rabat sur les bulletins lisibles.
+  // decision_voters. Liste illisible : `null`, jamais les bulletins lisibles (le tien, « 1/5 »).
   const voterRows = useMemo(
     () =>
-      preferenceSystem && voterEmails && decision?.status !== 'closed'
-        ? voterEmails.map((email) => ({ user_id: '', voter_email: email, vote: null }))
+      needsVoterList(decision)
+        ? (voterEmails?.map((email) => ({ user_id: '', voter_email: email, vote: null })) ?? null)
         : votes.map((v) => ({ user_id: v.user_id, voter_email: v.voter_email, vote: null })),
-    [preferenceSystem, voterEmails, decision?.status, votes]
+    [decision, voterEmails, votes]
   )
-  const participation = useMemo(
-    () =>
-      isAnonymous
-        ? // Vote anonyme : une ligne par votant, rattachée à son e-mail de membre, sans valeur.
-          computeParticipation(activeMembers.members, participationsAsVotes(participations), true)
-        : computeParticipation(activeMembers.members, ballotSystem ? voterRows : votes, activeMembers.identitiesComplete),
-    [activeMembers, votes, ballotSystem, voterRows, isAnonymous, participations]
-  )
+  // `null` : participation inconnue (lot 6 nominatif ouvert sans liste des votants, BAR-940).
+  const participation = useMemo<DecisionParticipation | null>(() => {
+    // Vote anonyme : une ligne par votant, rattachée à son e-mail de membre, sans valeur.
+    if (isAnonymous) return computeParticipation(activeMembers.members, participationsAsVotes(participations), true)
+    const rows = ballotSystem ? voterRows : votes
+    return rows ? computeParticipation(activeMembers.members, rows, activeMembers.identitiesComplete) : null
+  }, [activeMembers, votes, ballotSystem, voterRows, isAnonymous, participations])
   // Votes de la dernière version : bulletins lisibles, ou votants du lot 6 nominatif (B7).
-  const currentVoteCount = preferenceSystem && !isAnonymous ? participation.voted : votes.length
+  // `null` si la participation est inconnue : la remise à zéro prévient alors sans chiffre (BAR-940).
+  const currentVoteCount = preferenceSystem && !isAnonymous ? (participation?.voted ?? null) : votes.length
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
     for (const v of votes) counts[v.vote]++
@@ -381,7 +377,11 @@ export default function DecisionDetailPage() {
   // Échéance atteinte, clôture automatique pas encore passée : on relit jusqu'au verdict.
   // Vote anonyme : quand tous les membres actifs ont voté, la base clôt dans la minute (BAR-410 §5.3).
   const allVotedAnonymous =
-    isAnonymous && !!decision?.auto_close_when_all_voted && participation.total > 0 && participation.voted >= participation.total
+    isAnonymous &&
+    !!decision?.auto_close_when_all_voted &&
+    !!participation &&
+    participation.total > 0 &&
+    participation.voted >= participation.total
   // Heure du dernier vote attendu : point de départ du délai de 5 min avant le signal d'échec (BAR-410 §5.4).
   const allVotedAt = useMemo(
     () =>
@@ -445,9 +445,10 @@ export default function DecisionDetailPage() {
   const onClose = async () => {
     const close = {
       kind: 'close' as const,
-      missing: participation.total - participation.voted,
-      voters: participation.voted,
-      total: participation.total,
+      // Participation inconnue (BAR-940) : on confirme quand même, sans dire combien manquent.
+      missing: participation ? participation.total - participation.voted : null,
+      voters: participation?.voted ?? 0,
+      total: activeMembers.members.length,
       anonymous: isAnonymous,
     }
     if (closeNeedsConfirmation(close)) setConfirmation(close)
@@ -489,7 +490,8 @@ export default function DecisionDetailPage() {
       // Les votes de la version précédente ne comptent plus (BAR-140).
       toast({
         title: `Version ${newVersion.version_number} publiée`,
-        description: currentVoteCount > 0 ? 'Votes remis à zéro.' : undefined,
+        // Nombre inconnu (BAR-940) : la fenêtre a prévenu de la remise à zéro, on la confirme.
+        description: currentVoteCount !== 0 ? 'Votes remis à zéro.' : undefined,
       })
       setIsAddVersionOpen(false)
       setActiveVersionId(newVersion.id)
@@ -562,14 +564,15 @@ export default function DecisionDetailPage() {
   const autoCloseFailed = canManage && isAutoCloseOverdue(decision, allVotedAt, now)
   // Consigne « Réponds par Oui… » : seulement tant que « Ton vote » attend une réponse.
   const canVote = !votesClosed && !(isAnonymous && anonymousBallot.voted)
-  // Participation figée à la clôture (decision_results) ; sinon, en direct.
-  const shownParticipation = result
-    ? {
-        ...participation,
-        voted: result.active_members_count - result.non_voters_count,
-        total: result.active_members_count,
-      }
-    : participation
+  // Participation figée à la clôture (decision_results) ; sinon, en direct ; `null` si inconnue.
+  const shownParticipation =
+    result && participation
+      ? {
+          ...participation,
+          voted: result.active_members_count - result.non_voters_count,
+          total: result.active_members_count,
+        }
+      : participation
 
   // Décision close : le système affiché est celui du résultat figé (une décision « date »
   // reprise et close garde son verdict Pour / Contre d'origine, BAR-163).
@@ -689,10 +692,15 @@ export default function DecisionDetailPage() {
       {/* Participation (figée une fois la décision close) puis résultats en cours */}
       <Card>
         <CardContent className="space-y-5 p-4">
-          <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
+          {shownParticipation ? (
+            <ParticipationSummary participation={shownParticipation} isClosed={isClosed} />
+          ) : (
+            // Lot 6 nominatif ouvert, liste des votants illisible : pas de compteur faux (BAR-940).
+            <ParticipationLoadError retrying={isRetrying} onRetry={() => void retryReload()} />
+          )}
           {!isClosed && isAnonymous ? (
             // Aucun chiffre avant la clôture en anonyme (spec Susan BAR-409 §5.2).
-            <AnonymousResultPending voters={participation.voted} />
+            <AnonymousResultPending voters={participation?.voted ?? 0} />
           ) : !isClosed && preferenceSystem ? (
             // Lot 6 : rien avant la clôture, même en nominatif (B7, C10 mot pour mot, sans ligne du seuil).
             <p className="text-sm text-muted-foreground" data-testid="result-pending">
@@ -707,7 +715,7 @@ export default function DecisionDetailPage() {
                 allowMultiple={allowMultiple}
                 rows={provisionalRows}
                 title="Résultats provisoires"
-                note={votersLabel(votes.length, participation.total)}
+                note={votersLabel(votes.length, activeMembers.members.length)}
               />
             ) : (
               <VoteResults counts={voteCounts} />

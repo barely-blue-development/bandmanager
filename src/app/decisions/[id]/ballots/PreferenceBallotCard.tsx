@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Check, ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { rankingLine, rankingSummary } from '../../decision-preference-ui'
 import { PrivacyBadge } from '../../PrivacyBadge'
 import { BallotActionBar } from './BallotActionBar'
-import { FOCUS_IN_PLACE, type BallotRevealHandle } from './ballot-focus'
+import { ballotFocus, fromKeyboard, type BallotRevealHandle } from './ballot-focus'
 import { MentionsReadOnly } from './MentionsBallot'
 import { isPreferenceBallot, preferenceBallotLine, preferenceInstruction, preferenceMissingHint } from './preference-ballot'
 import { PreferenceBallotFields, SubmitHint } from './PreferenceBallotFields'
@@ -67,12 +67,12 @@ export function PreferenceBallotCard({ system, options, state, isClosed, version
   const ranking = !isClosed && hasVote && !editing && saved && saved.system !== 'majority_judgment' ? saved.ranking : null
   const summary = ranking ? rankingSummary(ranking, labelOf) : null
 
-  const onSubmit = () => {
+  const onSubmit = (event: MouseEvent<HTMLButtonElement>) => {
     if (sending) return
     if (incomplete) {
       // Rien n'est envoyé : le focus va sur ce qui manque (spec Susan §2.4 et §3.4).
       setAttempted(true)
-      revealRef.current?.revealFirstMissing()
+      revealRef.current?.revealFirstMissing(fromKeyboard(event))
       return
     }
     void state.submit()
@@ -106,7 +106,7 @@ export function PreferenceBallotCard({ system, options, state, isClosed, version
               disabled={sending}
               showMissing={attempted}
               onChange={state.setBallot}
-              onComplete={() => submitRef.current?.focus(FOCUS_IN_PLACE)}
+              onComplete={(keyboard) => submitRef.current?.focus(ballotFocus(keyboard))}
               handleRef={revealRef}
             />
           )}

@@ -5,8 +5,11 @@ import { ANONYMOUS_LABELS, closeWithheldDescription } from '../decision-ui'
 export type Confirmation =
   | {
       kind: 'close'
-      /** Membres actifs qui n'ont pas encore voté. */
-      missing: number
+      /**
+       * Membres actifs qui n'ont pas encore voté ; `null` si la participation est inconnue
+       * (lot 6 nominatif, liste des votants illisible, BAR-940).
+       */
+      missing: number | null
       /** Votants (participation) : sous le seuil, une décision anonyme se clôt sans résultat. */
       voters: number
       total: number
@@ -23,13 +26,16 @@ export interface ConfirmTexts {
   destructive: boolean
 }
 
-function missingLine(missing: number): string {
+function missingLine(missing: number | null): string | null {
+  // Participation inconnue (BAR-940) : on ne sait pas qui manque, on le dit au lieu d'un chiffre faux.
+  if (missing === null) return "Impossible de vérifier qui n'a pas encore voté. Clôturer quand même ?"
+  if (missing <= 0) return null
   return `${missing} membre${missing > 1 ? "s n'ont" : " n'a"} pas encore voté. Clôturer quand même ?`
 }
 
 /** Une décision anonyme sous le seuil se clôt sans résultat : on le dit avant (spec Susan BAR-409 §7.1). */
 export function closeNeedsConfirmation(c: Pick<Extract<Confirmation, { kind: 'close' }>, 'missing' | 'voters' | 'anonymous'>): boolean {
-  return c.missing > 0 || (c.anonymous && c.voters < ANONYMOUS_RESULT_THRESHOLD)
+  return c.missing === null || c.missing > 0 || (c.anonymous && c.voters < ANONYMOUS_RESULT_THRESHOLD)
 }
 
 /**
@@ -47,7 +53,7 @@ export function confirmTexts(confirmation: Confirmation | null, decisionTitle: s
           destructive: false,
         }
       }
-      const lines = [confirmation.anonymous && ANONYMOUS_LABELS.closeFinal, confirmation.missing > 0 && missingLine(confirmation.missing)]
+      const lines = [confirmation.anonymous && ANONYMOUS_LABELS.closeFinal, missingLine(confirmation.missing)]
       return {
         title: 'Clôturer la décision ?',
         description: lines.filter(Boolean).join(' '),

@@ -901,6 +901,34 @@ describe('Vote anonyme — Mentions, Classer, Élimination (lot 6, BAR-879)', ()
     expectNoTrace(MARKER, 'opt-marker')
   })
 
+  it('anneau de focus au clavier seulement : bulletin complété au tap, « Valider » incomplet au clavier (BAR-952)', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Intro' }), option(2, { label: 'Ballade' }), option(3, { label: 'Rappel' })]
+    await renderPage(lot6('ranking'))
+    // Restauré dans le `finally` : une assertion en échec ne doit pas laisser l'espion aux tests suivants.
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      // La dernière se place seule : le focus va sur « Valider mon vote », sans anneau forcé.
+      await user.click(screen.getByTestId('ballot-unranked-0'))
+      await user.click(screen.getByTestId('ballot-unranked-1'))
+      expect(submit()).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(submit())
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: false, preventScroll: true })
+      // « Recommencer » puis « Valider » au clavier : focus sur la 1re à classer, avec l'anneau.
+      screen.getByTestId('ballot-rank-reset').focus()
+      await user.keyboard('{Enter}')
+      submit().focus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByTestId('ballot-unranked-0')).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(screen.getByTestId('ballot-unranked-0'))
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
+      expect(sheet()).toBeNull()
+      expect(rpcMock).not.toHaveBeenCalled()
+    } finally {
+      focusSpy.mockRestore()
+    }
+  })
+
   it('Mentions : « Valider » incomplet n’ouvre rien et le dit sous le bouton', async () => {
     const user = userEvent.setup()
     options = [option(1, { label: 'Le Ferrailleur' }), option(2, { label: 'La Cave' }), option(3, { label: 'Le Petit Bain' })]
