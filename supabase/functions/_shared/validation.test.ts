@@ -3,6 +3,7 @@
 // Demande de Charles (revue sécurité de BAR-916) : n'accepter comme endpoint
 // Web Push qu'une URL https d'un service push de navigateur, et contrôler la
 // longueur des clés p256dh et auth.
+import { parse as parseUrl } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
   isAllowedPushHost,
@@ -21,14 +22,23 @@ const P256DH = `B${'Pq3_-x'.repeat(14)}Ab`
 const AUTH = 'kL9_-mN2pQ4rS6tU8vW0xY'
 const FCM = 'https://fcm.googleapis.com/fcm/send/dXyZ123:APA91bH-abc_DEF'
 
+/** Endpoints réels (forme fournie par les navigateurs) : tous acceptés. */
+const BROWSER_ENDPOINTS: [string, string][] = [
+  ['Chrome / Edge Chromium (FCM)', FCM],
+  ['Firefox', 'https://updates.push.services.mozilla.com/wpush/v2/gAAAAABnAbC-dEf_123'],
+  ['Firefox (sous-domaine)', 'https://autopush.prod.push.services.mozilla.com/wpush/v1/gAAAAAB'],
+  ['Edge historique (WNS)', 'https://wns2-par02p.notify.windows.com/w/?token=BQYAAAD%2bAbC%2fdE%3d'],
+  ['Safari', 'https://web.push.apple.com/QGuAbCdEf-123_xyz'],
+]
+
+/** Domaines des sous-domaines autorisés (jokers). */
+const WILDCARD_DOMAINS = ['notify.windows.com', 'push.services.mozilla.com']
+
+/** Caractères acceptés par `new URL` dans un nom d'hôte, hors libellés DNS. */
+const NON_DNS_HOST_CHARS = [...'!$&\'()*+,;=~"{}`_']
+
 describe('isValidPushEndpoint : endpoint d’un service push de navigateur', () => {
-  it.each([
-    ['Chrome / Edge Chromium (FCM)', FCM],
-    ['Firefox', 'https://updates.push.services.mozilla.com/wpush/v2/gAAAAABnAbC-dEf_123'],
-    ['Firefox (sous-domaine)', 'https://autopush.prod.push.services.mozilla.com/wpush/v1/gAAAAAB'],
-    ['Edge historique (WNS)', 'https://wns2-par02p.notify.windows.com/w/?token=BQYAAAD%2bAbC%2fdE%3d'],
-    ['Safari', 'https://web.push.apple.com/QGuAbCdEf-123_xyz'],
-  ])('URL acceptée : %s', (_label, url) => {
+  it.each(BROWSER_ENDPOINTS)('URL acceptée : %s', (_label, url) => {
     expect(isValidPushEndpoint(url)).toBe(true)
   })
 
@@ -77,12 +87,20 @@ describe('isValidPushEndpoint : endpoint d’un service push de navigateur', () 
     ['identifiant seul', 'https://evil.example@fcm.googleapis.com/fcm/send/abc'],
     ['port explicite', 'https://fcm.googleapis.com:8443/fcm/send/abc'],
     ['port par défaut écrit', 'https://fcm.googleapis.com:443/fcm/send/abc'],
-    ['antislash (lu autrement par url.parse)', 'https://fcm.googleapis.com\\@evil.example/'],
+    ['antislash', 'https://fcm.googleapis.com\\@evil.example/'],
     ['tabulation', 'https://fcm.googleapis.com/fcm/send/a\tb'],
     ['hôte en majuscules', 'https://FCM.googleapis.com/fcm/send/abc'],
     ['espace dans le chemin', 'https://fcm.googleapis.com/fcm/send/a b'],
     ['sans chemin', 'https://fcm.googleapis.com'],
   ])('URL non canonique ou ambiguë refusée : %s', (_label, url) => {
+    expect(isValidPushEndpoint(url)).toBe(false)
+  })
+
+  it.each(
+    WILDCARD_DOMAINS.flatMap((domain) =>
+      NON_DNS_HOST_CHARS.flatMap((c) => [`https://a${c}.${domain}/w`, `https://a${c}b.${domain}/w`])
+    )
+  )('hôte hors libellés DNS refusé : %s', (url) => {
     expect(isValidPushEndpoint(url)).toBe(false)
   })
 
@@ -114,6 +132,75 @@ describe('isAllowedPushHost', () => {
     ]) {
       expect(isAllowedPushHost(host), host).toBe(false)
     }
+  })
+
+  it('hôte limité aux libellés DNS (lettres, chiffres, tiret)', () => {
+    expect(isAllowedPushHost(`${'a'.repeat(63)}.notify.windows.com`)).toBe(true)
+    expect(isAllowedPushHost('a-1.b2.push.services.mozilla.com')).toBe(true)
+    for (const host of [
+      `${'a'.repeat(64)}.notify.windows.com`,
+      '-a.notify.windows.com',
+      'a-.notify.windows.com',
+      'A.notify.windows.com',
+      '\u00e9.notify.windows.com',
+      ...WILDCARD_DOMAINS.flatMap((domain) => NON_DNS_HOST_CHARS.map((c) => `a${c}b.${domain}`)),
+    ]) {
+      expect(isAllowedPushHost(host), host).toBe(false)
+    }
+  })
+})
+
+/**
+ * Variantes d'hôte des endpoints des navigateurs : chaque caractère ASCII imprimable
+ * (et quelques caractères non ASCII) inséré en tête, dans un sous-domaine ajouté,
+ * dans le premier libellé et en fin d'hôte.
+ */
+function hostVariants(): string[] {
+  const chars = [
+    ...Array.from({ length: 0x7f - 0x20 }, (_, i) => String.fromCharCode(0x20 + i)),
+    '\u00e9',
+    '\u0430',
+    '\u3002',
+    '\uff0e',
+  ]
+  const variants: string[] = []
+  for (const [, endpoint] of BROWSER_ENDPOINTS) {
+    const { hostname } = new URL(endpoint)
+    const path = endpoint.slice(`https://${hostname}`.length)
+    const [first, ...rest] = hostname.split('.')
+    const domain = rest.join('.')
+    for (const c of chars) {
+      for (const host of [
+        `${c}${hostname}`,
+        `a${c}.${hostname}`,
+        `a${c}b.${hostname}`,
+        `${first}${c}.${domain}`,
+        `a${c}.${domain}`,
+        `a${c}b.${domain}`,
+        `${hostname}${c}`,
+      ]) {
+        variants.push(`https://${host}${path}`)
+      }
+    }
+  }
+  return variants
+}
+
+describe('endpoint accepté : hôte cohérent', () => {
+  const corpus = [...BROWSER_ENDPOINTS.map(([, endpoint]) => endpoint), ...hostVariants()]
+  const accepted = corpus.filter((endpoint) => isValidPushEndpoint(endpoint))
+
+  it('les endpoints des navigateurs sont acceptés, les variantes hors libellés DNS non', () => {
+    for (const [, endpoint] of BROWSER_ENDPOINTS) expect(accepted).toContain(endpoint)
+    expect(accepted.length).toBeLessThan(corpus.length)
+  })
+
+  it('hôte en libellés DNS, identique pour new URL et node:url (parse)', () => {
+    const mismatches = accepted.filter((endpoint) => {
+      const host = new URL(endpoint).hostname
+      return !/^[a-z0-9.-]+$/.test(host) || parseUrl(endpoint).hostname !== host
+    })
+    expect(mismatches).toEqual([])
   })
 })
 

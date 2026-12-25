@@ -29,11 +29,15 @@ const PUSH_HOST_SUFFIXES = ['.push.services.mozilla.com', '.notify.windows.com']
 /** Longueur maximale d'un endpoint (les vrais endpoints font quelques centaines de caractères). */
 export const MAX_PUSH_ENDPOINT_LENGTH = 2048
 
+/** Libellé DNS : lettres minuscules, chiffres et tiret (ni en tête ni en fin), 63 caractères au plus. */
+const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
 /** Hôte d'un service push de navigateur (nom d'hôte déjà normalisé par `new URL`). */
 export function isAllowedPushHost(hostname: string): boolean {
+  // Hôte limité aux libellés DNS (lettres, chiffres, tiret) ; un libellé vide
+  // (« .notify.windows.com », point final…) est refusé aussi.
+  if (!hostname.split('.').every((label) => DNS_LABEL.test(label))) return false
   if (PUSH_HOSTS.has(hostname)) return true
-  // Libellé vide (« .notify.windows.com », point final…) : refusé.
-  if (hostname.split('.').some((label) => label === '')) return false
   return PUSH_HOST_SUFFIXES.some((suffix) => hostname.endsWith(suffix))
 }
 
@@ -41,12 +45,10 @@ export function isAllowedPushHost(hostname: string): boolean {
  * Endpoint Web Push acceptable : URL valide en `https:`, hôte d'un service push
  * de navigateur, sans identifiants ni port explicite, sous sa forme canonique.
  *
- * Forme canonique (`new URL(value).href === value`) : web-push relit l'endpoint
- * avec l'ancien `url.parse` de Node. Une URL déjà normalisée se lit de la même
- * façon des deux côtés ; une URL avec antislash, tabulation, majuscules dans
- * l'hôte ou port par défaut écrit est refusée plutôt que réinterprétée.
- * Les endpoints fournis par les navigateurs (PushSubscription.endpoint) sont
- * déjà sous cette forme.
+ * Forme canonique (`new URL(value).href === value`) : une URL avec antislash,
+ * tabulation, majuscules dans l'hôte ou port par défaut écrit est refusée plutôt
+ * que réinterprétée. Les endpoints fournis par les navigateurs
+ * (PushSubscription.endpoint) sont déjà sous cette forme.
  */
 export function isValidPushEndpoint(value: string): boolean {
   if (value.length === 0 || value.length > MAX_PUSH_ENDPOINT_LENGTH) return false

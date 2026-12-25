@@ -241,6 +241,8 @@ describe('push-notifications subscribe : endpoint d’un service push de navigat
     ['URL invalide refusée', 'pas une url'],
     ['identifiants refusés', 'https://evil.example@fcm.googleapis.com/fcm/send/abc'],
     ['port explicite refusé', 'https://fcm.googleapis.com:8443/fcm/send/abc'],
+    ['hôte hors libellés DNS refusé (Windows)', 'https://a!b.notify.windows.com/w'],
+    ['hôte hors libellés DNS refusé (Mozilla)', "https://a'.push.services.mozilla.com/w"],
   ])('%s → 400 au message fixe, sans écriture', async (_label, endpoint) => {
     const res = await call('tok-alice', subscribeBody({ ...VALID, endpoint }))
     expect(res.status).toBe(400)
