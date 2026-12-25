@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
@@ -55,7 +55,7 @@ function MentionsHarness({
 }: {
   initial?: Record<string, MentionValue>
   showMissing?: boolean
-  onComplete?: () => void
+  onComplete?: (keyboard: boolean) => void
   onChange?: (id: string, value: MentionValue) => void
 }) {
   const [mentions, setMentions] = useState<Record<string, MentionValue>>(initial)
@@ -168,7 +168,7 @@ function RankingHarness({
   onComplete,
 }: {
   initial?: string[]
-  onComplete?: () => void
+  onComplete?: (keyboard: boolean) => void
 }) {
   const [ranking, setRanking] = useState<string[]>(initial)
   return <RankingBallot options={SONGS} ranking={ranking} onChange={setRanking} onComplete={onComplete} />
@@ -362,5 +362,157 @@ describe('« Ton vote » nominatif du lot 6 (B3 : bulletin complet, rien au tap)
     await waitFor(() => expect(screen.getByTestId('ballot-submit')).not.toHaveAttribute('aria-disabled'))
     await user.click(screen.getByTestId('ballot-submit'))
     expect(castDecisionBallot).toHaveBeenCalledWith('d1', 'v1', { system: 'majority_judgment', mentions: { a: 4, b: 5, c: 0 } })
+  })
+})
+
+/**
+ * Espionne `focus` sans l'empêcher. `last()` : dernier focus déplacé par script (appel avec
+ * `focusVisible`), avec l'élément visé ; les focus de user-event et des tests n'ont pas d'options.
+ */
+function spyScriptFocus() {
+  const spy = vi.spyOn(HTMLElement.prototype, 'focus')
+  return {
+    last: () =>
+      spy.mock.calls
+        .map(([options], i) => ({ element: spy.mock.contexts[i] as HTMLElement, options }))
+        .filter((call) => call.options !== undefined && 'focusVisible' in call.options)
+        .at(-1),
+    restore: () => spy.mockRestore(),
+  }
+}
+
+describe('Anneau de focus du lot 6 : au clavier seulement (spec Susan §2.4 rév. 7, BAR-952)', () => {
+  // Après un tap, l'anneau forcé se lisait comme une présélection de l'option suivante. Le
+  // focus suit toujours le même chemin ; seul `focusVisible` dépend du geste (`event.detail`).
+  let focus: ReturnType<typeof spyScriptFocus>
+  beforeEach(() => {
+    focus = spyScriptFocus()
+  })
+  afterEach(() => focus.restore())
+
+  const expectScriptFocus = (element: HTMLElement, options: { focusVisible: boolean; preventScroll?: boolean }) => {
+    expect(element).toHaveFocus()
+    const last = focus.last()
+    expect(last?.element).toBe(element)
+    expect(last?.options).toEqual(options)
+  }
+
+  it('Mentions : après un tap, la 1re mention de l’option suivante a le focus, sans anneau forcé', async () => {
+    const user = userEvent.setup()
+    render(<MentionsHarness />)
+    await user.click(within(screen.getByRole('radiogroup', { name: 'Mention pour Le Ferrailleur' })).getByRole('radio', { name: 'Bien' }))
+    const next = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
+    expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: false, preventScroll: true })
+  })
+
+  it('Mentions : même parcours au clavier (Entrée), l’anneau est demandé', async () => {
+    const user = userEvent.setup()
+    render(<MentionsHarness />)
+    within(screen.getByRole('radiogroup', { name: 'Mention pour Le Ferrailleur' })).getByRole('radio', { name: 'Bien' }).focus()
+    await user.keyboard('{Enter}')
+    const next = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
+    expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: true, preventScroll: true })
+  })
+
+  it('Mentions : « Replier » puis la ligne repliée, au tap puis au clavier', async () => {
+    const user = userEvent.setup()
+    render(<MentionsHarness />)
+    await user.click(screen.getByRole('button', { name: 'Replier Le Ferrailleur' }))
+    const row = screen.getByRole('button', { name: 'Le Ferrailleur, pas de mention' })
+    expectScriptFocus(row, { focusVisible: false, preventScroll: true })
+    await user.keyboard('{Enter}')
+    const group = screen.getByRole('radiogroup', { name: 'Mention pour Le Ferrailleur' })
+    expectScriptFocus(within(group).getByRole('radio', { name: 'Très bien' }), { focusVisible: true, preventScroll: true })
+  })
+
+  it('Mentions : la dernière mention transmet le geste à « Valider » (tap, puis clavier)', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi.fn()
+    const { unmount } = render(<MentionsHarness initial={{ a: 4, b: 5 }} onComplete={onComplete} />)
+    await user.click(screen.getByTestId('ballot-mention-2-fair'))
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(false))
+    unmount()
+    onComplete.mockClear()
+    render(<MentionsHarness initial={{ a: 4, b: 5 }} onComplete={onComplete} />)
+    screen.getByTestId('ballot-mention-2-fair').focus()
+    await user.keyboard(' ')
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(true))
+  })
+
+  it('Classer : ajout, ↑ ↓ et ✕ au tap sans anneau forcé ; au clavier avec', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi.fn()
+    render(<RankingHarness onComplete={onComplete} />)
+    // Ajout : focus sur la suivante à classer.
+    await user.click(screen.getByTestId('ballot-unranked-2'))
+    expectScriptFocus(screen.getByTestId('ballot-unranked-3'), { focusVisible: false })
+    await user.keyboard('{Enter}')
+    expectScriptFocus(screen.getByTestId('ballot-unranked-1'), { focusVisible: true })
+    // ↓ jusqu'en bas : le focus passe sur ↑ de la même option.
+    await user.click(screen.getByRole('button', { name: 'Descendre Rappel' }))
+    expectScriptFocus(screen.getByRole('button', { name: 'Monter Rappel' }), { focusVisible: false })
+    await user.keyboard('{Enter}')
+    expectScriptFocus(screen.getByRole('button', { name: 'Descendre Rappel' }), { focusVisible: true })
+    // ✕ : focus sur le ✕ suivant.
+    await user.click(screen.getByRole('button', { name: 'Retirer Rappel du classement' }))
+    expectScriptFocus(screen.getByRole('button', { name: 'Retirer Final du classement' }), { focusVisible: false })
+    // Dernier ajout au clavier : la dernière option se place seule, « Valider » reçoit le geste.
+    screen.getByTestId('ballot-unranked-2').focus()
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByTestId('ballot-unranked-0'))
+    expect(onComplete).toHaveBeenLastCalledWith(false)
+    expect(onComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('Classer : « Recommencer » au clavier, puis classement complété au clavier', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi.fn()
+    render(<RankingHarness initial={['a', 'b']} onComplete={onComplete} />)
+    screen.getByTestId('ballot-rank-reset').focus()
+    await user.keyboard('{Enter}')
+    expectScriptFocus(screen.getByTestId('ballot-unranked-0'), { focusVisible: true })
+    await user.click(screen.getByTestId('ballot-unranked-0'))
+    await user.click(screen.getByTestId('ballot-unranked-1'))
+    screen.getByTestId('ballot-unranked-2').focus()
+    await user.keyboard('{Enter}')
+    expect(onComplete).toHaveBeenCalledTimes(1)
+    expect(onComplete).toHaveBeenCalledWith(true)
+  })
+
+  it('« Ton vote » : bulletin complété au tap, le focus va sur « Valider mon vote » sans anneau forcé', async () => {
+    const user = userEvent.setup()
+    render(<CardHarness system="ranking" options={SONGS} />)
+    await user.click(screen.getByTestId('ballot-unranked-3'))
+    await user.click(screen.getByTestId('ballot-unranked-0'))
+    await user.click(screen.getByTestId('ballot-unranked-1'))
+    expectScriptFocus(screen.getByTestId('ballot-submit'), { focusVisible: false })
+  })
+
+  it('« Valider » incomplet, Classer : focus sur la 1re à classer, anneau seulement au clavier', async () => {
+    const user = userEvent.setup()
+    render(<CardHarness system="elimination" options={SONGS} />)
+    await user.click(screen.getByTestId('ballot-unranked-0'))
+    await user.click(screen.getByTestId('ballot-submit'))
+    expectScriptFocus(screen.getByTestId('ballot-unranked-1'), { focusVisible: false, preventScroll: true })
+    screen.getByTestId('ballot-submit').focus()
+    await user.keyboard('{Enter}')
+    expectScriptFocus(screen.getByTestId('ballot-unranked-1'), { focusVisible: true, preventScroll: true })
+    expect(castDecisionBallot).not.toHaveBeenCalled()
+  })
+
+  it('« Valider » incomplet, Mentions : la 1re option sans mention se déplie, anneau seulement au clavier', async () => {
+    const user = userEvent.setup()
+    render(<CardHarness system="majority_judgment" options={VENUES} />)
+    await user.click(screen.getByTestId('ballot-mention-0-good'))
+    await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
+    await user.click(screen.getByRole('button', { name: 'Replier La Cave' }))
+    await user.click(screen.getByTestId('ballot-submit'))
+    const group = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
+    await waitFor(() => expectScriptFocus(within(group).getByRole('radio', { name: 'Très bien' }), { focusVisible: false, preventScroll: true }))
+    await user.click(screen.getByRole('button', { name: 'Replier La Cave' }))
+    screen.getByTestId('ballot-submit').focus()
+    await user.keyboard('{Enter}')
+    const again = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
+    await waitFor(() => expectScriptFocus(within(again).getByRole('radio', { name: 'Très bien' }), { focusVisible: true, preventScroll: true }))
   })
 })

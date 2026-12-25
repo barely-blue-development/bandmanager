@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
 import { ANONYMOUS_LABELS } from '../../decision-ui'
 import { PrivacyBadge } from '../../PrivacyBadge'
 import { BallotActionBar } from '../ballots/BallotActionBar'
-import { centerInView, FOCUS_OPTIONS, type BallotRevealHandle } from '../ballots/ballot-focus'
+import { ballotFocus, centerInView, FOCUS_OPTIONS, fromKeyboard, type BallotRevealHandle } from '../ballots/ballot-focus'
 import { ApproveRejectBallot, AvailabilityBallot, ChoiceBallot, RatingBallot } from '../ballots/BallotInputs'
 import { isPreferenceBallot, preferenceInstruction, preferenceMissingHint } from '../ballots/preference-ballot'
 import { PreferenceBallotFields, SubmitHint } from '../ballots/PreferenceBallotFields'
@@ -38,8 +38,8 @@ interface BallotFieldsProps {
   onChange: (draft: AnonymousDraft) => void
   /** Lot 6 : « Valider » touché avec des trous. */
   showMissing: boolean
-  /** Lot 6 : le bulletin vient d'être complété, le focus va sur « Valider mon vote ». */
-  onComplete: () => void
+  /** Lot 6 : le bulletin vient d'être complété, le focus va sur « Valider mon vote » (`keyboard` : voir `ballotFocus`). */
+  onComplete: (keyboard: boolean) => void
   revealRef: React.Ref<BallotRevealHandle>
 }
 
@@ -156,7 +156,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
   // sur « Valider mon vote » avant la fin amène le focus sur la première option non notée, au
   // lieu de ne rien faire. Rien ne s'ouvre et rien n'est envoyé. Autres systèmes : inchangé.
   const firstUnrated = draft.system === 'rating' ? options.find((o) => draft.ratings[o.id] === undefined) : undefined
-  const onSubmit = () => {
+  const onSubmit = (event: MouseEvent<HTMLButtonElement>) => {
     if (!progress.complete && firstUnrated) {
       focusRatingRow(contentRef.current, firstUnrated.id)
       return
@@ -164,7 +164,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
     // Lot 6 (B3, spec Susan §2.4 et §3.4) : rien ne s'ouvre ; le focus va sur ce qui manque.
     if (!progress.complete && preference) {
       setAttempted(true)
-      revealRef.current?.revealFirstMissing()
+      revealRef.current?.revealFirstMissing(fromKeyboard(event))
       return
     }
     state.openSheet()
@@ -193,7 +193,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
               disabled={sending}
               onChange={state.setDraft}
               showMissing={attempted}
-              onComplete={() => state.submitRef.current?.focus(FOCUS_OPTIONS)}
+              onComplete={(keyboard) => state.submitRef.current?.focus(ballotFocus(keyboard, { preventScroll: true }))}
               revealRef={revealRef}
             />
           )}

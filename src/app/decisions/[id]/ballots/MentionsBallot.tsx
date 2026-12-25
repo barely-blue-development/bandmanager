@@ -13,7 +13,7 @@ import {
   mentionLabel,
   mentionOf,
 } from '../../decision-ui'
-import { centerInView, findByData, FOCUS_OPTIONS, type BallotRevealHandle } from './ballot-focus'
+import { ballotFocus, centerInView, findByData, fromKeyboard, type BallotRevealHandle } from './ballot-focus'
 
 /** Temps pendant lequel la mention choisie reste cochée avant l'option suivante (spec §2.4). */
 export const MENTION_ADVANCE_DELAY = 250
@@ -25,13 +25,14 @@ interface MentionsBallotProps {
   /** Après un « Valider » incomplet : « ⚠ À évaluer » sur les lignes sans mention (spec §2.2). */
   showMissing?: boolean
   onChange: (optionId: string, value: MentionValue) => void
-  /** Toutes les options ont une mention : le focus va sur « Valider mon vote ». */
-  onComplete?: () => void
+  /** Toutes les options ont une mention : le focus va sur « Valider mon vote » (`keyboard` : voir `ballotFocus`). */
+  onComplete?: (keyboard: boolean) => void
   /** « Valider » avec des trous : déplie la 1re option sans mention, la centre et y met le focus. */
   handleRef?: Ref<BallotRevealHandle>
 }
 
-type FocusRequest = { id: string; target: 'radio' | 'row'; center: boolean; seq: number }
+/** `keyboard` : le geste qui déplace le focus venait du clavier, l'anneau s'affiche (`ballotFocus`). */
+type FocusRequest = { id: string; target: 'radio' | 'row'; center: boolean; keyboard: boolean; seq: number }
 
 /** Prochaine option sans mention après `fromIndex`, en revenant au début. */
 function nextMissing(
@@ -81,8 +82,8 @@ export function MentionsBallot({
   }, [mentions])
   useEffect(() => () => window.clearTimeout(timer.current), [])
 
-  const requestFocus = (id: string, target: FocusRequest['target'], center: boolean) =>
-    setFocusRequest((r) => ({ id, target, center, seq: (r?.seq ?? 0) + 1 }))
+  const requestFocus = (id: string, target: FocusRequest['target'], center: boolean, keyboard: boolean) =>
+    setFocusRequest((r) => ({ id, target, center, keyboard, seq: (r?.seq ?? 0) + 1 }))
 
   // Focus après le rendu : la ligne visée vient d'être dépliée (ou repliée).
   useEffect(() => {
@@ -92,45 +93,45 @@ export function MentionsBallot({
       focusRequest.target === 'radio'
         ? row?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
         : row?.querySelector<HTMLElement>('button[aria-expanded="false"]')
-    element?.focus(FOCUS_OPTIONS)
+    element?.focus(ballotFocus(focusRequest.keyboard, { preventScroll: true }))
     if (focusRequest.center) centerInView(row)
   }, [focusRequest])
 
-  const reveal = (id: string, center: boolean) => {
+  const reveal = (id: string, center: boolean, keyboard: boolean) => {
     setExpanded(id)
-    requestFocus(id, 'radio', center)
+    requestFocus(id, 'radio', center, keyboard)
   }
 
   // Sans tableau de dépendances : la poignée suit chaque rendu (options et fonctions à jour).
   useImperativeHandle(handleRef, () => ({
-    revealFirstMissing() {
+    revealFirstMissing(keyboard) {
       const first = options.find((o) => mentionsRef.current[o.id] === undefined)
-      if (first) reveal(first.id, true)
+      if (first) reveal(first.id, true, keyboard)
     },
   }))
 
-  const advance = (fromId: string, value: MentionValue) => {
+  const advance = (fromId: string, value: MentionValue, keyboard: boolean) => {
     const latest = { ...mentionsRef.current, [fromId]: value }
     const index = options.findIndex((o) => o.id === fromId)
     const done = `${mentionLabel(value)} pour ${optionLabel(options[index])}.`
     const next = nextMissing(options, latest, index)
     if (next) {
       setAnnouncement(`${done} Option suivante : ${optionLabel(next)}.`)
-      reveal(next.id, true)
+      reveal(next.id, true, keyboard)
     } else {
       setExpanded(null)
       setAnnouncement(`${done} Toutes les options ont une mention.`)
-      onComplete?.()
+      onComplete?.(keyboard)
     }
   }
 
-  const choose = (optionId: string, value: MentionValue) => {
+  const choose = (optionId: string, value: MentionValue, keyboard: boolean) => {
     if (disabled) return
     const already = mentions[optionId] === value
     if (!already) onChange(optionId, value)
     window.clearTimeout(timer.current)
     // Nouveau tap sur la mention déjà choisie : on passe tout de suite à la suite, sans effacer.
-    timer.current = window.setTimeout(() => advance(optionId, value), already ? 0 : MENTION_ADVANCE_DELAY)
+    timer.current = window.setTimeout(() => advance(optionId, value, keyboard), already ? 0 : MENTION_ADVANCE_DELAY)
   }
 
   /** Flèches : change la mention et déplace le focus, sans replier ni avancer (spec §2.4). */
@@ -168,9 +169,9 @@ export function MentionsBallot({
                       className="h-11 w-11 shrink-0"
                       aria-expanded={true}
                       aria-label={`Replier ${label}`}
-                      onClick={() => {
+                      onClick={(e) => {
                         setExpanded(null)
-                        requestFocus(option.id, 'row', false)
+                        requestFocus(option.id, 'row', false, fromKeyboard(e))
                       }}
                     >
                       <ChevronUp className="h-4 w-4" aria-hidden="true" />
@@ -188,10 +189,10 @@ export function MentionsBallot({
                           aria-checked={checked}
                           tabIndex={rovingTab(checked, k, value !== undefined)}
                           disabled={disabled}
-                          onClick={() => choose(option.id, mentionValue)}
+                          onClick={(e) => choose(option.id, mentionValue, fromKeyboard(e))}
                           onKeyDown={(e) => onMentionKeys(e, option.id)}
                           className={cn(
-                            'flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-md border border-input bg-card px-0.5 py-1 text-center text-[13px] font-semibold leading-tight text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm',
+                            'flex min-h-11 min-w-0 items-center justify-center gap-1 rounded-md border border-input bg-card px-0.5 py-1 text-center text-[13px] font-semibold leading-tight text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60 sm:text-sm',
                             // Choisie : bordure, fond, coche et libellé ; jamais la couleur de mention seule.
                             checked && 'border-2 border-primary bg-primary/10 hover:bg-primary/10'
                           )}
@@ -214,8 +215,8 @@ export function MentionsBallot({
                   aria-expanded={false}
                   aria-label={rowName(label, value, showMissing)}
                   disabled={disabled}
-                  onClick={() => reveal(option.id, false)}
-                  className="flex min-h-14 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                  onClick={(e) => reveal(option.id, false, fromKeyboard(e))}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <span className="min-w-0 flex-1 break-words text-base font-medium">{label}</span>
                   {value !== undefined ? (
