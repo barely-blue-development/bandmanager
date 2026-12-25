@@ -25,6 +25,23 @@ export function OptionsLoadError(props: RetryButtonProps) {
   )
 }
 
+/**
+ * Lot 6 nominatif ouvert, liste des votants illisible (decision_voters) : on le dit, sans
+ * compteur. Compter les seuls bulletins lisibles (le tien) afficherait « 1/5 » (BAR-940).
+ * Prend la place de `ParticipationSummary`, sous le même titre.
+ */
+export function ParticipationLoadError(props: RetryButtonProps) {
+  return (
+    <section aria-label="Participation" className="space-y-3" data-testid="decision-participation-error">
+      <h2 className="text-sm font-semibold">Participation</h2>
+      <div role="alert" className="space-y-3">
+        <p className="text-sm text-muted-foreground">Impossible d&apos;afficher la participation.</p>
+        <RetryButton {...props} />
+      </div>
+    </section>
+  )
+}
+
 /** Décision close dont le résultat figé n'a pas pu être lu : jamais de verdict par défaut (BAR-174). */
 export function VerdictLoadError(props: RetryButtonProps) {
   return (

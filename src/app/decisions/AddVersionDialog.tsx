@@ -47,8 +47,11 @@ interface Props {
   versionNumber: number
   onSubmit: (draft: VersionDraft) => Promise<void>
   isSubmitting: boolean
-  /** Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). */
-  currentVotes?: number
+  /**
+   * Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). `null` :
+   * nombre inconnu (participation illisible, BAR-940) ; on prévient quand même, sans chiffre.
+   */
+  currentVotes?: number | null
   /**
    * Système à options de la décision (lot 3, ou Mentions, Classer, Élimination du lot 6), ou
    * null pour Pour / Contre.
@@ -75,6 +78,23 @@ function votesLabel(n: number): string {
   return `${n} vote${n > 1 ? 's' : ''}`
 }
 
+/** Phrase de l'encart : chiffrée si l'on connaît le nombre de votants (parcours Zoé §3). */
+function revoteLine(currentVotes: number | null): string {
+  if (currentVotes === null) return 'Les membres qui ont déjà voté devront revoter.'
+  return currentVotes > 1 ? `Les ${currentVotes} membres qui ont voté devront revoter.` : 'Le membre qui a voté devra revoter.'
+}
+
+/** Texte de la confirmation : sans chiffre si le nombre est inconnu, au singulier pour un seul vote. */
+function resetDescription(currentVotes: number | null, versionNumber: number): string {
+  const erased =
+    currentVotes === null
+      ? 'Les votes déjà exprimés seront effacés.'
+      : currentVotes > 1
+        ? `Les ${currentVotes} votes déjà exprimés seront effacés.`
+        : 'Le vote déjà exprimé sera effacé.'
+  return `${erased} Chacun devra revoter sur la version ${versionNumber}.`
+}
+
 const isSocial = (t: DecisionTemplateType | null) => t === 'story' || t === 'post' || t === 'reel'
 
 export function AddVersionDialog({
@@ -89,6 +109,8 @@ export function AddVersionDialog({
   currentOptions = [],
 }: Props) {
   const [confirmReset, setConfirmReset] = useState(false)
+  // Nombre inconnu : avant une remise à zéro, mieux vaut prévenir pour rien que se taire (BAR-940).
+  const mayResetVotes = currentVotes === null || currentVotes > 0
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [mediaUrl, setMediaUrl] = useState('')
@@ -170,7 +192,7 @@ export function AddVersionDialog({
 
   // Des votes existent : confirmation chiffrée avant de les remettre à zéro (parcours Zoé §3).
   const requestSubmit = () => {
-    if (currentVotes > 0) setConfirmReset(true)
+    if (mayResetVotes) setConfirmReset(true)
     else void handleSubmit()
   }
 
@@ -205,7 +227,7 @@ export function AddVersionDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          {currentVotes > 0 && (
+          {mayResetVotes && (
             <div
               role="status"
               data-testid="version-votes-reset-warning"
@@ -213,10 +235,7 @@ export function AddVersionDialog({
             >
               <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
-                Publier une nouvelle version <strong>remet tous les votes à zéro</strong>.{' '}
-                {currentVotes > 1
-                  ? `Les ${currentVotes} membres qui ont voté devront revoter.`
-                  : 'Le membre qui a voté devra revoter.'}
+                Publier une nouvelle version <strong>remet tous les votes à zéro</strong>. {revoteLine(currentVotes)}
               </p>
             </div>
           )}
@@ -390,8 +409,8 @@ export function AddVersionDialog({
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
-        title={`Remettre ${votesLabel(currentVotes)} à zéro ?`}
-        description={`Les ${votesLabel(currentVotes)} déjà exprimés seront effacés. Chacun devra revoter sur la version ${versionNumber}.`}
+        title={currentVotes === null ? 'Remettre les votes à zéro ?' : `Remettre ${votesLabel(currentVotes)} à zéro ?`}
+        description={resetDescription(currentVotes, versionNumber)}
         confirmLabel="Publier et remettre à zéro"
         onConfirm={() => void handleSubmit()}
       />
