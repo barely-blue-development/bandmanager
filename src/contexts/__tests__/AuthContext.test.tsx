@@ -541,6 +541,55 @@ describe('AuthContext', () => {
 
       expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
     })
+
+    // Garde par jeton de `refreshAppUser` (recommandation de Charles, BAR-944) : « Réessayer »
+    // pose aussi `resolvedUserIdRef` et remet « profil illisible » à faux. Sans la garde, une
+    // réponse arrivée après un changement de session ouvrirait l'accès avec le profil de A.
+    async function slowRefreshOfA() {
+      const callsBefore = mockState.singleMock.mock.calls.length
+      let resolveLate: ((value: { data: typeof profileA; error: null }) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveLate = resolve)))
+      let pending: Promise<void> | undefined
+      act(() => {
+        pending = refresh?.()
+      })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
+      return async () => {
+        await act(async () => {
+          resolveLate?.({ data: profileA, error: null })
+          await pending
+        })
+      }
+    }
+
+    it('« Réessayer » en cours, puis déconnexion : la réponse arrivée après est ignorée', async () => {
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+
+      await emit('SIGNED_OUT', null)
+      await answerLate()
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » en cours, puis connexion d’un autre compte : le profil de A n’est jamais appliqué', async () => {
+      const userB = { id: 'user-2', email: 'other@example.com' }
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+      const callsBeforeB = mockState.singleMock.mock.calls.length
+
+      // Le compte B se connecte ; sa lecture échoue aussi (réseau) : écran 05 pour B.
+      await emit('SIGNED_IN', { user: userB })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBeforeB + 1))
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+      await answerLate()
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+    })
   })
 
   describe('signOut (journal d’activité BAR-51/52)', () => {
