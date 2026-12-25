@@ -126,6 +126,30 @@ test.describe('Décisions lot 3 (E2E mode)', () => {
     await expect(page.getByTestId('my-vote-status')).toContainText("Tu n'as pas encore voté.")
   })
 
+  test('Liste : après mon bulletin, « Tu as voté » dans « En cours », jamais « À revoter » (BAR-954)', async ({ page }) => {
+    // Un bulletin n'a pas de valeur Pour / Contre (`vote` nul) : la liste doit quand même le voir.
+    await openDecision(page, 'e2e-choix', 'Morceau d’ouverture')
+    await page.getByTestId('ballot-option-1').click()
+    await page.getByTestId('ballot-submit').click()
+    await expect(page.getByTestId('my-vote-status')).toContainText('Rivière')
+    await openDecision(page, 'e2e-dispo', 'Date de la répétition générale')
+    await page.getByTestId('ballot-date-0-yes').click()
+    await expect(page.getByTestId('my-vote-status')).toContainText('Ton vote : 1 Oui')
+
+    await page.goto('/decisions?__e2e')
+    const inProgress = page.getByRole('region', { name: /En cours/ })
+    for (const title of [/Morceau d’ouverture/, /Date de la répétition générale/]) {
+      const card = inProgress.getByRole('link', { name: title })
+      await expect(card).toContainText('Tu as voté')
+      await expect(card.getByTestId('decision-card-revote')).toHaveCount(0)
+      await expect(card).not.toContainText('À voter')
+    }
+    // Sans bulletin, la décision reste à voter.
+    await expect(page.getByRole('region', { name: /À toi de voter/ }).getByRole('link', { name: /Visuels de l’affiche/ })).toContainText(
+      'À voter'
+    )
+  })
+
   test('Verdicts figés : date retenue, égalité, option retenue', async ({ page }) => {
     await openDecision(page, 'e2e-dispo-close', 'Date du concert de Noël')
     await expect(page.getByTestId('option-ballot')).toHaveCount(0)
