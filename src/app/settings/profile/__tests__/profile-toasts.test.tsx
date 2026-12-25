@@ -1,13 +1,14 @@
 // BAR-843 : notifications du profil (écrans 06 et 16) : variante `default`, icône, « Réessayer ».
-import { render, screen } from '@testing-library/react'
+// BAR-966 : les notifications « Réessayer » restent affichées et se ferment avec leur écran.
+import { render, renderHook, screen } from '@testing-library/react'
 import type { ReactElement } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
-const dismissMock = vi.hoisted(() => vi.fn())
-const toastMock = vi.hoisted(() => vi.fn((_args: unknown) => ({ id: '1', dismiss: dismissMock, update: vi.fn() })))
+// Une fermeture distincte par notification : on vérifie laquelle est fermée.
+const toastMock = vi.hoisted(() => vi.fn((_args: unknown) => ({ id: '1', dismiss: vi.fn(), update: vi.fn() })))
 vi.mock('@/hooks/use-toast', () => ({ toast: toastMock }))
 
-import { OFFLINE_INPUT_KEPT, SAVE_FAILED_INPUT_KEPT, dismissRetryToast, showRetryToast, showSaveFailedToast, showSavedToast } from '../profile-toasts'
+import { OFFLINE_INPUT_KEPT, SAVE_FAILED_INPUT_KEPT, showSavedToast, useRetryToast } from '../profile-toasts'
 
 type ToastArgs = {
   title: ReactElement
@@ -17,11 +18,13 @@ type ToastArgs = {
   className?: string
 }
 const lastToast = () => toastMock.mock.calls.at(-1)?.[0] as ToastArgs
+/** Fermeture de la notification affichée par le n-ième appel à `toast` (0 : la première). */
+const dismissOf = (call: number) => toastMock.mock.results[call]?.value.dismiss as Mock
 
-beforeEach(() => {
-  toastMock.mockClear()
-  dismissMock.mockClear()
-})
+/** Le hook d'un écran du profil, démontable comme lui. */
+const retryToasts = () => renderHook(() => useRetryToast())
+
+beforeEach(() => toastMock.mockClear())
 
 describe('Notifications du profil', () => {
   it('« Enregistré » : variante par défaut (jamais `destructive`), icône de réussite', () => {
@@ -42,7 +45,7 @@ describe('Notifications du profil', () => {
 
   it('hors connexion : message de l’écran 16 et action « Réessayer » qui relance', () => {
     const retry = vi.fn()
-    showRetryToast(OFFLINE_INPUT_KEPT, retry)
+    retryToasts().result.current.showRetryToast(OFFLINE_INPUT_KEPT, retry)
     const { title, action, variant } = lastToast()
     expect(variant).toBeUndefined()
     render(title)
@@ -54,7 +57,7 @@ describe('Notifications du profil', () => {
 
   it('échec d’enregistrement hors ligne avéré : « Pas de connexion », icône WifiOff', () => {
     const retry = vi.fn()
-    showSaveFailedToast(true, retry)
+    retryToasts().result.current.showSaveFailedToast(true, retry)
     const { title, action, variant } = lastToast()
     expect(variant).toBeUndefined()
     const { container } = render(title)
@@ -66,7 +69,7 @@ describe('Notifications du profil', () => {
 
   it('autre échec (serveur, délai, inconnu) : « n’a pas abouti », icône CloudOff (Zoé et Susan)', () => {
     const retry = vi.fn()
-    showSaveFailedToast(false, retry)
+    retryToasts().result.current.showSaveFailedToast(false, retry)
     const { title, action, variant } = lastToast()
     expect(variant).toBeUndefined()
     const { container } = render(title)
@@ -79,7 +82,7 @@ describe('Notifications du profil', () => {
   })
 
   it('« Réessayer » reste affichée jusqu’à une action, croix visible, bouton sous le texte (BAR-966)', () => {
-    showRetryToast(OFFLINE_INPUT_KEPT, vi.fn())
+    retryToasts().result.current.showRetryToast(OFFLINE_INPUT_KEPT, vi.fn())
     const { duration, className, action } = lastToast()
     expect(duration).toBe(Infinity)
     expect(className).toContain('persistent')
@@ -91,11 +94,36 @@ describe('Notifications du profil', () => {
     showSavedToast()
     expect(lastToast().duration).toBeUndefined()
   })
+})
 
-  it('dismissRetryToast ferme la dernière notification « Réessayer », une seule fois', () => {
-    showRetryToast(OFFLINE_INPUT_KEPT, vi.fn())
-    dismissRetryToast()
-    dismissRetryToast()
-    expect(dismissMock).toHaveBeenCalledTimes(1)
+describe('Notification « Réessayer » liée à son écran (BAR-966)', () => {
+  it('se ferme quand l’écran ou le formulaire qui l’a affichée disparaît, une seule fois', () => {
+    const { result, unmount } = retryToasts()
+    result.current.showSaveFailedToast(true, vi.fn())
+    expect(dismissOf(0)).not.toHaveBeenCalled()
+
+    unmount()
+    expect(dismissOf(0)).toHaveBeenCalledTimes(1)
+  })
+
+  it('ne ferme pas la notification affichée par un autre composant', () => {
+    const form = retryToasts()
+    const signOut = retryToasts()
+    form.result.current.showSaveFailedToast(false, vi.fn())
+    signOut.result.current.showRetryToast('La déconnexion n’a pas abouti.', vi.fn())
+
+    form.unmount()
+    expect(dismissOf(1)).not.toHaveBeenCalled()
+    signOut.unmount()
+    expect(dismissOf(1)).toHaveBeenCalledTimes(1)
+  })
+
+  it('un nouvel échec remplace la notification : c’est la dernière qui se ferme', () => {
+    const { result, unmount } = retryToasts()
+    result.current.showSaveFailedToast(true, vi.fn())
+    result.current.showSaveFailedToast(false, vi.fn())
+
+    unmount()
+    expect(dismissOf(1)).toHaveBeenCalledTimes(1)
   })
 })

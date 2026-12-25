@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   changePassword: vi.fn(),
   showSavedToast: vi.fn(),
+  showRetryToast: vi.fn(),
   showSaveFailedToast: vi.fn(),
 }))
 
@@ -31,7 +32,8 @@ vi.mock('@/lib/password-change', async (importOriginal) => ({
 vi.mock('../profile-toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../profile-toasts')>()),
   showSavedToast: mocks.showSavedToast,
-  showSaveFailedToast: mocks.showSaveFailedToast,
+  // Les notifications « Réessayer » passent par le hook (BAR-966) : ses deux fonctions sont simulées.
+  useRetryToast: () => ({ showRetryToast: mocks.showRetryToast, showSaveFailedToast: mocks.showSaveFailedToast }),
 }))
 
 import { PASSWORD_CHANGED_MESSAGE, PASSWORD_MESSAGES } from '@/lib/password-change'

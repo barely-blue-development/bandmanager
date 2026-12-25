@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
 import { SignOutEverywhereError, type SignOutEverywhereStep } from '@/lib/sign-out-everywhere'
 import { SIGN_OUT_EVERYWHERE_MESSAGES, SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
-import { showRetryToast } from './profile-toasts'
+import { useRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
@@ -29,6 +29,7 @@ const DANGER_ACTION =
 export function ProfileSignOut() {
   const { signOut, signOutEverywhere } = useAuth()
   const navigate = useNavigate()
+  const { showRetryToast } = useRetryToast()
   const [signingOut, setSigningOut] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [signingOutEverywhere, setSigningOutEverywhere] = useState(false)

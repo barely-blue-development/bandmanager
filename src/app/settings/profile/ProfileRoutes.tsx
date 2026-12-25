@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { useMemo, useRef } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { ProfileDataScreen } from './ProfileDataScreen'
 import { ProfileInstrumentsScreen, ProfileNameScreen, ProfilePhoneScreen } from './ProfileEditScreens'
 import { ProfilePage } from './ProfilePage'
 import { ProfilePasswordScreen } from './ProfilePasswordScreen'
-import { dismissRetryToast } from './profile-toasts'
 import { PROFILE_PATH, ProfileReturnContext, type ProfileReturn, type ProfileReturnApi } from './profile-return'
 
 /**
@@ -14,9 +13,6 @@ import { PROFILE_PATH, ProfileReturnContext, type ProfileReturn, type ProfileRet
  */
 export function ProfileRoutes() {
   const pending = useRef<ProfileReturn | null>(null)
-  const { pathname } = useLocation()
-  // Changement d'écran ou sortie du profil : la notification « Réessayer » se ferme (BAR-966).
-  useEffect(() => () => dismissRetryToast(), [pathname])
   const api = useMemo<ProfileReturnApi>(
     () => ({
       remember: (row) => {

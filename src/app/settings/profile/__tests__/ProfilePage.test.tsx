@@ -49,8 +49,8 @@ vi.mock('@/lib/push-notifications', () => ({ getPushNotificationStatus: mocks.ge
 vi.mock('../profile-toasts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../profile-toasts')>()),
   showSavedToast: mocks.showSavedToast,
-  showRetryToast: mocks.showRetryToast,
-  showSaveFailedToast: mocks.showSaveFailedToast,
+  // Les notifications « Réessayer » passent par le hook (BAR-966) : ses deux fonctions sont simulées.
+  useRetryToast: () => ({ showRetryToast: mocks.showRetryToast, showSaveFailedToast: mocks.showSaveFailedToast }),
 }))
 
 import { formatPreviousLogin } from '@/lib/profile'

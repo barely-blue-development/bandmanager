@@ -1,5 +1,6 @@
 // Notifications des écrans du profil (spec BAR-838 § 3, écrans 06, 14 et 16). Fichier sans
-// composant exporté : seulement des fonctions d'affichage (Fast Refresh).
+// composant exporté : seulement des fonctions d'affichage et un hook (Fast Refresh).
+import { useEffect, useMemo, useRef } from 'react'
 import { CircleCheck, CloudOff, WifiOff, type LucideIcon } from 'lucide-react'
 import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/hooks/use-toast'
@@ -16,9 +17,6 @@ export const OFFLINE_INPUT_KEPT = 'Pas de connexion. Votre saisie est gardée.'
 /** Tout autre échec d'enregistrement : serveur, délai dépassé, cas inconnu (Zoé, BAR-948). */
 export const SAVE_FAILED_INPUT_KEPT = 'L’enregistrement n’a pas abouti. Votre saisie est gardée.'
 
-/** Fermeture de la dernière notification « Réessayer » affichée (voir `dismissRetryToast`). */
-let dismissLastRetryToast: (() => void) | null = null
-
 /**
  * Notification d'échec avec « Réessayer » (écran 16). Variante `default` : la variante
  * `destructive` échoue au contraste en clair. Icône `WifiOff` par défaut (hors connexion).
@@ -28,9 +26,11 @@ let dismissLastRetryToast: (() => void) | null = null
  * `persistent` rend la croix visible et tactile (44 px), sans glissement obligatoire
  * (WCAG 2.5.7), et place « Réessayer » sous le texte, aligné sur lui : à 375 px, le message
  * n'avait que 140 px de large entre l'icône et le bouton, soit 9 lignes (Susan, BAR-966).
+ *
+ * Renvoie sa fermeture. Passer par `useRetryToast`, qui la ferme avec l'écran qui l'affiche.
  */
-export function showRetryToast(message: string, retry: () => void, icon: LucideIcon = WifiOff) {
-  const { dismiss } = toast({
+function showRetryToast(message: string, retry: () => void, icon: LucideIcon = WifiOff): () => void {
+  return toast({
     duration: Infinity,
     className: 'persistent flex-col items-stretch gap-3 space-x-0 p-4 pr-12 sm:p-6 sm:pr-12',
     title: <ToastLine icon={icon} iconClassName="text-muted-foreground">{message}</ToastLine>,
@@ -41,18 +41,7 @@ export function showRetryToast(message: string, retry: () => void, icon: LucideI
         Réessayer
       </ToastAction>
     ),
-  })
-  dismissLastRetryToast = dismiss
-}
-
-/**
- * Ferme la notification « Réessayer » encore affichée. Appelée à chaque changement d'écran du
- * profil (ProfileRoutes) : la notification ne se ferme plus seule, elle ne doit pas suivre
- * l'utilisateur sur un écran où « Réessayer » n'a plus de sens.
- */
-export function dismissRetryToast() {
-  dismissLastRetryToast?.()
-  dismissLastRetryToast = null
+  }).dismiss
 }
 
 /**
@@ -60,7 +49,30 @@ export function dismissRetryToast() {
  * ligne avéré ; sinon « n'a pas abouti » et `CloudOff`, qui ne font pas chercher une panne
  * de réseau (Zoé et Susan, BAR-948 et BAR-947).
  */
-export function showSaveFailedToast(offline: boolean, retry: () => void) {
-  if (offline) showRetryToast(OFFLINE_INPUT_KEPT, retry, WifiOff)
-  else showRetryToast(SAVE_FAILED_INPUT_KEPT, retry, CloudOff)
+function showSaveFailedToast(offline: boolean, retry: () => void): () => void {
+  return offline ? showRetryToast(OFFLINE_INPUT_KEPT, retry, WifiOff) : showRetryToast(SAVE_FAILED_INPUT_KEPT, retry, CloudOff)
+}
+
+/**
+ * Notifications « Réessayer » d'un écran ou d'un formulaire du profil. Elles ne se ferment pas
+ * seules (BAR-966) : chacune se ferme quand le composant qui l'a affichée disparaît, sinon elle
+ * resterait avec « Votre saisie est gardée » et un « Réessayer » qui n'a plus rien à relancer.
+ * Cela couvre le changement d'écran, la sortie du profil et, au bureau, « Annuler », Échap ou
+ * l'ouverture d'une autre ligne pendant l'édition sur place (écran 19), sans changement d'URL.
+ * La notification d'un autre composant n'est pas touchée.
+ */
+export function useRetryToast() {
+  const dismissShown = useRef<(() => void) | null>(null)
+  useEffect(() => () => dismissShown.current?.(), [])
+  return useMemo(
+    () => ({
+      showRetryToast: (message: string, retry: () => void, icon?: LucideIcon) => {
+        dismissShown.current = showRetryToast(message, retry, icon)
+      },
+      showSaveFailedToast: (offline: boolean, retry: () => void) => {
+        dismissShown.current = showSaveFailedToast(offline, retry)
+      },
+    }),
+    []
+  )
 }
