@@ -460,6 +460,93 @@ describe('BAR-921 : fiche inactive sans téléphone (migration 20261225030000)',
     })
   })
 
+  // Cas complémentaires de la QA (Rached, BAR-959) : droits inchangés et
+  // requêtes qui touchent plusieurs fiches à la fois.
+  describe('droits inchangés et requêtes groupées (QA BAR-959)', () => {
+    let db: PGlite
+    beforeAll(async () => {
+      db = await nouvelleBase()
+    }, 60_000)
+    afterAll(() => db.close())
+
+    it('un membre actif ne modifie ni le téléphone ni le statut d’un autre membre actif (0 ligne, fiche intacte)', async () => {
+      const avant = await fiche(db, 'lea@t.test')
+      expect(await maj(db, U_PAUL, 'lea@t.test', { phone: TEL_SAISI })).toBe(0)
+      expect(await maj(db, U_PAUL, 'lea@t.test', { is_active: false })).toBe(0)
+      expect(await maj(db, U_PAUL, 'lea@t.test', { is_active: false, phone: TEL_SAISI })).toBe(0)
+      expect(await fiche(db, 'lea@t.test')).toEqual(avant)
+    })
+
+    it('un membre désactivé ne modifie pas la fiche d’un membre actif (0 ligne, fiche intacte)', async () => {
+      const avant = await fiche(db, 'lea@t.test')
+      expect(await maj(db, U_CARL, 'lea@t.test', { phone: TEL_SAISI })).toBe(0)
+      expect(await maj(db, U_CARL, 'lea@t.test', { is_active: false })).toBe(0)
+      expect(await fiche(db, 'lea@t.test')).toEqual(avant)
+    })
+
+    it('un anonyme ne modifie aucune fiche (0 ligne) et ne peut pas en créer (refus) : rien n’est écrit', async () => {
+      const avant = await fiches(db)
+      const r = await as(db, 'anon', null, () =>
+        db.query(`update public.app_users set phone = $1, is_active = false where email = 'lea@t.test'`, [
+          TEL_SAISI,
+        ])
+      )
+      expect(r.affectedRows).toBe(0)
+      await expect(
+        as(db, 'anon', null, () =>
+          db.query(
+            `insert into public.app_users (email, name, role, phone, is_active)
+             values ('anon@t.test', 'Anonyme', 'member', $1, false)`,
+            [TEL_SAISI]
+          )
+        )
+      ).rejects.toMatchObject({ code: '42501' })
+      expect(await fiches(db)).toEqual(avant)
+    })
+
+    it('un membre actif ne crée pas de fiche, active ou inactive (refus)', async () => {
+      await expect(
+        cree(db, U_PAUL, { email: 'jo@t.test', name: 'Jo', phone: TEL_SAISI, is_active: false })
+      ).rejects.toMatchObject({ code: '42501' })
+      await expect(
+        cree(db, U_PAUL, { email: 'kim@t.test', name: 'Kim', phone: TEL_SAISI, is_active: true })
+      ).rejects.toMatchObject({ code: '42501' })
+      expect(await fiche(db, 'jo@t.test')).toBeUndefined()
+      expect(await fiche(db, 'kim@t.test')).toBeUndefined()
+    })
+
+    it('un admin saisit un numéro sur plusieurs fiches en une requête : enregistré sur l’active seulement', async () => {
+      const r = await as(db, 'authenticated', U_ADMIN, () =>
+        db.query(
+          `update public.app_users set phone = $1
+            where email in ('paul@t.test', 'carl@t.test', 'dan@t.test')`,
+          [TEL_SAISI]
+        )
+      )
+      expect(r.affectedRows).toBe(3)
+      expect(await fiche(db, 'paul@t.test')).toMatchObject({ phone: TEL_SAISI, is_active: true })
+      expect(await fiche(db, 'carl@t.test')).toMatchObject({ phone: null, is_active: false })
+      expect(await fiche(db, 'dan@t.test')).toMatchObject({ phone: null, is_active: null })
+    })
+
+    it('un admin désactive plusieurs fiches en envoyant un numéro : aucun numéro conservé, invariant tenu', async () => {
+      const r = await as(db, 'authenticated', U_ADMIN, () =>
+        db.query(
+          `update public.app_users set is_active = false, phone = $1
+            where email in ('paul@t.test', 'lea@t.test')`,
+          [TEL_AUTRE]
+        )
+      )
+      expect(r.affectedRows).toBe(2)
+      expect(await fiche(db, 'paul@t.test')).toMatchObject({ name: 'Paul', phone: null, is_active: false })
+      expect(await fiche(db, 'lea@t.test')).toMatchObject({ name: 'Léa', phone: null, is_active: false })
+      const { rows } = await db.query<{ n: number }>(
+        `select count(*)::int as n from public.app_users where is_active is not true and phone is not null`
+      )
+      expect(rows[0].n).toBe(0)
+    })
+  })
+
   describe('contrainte : l’invariant tient même sans déclencheur', () => {
     let db: PGlite
     beforeAll(async () => {
