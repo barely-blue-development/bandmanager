@@ -7,6 +7,10 @@
  * range dans une `AuthRetryableFetchError` de statut 0. Le texte varie selon le navigateur
  * (« Failed to fetch », « NetworkError… », « Load failed »…).
  *
+ * Un `fetch` rejeté lève une `TypeError`, mais une `TypeError` n'est pas toujours un `fetch`
+ * rejeté : « Cannot read properties of undefined… » est un bogue. Seul son message dit
+ * laquelle des deux on tient (Victor, BAR-979).
+ *
  * Tout le reste (5xx, délai dépassé, cas inconnu) n'est pas « hors ligne » : en cas de doute,
  * l'écran dit que l'opération n'a pas abouti, ce qui n'est jamais faux, plutôt que d'envoyer
  * vérifier un réseau qui marche.
@@ -18,7 +22,7 @@ const FETCH_REJECTED =
 
 export function isOfflineError(error: unknown): boolean {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
-  if (error instanceof TypeError) return true
+  if (error instanceof TypeError) return FETCH_REJECTED.test(error.message)
   // Statut 0 : la requête n'a pas reçu de réponse (502, 503 et 504 ont leur statut).
   if (isAuthRetryableFetchError(error)) return error.status === 0
   const message = typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : undefined
