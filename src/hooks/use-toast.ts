@@ -4,7 +4,9 @@ import type { ToastActionElement, ToastProps } from '@/components/ui/toast'
 const TOAST_LIMIT = 1
 const TOAST_REMOVE_DELAY = 5000
 
-type ToasterToast = ToastProps & {
+// `title` de ToastProps est l'attribut HTML (string) : retiré pour accepter un titre riche
+// (icône + texte, page Profil BAR-843). Le Toaster le rend dans ToastTitle, jamais en attribut.
+type ToasterToast = Omit<ToastProps, 'title'> & {
   id: string
   title?: React.ReactNode
   description?: React.ReactNode

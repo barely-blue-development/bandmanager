@@ -177,6 +177,43 @@ export async function enablePushNotifications() {
   return getPushNotificationStatus()
 }
 
+/**
+ * « Se déconnecter de tous les appareils », étape 3 (avis de Charles, BAR-844) : supprime en
+ * base TOUS les abonnements push du membre connecté, tous appareils confondus. Passe par la
+ * fonction `push-notifications` (`unsubscribe` sans `endpoint`), qui filtre côté serveur sur
+ * l'e-mail du jeton. Jamais de `delete()` direct sur `push_subscriptions` : la RLS laisse un
+ * admin supprimer les lignes de tout le groupe. Lève en cas d'échec (hors ligne, 5xx).
+ */
+export async function unsubscribeAllPushDevices(): Promise<void> {
+  if (isE2EMode()) {
+    e2eStorageSet(E2E_PUSH_STATUS_KEY, false)
+    return
+  }
+
+  const { data, error } = await supabase.functions.invoke('push-notifications', {
+    body: { action: 'unsubscribe' },
+  })
+
+  if (error) throw error
+  if (data?.error) throw new Error(data.error)
+}
+
+/**
+ * Étape 4 : désabonne le navigateur courant. Ne lève jamais : sans ligne en base (étape 3),
+ * rien n'est plus envoyé à cet appareil. `getRegistration()` plutôt que `ready` : sans
+ * service worker, `ready` ne se résout jamais et bloquerait la déconnexion.
+ */
+export async function unsubscribeLocalPushSubscription(): Promise<void> {
+  if (isE2EMode() || !arePushApisAvailable()) return
+  try {
+    const registration = await navigator.serviceWorker.getRegistration()
+    const subscription = await registration?.pushManager.getSubscription()
+    await subscription?.unsubscribe()
+  } catch {
+    // Volontairement ignoré.
+  }
+}
+
 export async function disablePushNotifications() {
   if (isE2EMode()) {
     e2eStorageSet(E2E_PUSH_STATUS_KEY, false)

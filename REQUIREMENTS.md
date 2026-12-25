@@ -104,12 +104,17 @@ Utilisateurs autorisés de l'application (membres du groupe).
 
 ```sql
 - email: text (PK)
-- name: text
+- name: text (NOT NULL, non vide après btrim, 40 caractères au plus)
 - role: enum ('admin', 'member')
 - is_active: boolean (default true)
+- color: text (couleur du membre ; modifiable par un admin seulement)
+- instruments: text[] (default '{}' ; 10 au plus, chacun de 1 à 30 caractères)
+- phone: text (facultatif, format E.164 : +33612345678)
 - created_at: timestamp
 - updated_at: timestamp
 ```
+
+Un membre modifie lui-même son `name`, son `phone` et ses `instruments`. `role`, `is_active`, `email` et `color` ne sont modifiables que par un administrateur (déclencheur `app_users_protect_sensitive_columns`, BAR-842).
 
 ### Table: `app_user_identities`
 Lien entre auth Supabase et utilisateurs autorisés (pattern validator).
@@ -117,7 +122,8 @@ Lien entre auth Supabase et utilisateurs autorisés (pattern validator).
 ```sql
 - auth_uid: uuid (PK, FK -> auth.users)
 - email: text (unique, FK -> app_users.email)
-- last_login_at: timestamp
+- last_login_at: timestamp (heure du serveur à chaque connexion)
+- previous_login_at: timestamp (connexion précédente, tenue par la base, jamais par le client)
 - created_at: timestamp
 - updated_at: timestamp
 ```
@@ -549,12 +555,19 @@ Toutes les tables doivent avoir RLS activé :
    - Liste des utilisateurs
    - Activer/désactiver un utilisateur
    - Changer le rôle (admin/member/viewer)
+   - Attribuer la couleur d'un membre
+
+3. **Départ d'un membre (BAR-834)**
+   - Quand un membre quitte le groupe, son compte est désactivé et son nom reste dans l'historique (votes, matériel, encaissements…). On ne supprime pas sa fiche.
+   - Sa fiche est alors figée : il ne peut plus la modifier (seul un administrateur actif le peut). Son téléphone est effacé à la désactivation et n'est pas restauré s'il est réactivé ; son nom, ses instruments et sa couleur sont conservés (BAR-894).
 
 ### Critères d'acceptation
 
 - ✅ OAuth Google fonctionne sur mobile
 - ✅ Provider token stocké en session pour APIs Google
 - ✅ Utilisateurs non actifs ne peuvent pas accéder à l'app
+- Un membre qui quitte le groupe est désactivé, pas supprimé : son nom reste affiché dans l'historique
+- Un membre désactivé ne peut plus modifier sa fiche, et son téléphone est effacé à la désactivation (vérifié dans la base : politique RLS et déclencheur)
 - ✅ Page d'accès refusé pour comptes non autorisés
 
 ---

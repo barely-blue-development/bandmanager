@@ -104,6 +104,7 @@ export type Database = {
           created_at: string | null
           email: string
           last_login_at: string | null
+          previous_login_at: string | null
           updated_at: string | null
         }
         ComputedFields: never
@@ -112,6 +113,7 @@ export type Database = {
           created_at?: string | null
           email: string
           last_login_at?: string | null
+          previous_login_at?: string | null
           updated_at?: string | null
         }
         Update: {
@@ -119,6 +121,7 @@ export type Database = {
           created_at?: string | null
           email?: string
           last_login_at?: string | null
+          previous_login_at?: string | null
           updated_at?: string | null
         }
         Relationships: [
@@ -136,8 +139,10 @@ export type Database = {
           color: string | null
           created_at: string | null
           email: string
+          instruments: string[]
           is_active: boolean | null
-          name: string | null
+          name: string
+          phone: string | null
           role: Database["public"]["Enums"]["user_role"] | null
           updated_at: string | null
         }
@@ -146,8 +151,10 @@ export type Database = {
           color?: string | null
           created_at?: string | null
           email: string
+          instruments?: string[]
           is_active?: boolean | null
-          name?: string | null
+          name: string
+          phone?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
           updated_at?: string | null
         }
@@ -155,8 +162,10 @@ export type Database = {
           color?: string | null
           created_at?: string | null
           email?: string
+          instruments?: string[]
           is_active?: boolean | null
-          name?: string | null
+          name?: string
+          phone?: string | null
           role?: Database["public"]["Enums"]["user_role"] | null
           updated_at?: string | null
         }
@@ -2487,6 +2496,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      app_users_instruments_valides: {
+        Args: { p_instruments: string[] }
+        Returns: boolean
       }
       approve_remaining_elements: {
         Args: { p_decision_id: string; p_version_id: string }

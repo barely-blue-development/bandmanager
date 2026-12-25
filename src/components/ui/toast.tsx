@@ -78,9 +78,14 @@ const ToastClose = React.forwardRef<
     ref={ref}
     className={cn(
       'absolute right-2 top-2 rounded-md p-1 text-foreground/50 opacity-0 transition-opacity hover:text-foreground focus:opacity-100 focus:outline-none focus:ring-2 group-hover:opacity-100 group-[.destructive]:text-red-300 group-[.destructive]:hover:text-red-50 group-[.destructive]:focus:ring-red-400 group-[.destructive]:focus:ring-offset-red-600',
+      // Notification qui ne se ferme pas seule (`persistent`, « Réessayer ») : croix toujours
+      // visible, y compris sur téléphone où le survol n'existe pas, cible de 44 px, couleur AA
+      // (WCAG 2.5.7 : fermer sans glisser). Le toast réserve sa place avec pr-12 (Susan, BAR-966).
+      'group-[.persistent]:right-1 group-[.persistent]:top-1 group-[.persistent]:inline-flex group-[.persistent]:size-11 group-[.persistent]:items-center group-[.persistent]:justify-center group-[.persistent]:p-0 group-[.persistent]:text-muted-foreground group-[.persistent]:opacity-100 group-[.persistent]:hover:text-foreground',
       className
     )}
     toast-close=""
+    aria-label="Fermer"
     {...props}
   >
     <X className="h-4 w-4" />

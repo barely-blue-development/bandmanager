@@ -186,8 +186,9 @@ describe('BAR-847 : purge des abonnements push à la désactivation', () => {
           `update public.app_users set name = 'Alice B.', is_active = true where email = 'alice@t.test'`
         )
       )
+      // Le membre modifie son nom (la couleur est réservée aux admins depuis BAR-842).
       await as(db, 'authenticated', U_ALICE, () =>
-        db.query(`update public.app_users set color = '#ff0000' where email = 'alice@t.test'`)
+        db.query(`update public.app_users set name = 'Alice' where email = 'alice@t.test'`)
       )
       expect(await abonnements(db)).toMatchObject({ 'alice@t.test': 2, 'bob@t.test': 1 })
     })
