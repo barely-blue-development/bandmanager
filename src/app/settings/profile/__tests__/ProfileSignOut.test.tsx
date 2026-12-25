@@ -1,6 +1,7 @@
 // BAR-843 : déconnexion depuis le profil (écran 17, A4). Après un échec, on reste connecté sur
 // cet appareil et on ne dit jamais « déconnecté partout ».
-// BAR-979 : à l'étape `others`, « Vérifiez votre connexion » seulement hors ligne avéré.
+// BAR-979 : quand rien n'a changé (« Se déconnecter », étape `others`), « Vérifiez votre
+// connexion » seulement hors ligne avéré ; sinon le texte serveur (Zoé, BAR-984).
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -25,6 +26,7 @@ import {
   SIGN_OUT_EVERYWHERE_MESSAGES,
   SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
   SIGN_OUT_FAILED_MESSAGE,
+  SIGN_OUT_SERVER_FAILED_MESSAGE,
 } from '@/lib/sign-out-messages'
 import { ProfileSignOut } from '../ProfileSignOut'
 
@@ -74,12 +76,35 @@ describe('Se déconnecter', () => {
     renderSignOut()
     await user.click(screen.getByTestId('profile-sign-out'))
 
-    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function)))
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function), WifiOff)
+    )
     expect(screen.getByTestId('profile-sign-out')).toBeEnabled()
 
     await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
     await waitFor(() => expect(screen.getByText('Page de connexion')).toBeInTheDocument())
     expect(auth.signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('échec serveur (503) : texte serveur, CloudOff, « Réessayer » relance', async () => {
+    const user = userEvent.setup()
+    auth.signOut.mockRejectedValueOnce(new AuthRetryableFetchError('Service Unavailable', 503))
+    renderSignOut()
+    await user.click(screen.getByTestId('profile-sign-out'))
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_SERVER_FAILED_MESSAGE, expect.any(Function), CloudOff)
+    )
+    expect(screen.getByTestId('profile-sign-out')).toBeEnabled()
+
+    await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
+    await waitFor(() => expect(screen.getByText('Page de connexion')).toBeInTheDocument())
+    expect(auth.signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('textes de l’échec : hors ligne (BAR-948) et serveur (Zoé, BAR-984)', () => {
+    expect(SIGN_OUT_FAILED_MESSAGE).toBe('La déconnexion n’a pas abouti. Vérifiez votre connexion, puis réessayez.')
+    expect(SIGN_OUT_SERVER_FAILED_MESSAGE).toBe('La déconnexion n’a pas abouti. Réessayez dans un instant.')
   })
 })
 

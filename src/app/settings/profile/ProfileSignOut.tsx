@@ -22,6 +22,7 @@ import {
   SIGN_OUT_EVERYWHERE_MESSAGES,
   SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
   SIGN_OUT_FAILED_MESSAGE,
+  SIGN_OUT_SERVER_FAILED_MESSAGE,
 } from '@/lib/sign-out-messages'
 import { useRetryToast } from './profile-toasts'
 
@@ -31,21 +32,31 @@ const NBSP = '\u00a0'
 const DANGER_ACTION =
   'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:text-destructive-foreground dark:hover:bg-destructive/90'
 
+interface Failure {
+  message: string
+  icon: LucideIcon
+}
+
 /**
- * Texte et icône d'un échec de « Se déconnecter de tous les appareils ». Aux étapes `push` et
- * `local`, le texte dit ce qui est fait, puis ce qui reste à faire. À l'étape `others`, rien
- * n'a changé : « Vérifiez votre connexion » et `WifiOff` seulement hors ligne avéré ; sinon le
- * texte serveur et `CloudOff`, comme pour les enregistrements (Zoé, BAR-948 ; Victor, BAR-979).
- * Une erreur inattendue (module non chargé…) survient avant toute déconnexion : étape `others`.
+ * Échec sans rien de changé : « Vérifiez votre connexion » et `WifiOff` seulement hors ligne
+ * avéré ; sinon le texte serveur et `CloudOff`, comme pour les enregistrements. En cas de
+ * doute, le texte serveur (Zoé, BAR-948 et BAR-984 ; Victor, BAR-979).
  */
-function signOutEverywhereFailure(error: unknown): { message: string; icon: LucideIcon } {
+function nothingChangedFailure(error: unknown, offlineMessage: string, serverMessage: string): Failure {
+  return isOfflineError(error) ? { message: offlineMessage, icon: WifiOff } : { message: serverMessage, icon: CloudOff }
+}
+
+/**
+ * Échec de « Se déconnecter de tous les appareils ». Aux étapes `push` et `local`, le texte dit
+ * ce qui est fait, puis ce qui reste à faire. À l'étape `others`, rien n'a changé. Une erreur
+ * inattendue (module non chargé…) survient avant toute déconnexion : on la traite comme `others`.
+ */
+function signOutEverywhereFailure(error: unknown): Failure {
   if (error instanceof SignOutEverywhereError && error.step !== 'others') {
     return { message: SIGN_OUT_EVERYWHERE_MESSAGES[error.step], icon: CircleAlert }
   }
   const reason = error instanceof SignOutEverywhereError ? error.reason : error
-  return isOfflineError(reason)
-    ? { message: SIGN_OUT_EVERYWHERE_MESSAGES.others, icon: WifiOff }
-    : { message: SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE, icon: CloudOff }
+  return nothingChangedFailure(reason, SIGN_OUT_EVERYWHERE_MESSAGES.others, SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE)
 }
 
 export function ProfileSignOut() {
@@ -63,8 +74,9 @@ export function ProfileSignOut() {
       await signOut()
     } catch (error) {
       console.error('[Profil] déconnexion impossible', error)
+      const { message, icon } = nothingChangedFailure(error, SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE)
       setSigningOut(false)
-      showRetryToast(SIGN_OUT_FAILED_MESSAGE, () => void signOutHere())
+      showRetryToast(message, () => void signOutHere(), icon)
       return
     }
     navigate('/login', { replace: true })

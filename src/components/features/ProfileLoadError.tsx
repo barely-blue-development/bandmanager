@@ -10,7 +10,8 @@ import { useNavigate } from 'react-router-dom'
 import { CircleAlert, CloudOff, Loader2, LogOut, Music, RotateCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
-import { SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
+import { isOfflineError } from '@/lib/network-errors'
+import { SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { cn } from '@/lib/utils'
 
 /** Après un « Réessayer » encore en échec : dit que l'essai a bien eu lieu (Zoé, BAR-948). */
@@ -22,7 +23,7 @@ export function ProfileLoadError() {
   const [retrying, setRetrying] = useState(false)
   const [retryFailed, setRetryFailed] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
-  const [signOutFailed, setSignOutFailed] = useState(false)
+  const [signOutError, setSignOutError] = useState<string | null>(null)
 
   // Une lecture qui aboutit démonte l'écran (ProtectedRoute affiche alors la page, ou le refus) :
   // si l'écran est encore là après l'essai, c'est que la lecture a encore échoué.
@@ -38,15 +39,17 @@ export function ProfileLoadError() {
   }
 
   // Hors ligne, la déconnexion échoue elle aussi (Supabase garde alors la session) : on le dit.
+  // « Vérifiez votre connexion » seulement hors ligne avéré ; sinon le texte serveur (Zoé,
+  // BAR-984). L'icône et l'annonce (`role="alert"`) ne changent pas selon l'échec.
   const signOutHere = async () => {
     setSigningOut(true)
-    setSignOutFailed(false)
+    setSignOutError(null)
     try {
       await signOut()
     } catch (error) {
       console.error('[Profil] déconnexion impossible', error)
       setSigningOut(false)
-      setSignOutFailed(true)
+      setSignOutError(isOfflineError(error) ? SIGN_OUT_FAILED_MESSAGE : SIGN_OUT_SERVER_FAILED_MESSAGE)
       return
     }
     navigate('/login', { replace: true })
@@ -120,10 +123,10 @@ export function ProfileLoadError() {
               </>
             )}
           </Button>
-          {signOutFailed && (
+          {signOutError && (
             <p role="alert" className="flex items-start gap-1.5 text-sm text-red-700 dark:text-red-400">
               <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>{SIGN_OUT_FAILED_MESSAGE}</span>
+              <span>{signOutError}</span>
             </p>
           )}
         </div>
