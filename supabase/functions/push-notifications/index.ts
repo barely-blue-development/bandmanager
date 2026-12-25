@@ -3,23 +3,23 @@
 // actif → client service-role) et CORS limité aux origines autorisées.
 // BAR-849 : `status` accepte l'`endpoint` de l'appareil et répond alors pour la
 // ligne de CET appareil (toujours filtrée aussi par l'e-mail de l'appelant).
+// BAR-858 : gardes d'entrée (corps objet, champs de type chaîne, endpoint d'un
+// service push de navigateur, longueur des clés) et messages d'erreur fixes
+// (BAR-21) : ni détail Postgres ni endpoint dans la réponse ou les journaux.
+// Après BAR-916, cette fonction est le seul chemin d'écriture dans push_subscriptions.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
+import { isJsonObject, validatePushSubscription } from "../_shared/validation.ts";
 
-type RequestBody =
-  | { action: "status"; endpoint?: string | null }
-  | {
-      action: "subscribe";
-      subscription: {
-        endpoint: string;
-        expirationTime?: number | null;
-        keys?: {
-          p256dh?: string;
-          auth?: string;
-        };
-      };
-    }
-  | { action: "unsubscribe"; endpoint?: string | null };
+/** User-Agent enregistré avec l'abonnement : tronqué, c'est une donnée fournie par le client. */
+const MAX_USER_AGENT_LENGTH = 512;
+
+/** `endpoint` optionnel de `status` et `unsubscribe` : chaîne, null ou absent. */
+function readOptionalEndpoint(value: unknown): { ok: true; endpoint: string | null } | { ok: false } {
+  if (value === undefined || value === null) return { ok: true, endpoint: null };
+  if (typeof value !== "string") return { ok: false };
+  return { ok: true, endpoint: value.trim() || null };
+}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -34,11 +34,16 @@ Deno.serve(async (req) => {
   if (!auth.ok) return auth.response;
   const { caller, admin: supabase } = auth;
 
-  let body = { action: "status" } as RequestBody;
+  // Corps vide : `status` (comportement historique). Sinon, un objet JSON obligatoire.
+  let body: Record<string, unknown> = { action: "status" };
   try {
     const raw = await req.text();
     if (raw) {
-      body = JSON.parse(raw) as RequestBody;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isJsonObject(parsed)) {
+        return jsonResponse(req, { error: "Invalid request body" }, 400);
+      }
+      body = parsed;
     }
   } catch {
     return jsonResponse(req, { error: "Invalid JSON body" }, 400);
@@ -46,11 +51,11 @@ Deno.serve(async (req) => {
 
   if (body.action === "status") {
     // `endpoint` absent, null ou vide : réponse d'avant BAR-849 (le membre a au moins une ligne).
-    const rawEndpoint = body.endpoint;
-    if (rawEndpoint !== undefined && rawEndpoint !== null && typeof rawEndpoint !== "string") {
+    const parsedEndpoint = readOptionalEndpoint(body.endpoint);
+    if (!parsedEndpoint.ok) {
       return jsonResponse(req, { error: "Invalid endpoint" }, 400);
     }
-    const endpoint = rawEndpoint?.trim() || null;
+    const { endpoint } = parsedEndpoint;
 
     const memberRows = supabase
       .from("push_subscriptions")
@@ -78,17 +83,13 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === "subscribe") {
-    const endpoint = body.subscription?.endpoint?.trim();
-    const p256dh = body.subscription?.keys?.p256dh?.trim();
-    const auth = body.subscription?.keys?.auth?.trim();
-
-    if (!endpoint || !p256dh || !auth) {
-      return jsonResponse(req, { error: "Missing push subscription payload" }, 400);
+    // Endpoint d'un service push de navigateur (https, hôte autorisé, forme canonique)
+    // et clés de la bonne longueur ; sinon 400 avec un message fixe, sans écriture.
+    const checked = validatePushSubscription(body.subscription);
+    if (!checked.ok) {
+      return jsonResponse(req, { error: checked.error }, 400);
     }
-
-    const expirationTime = typeof body.subscription.expirationTime === "number"
-      ? new Date(body.subscription.expirationTime).toISOString()
-      : null;
+    const { endpoint, p256dh, auth, expirationTime } = checked.subscription;
 
     const { error } = await supabase.from("push_subscriptions").upsert(
       {
@@ -97,29 +98,37 @@ Deno.serve(async (req) => {
         p256dh,
         auth,
         expiration_time: expirationTime,
-        user_agent: req.headers.get("user-agent"),
+        user_agent: req.headers.get("user-agent")?.slice(0, MAX_USER_AGENT_LENGTH) ?? null,
         last_failure_at: null,
         last_failure_reason: null,
       },
       { onConflict: "app_user_email,endpoint" },
     );
 
+    // Message fixe (BAR-21) : l'erreur Postgres peut citer l'endpoint ou l'e-mail.
     if (error) {
-      return jsonResponse(req, { error: error.message }, 500);
+      return jsonResponse(req, { error: "Push subscription unavailable" }, 500);
     }
 
     return jsonResponse(req, { subscribed: true });
   }
 
   if (body.action === "unsubscribe") {
+    const parsedEndpoint = readOptionalEndpoint(body.endpoint);
+    if (!parsedEndpoint.ok) {
+      return jsonResponse(req, { error: "Invalid endpoint" }, 400);
+    }
+
+    // Toujours filtré par l'appelant ; sans endpoint, toutes ses lignes (comportement inchangé).
     let query = supabase.from("push_subscriptions").delete().eq("app_user_email", caller.email);
-    if (body.endpoint?.trim()) {
-      query = query.eq("endpoint", body.endpoint.trim());
+    if (parsedEndpoint.endpoint) {
+      query = query.eq("endpoint", parsedEndpoint.endpoint);
     }
 
     const { error } = await query;
+    // Message fixe (BAR-21), comme pour `status` et `subscribe`.
     if (error) {
-      return jsonResponse(req, { error: error.message }, 500);
+      return jsonResponse(req, { error: "Push unsubscription unavailable" }, 500);
     }
 
     return jsonResponse(req, { subscribed: false });
