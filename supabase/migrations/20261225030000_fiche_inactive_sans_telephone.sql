@@ -34,7 +34,9 @@
 --    Noms conservés : la fonction public.clear_phone_on_deactivation() de
 --    BAR-894 n'est pas modifiée (corps « new.phone := null », security
 --    invoker, search_path vide, EXECUTE retiré à public, anon et
---    authenticated), seul le déclencheur change de portée.
+--    authenticated), seul le déclencheur change de portée. Un commentaire
+--    posé sur le déclencheur (comment on trigger) donne sa portée réelle dans
+--    le schéma (\d app_users, Studio), pas seulement dans ce fichier.
 --    Ordre des déclencheurs BEFORE UPDATE (alphabétique), inchangé : celui-ci,
 --    puis app_users_protect_sensitive_columns, update_app_users_updated_at et
 --    zz_activity_log_capture_mod, qui voit la valeur finale. Si le numéro
@@ -74,6 +76,9 @@ create trigger app_users_clear_phone_on_deactivation
   for each row
   when (new.is_active is not true and new.phone is not null)
   execute function public.clear_phone_on_deactivation();
+
+comment on trigger app_users_clear_phone_on_deactivation on public.app_users is
+  'BAR-921 : efface le téléphone de toute fiche inactive (is_active false ou null), à la création comme à toute mise à jour de is_active ou de phone, pas seulement à la désactivation (nom hérité de BAR-894).';
 
 -- 3. Contrainte : l'invariant dans le schéma -------------------------------
 

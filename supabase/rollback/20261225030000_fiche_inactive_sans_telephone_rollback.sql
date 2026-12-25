@@ -3,8 +3,10 @@
 -- Remet app_users dans l'état de 20261224203000 (BAR-894) :
 --   * contrainte app_users_phone_inactive_check supprimée ;
 --   * déclencheur app_users_clear_phone_on_deactivation redéfini comme dans
---     BAR-894 : BEFORE UPDATE OF is_active, à la désactivation seulement. La
---     fonction public.clear_phone_on_deactivation() n'a pas changé et reste.
+--     BAR-894 : BEFORE UPDATE OF is_active, à la désactivation seulement. Son
+--     commentaire (BAR-921) disparaît avec lui (drop trigger) : BAR-894 n'en
+--     posait pas. La fonction public.clear_phone_on_deactivation() n'a pas
+--     changé et reste.
 -- Les numéros effacés (à la migration ou par le déclencheur) ne sont pas
 -- restaurés.
 --

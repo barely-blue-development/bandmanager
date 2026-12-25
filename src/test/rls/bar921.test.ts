@@ -121,6 +121,17 @@ async function nbJournal(db: PGlite, email: string) {
   return rows[0].n
 }
 
+// Commentaire du déclencheur (absent de l'empreinte BAR-70, qui ne lit pas
+// pg_description) ; null s'il n'y en a pas.
+async function commentaireDeclencheur(db: PGlite) {
+  const { rows } = await db.query<{ c: string | null }>(
+    `select obj_description(oid, 'pg_trigger') as c from pg_trigger
+      where tgrelid = 'public.app_users'::regclass and tgname = 'app_users_clear_phone_on_deactivation'`
+  )
+  expect(rows).toHaveLength(1)
+  return rows[0].c
+}
+
 async function empreinte(db: PGlite) {
   const res = await db.exec(FINGERPRINT)
   const rows = res.at(-1)!.rows as { part: string; h: string }[]
@@ -234,6 +245,13 @@ describe('BAR-921 : fiche inactive sans téléphone (migration 20261225030000)',
           'ON public.app_users FOR EACH ROW WHEN (((new.is_active IS NOT TRUE) AND (new.phone IS NOT NULL))) ' +
           'EXECUTE FUNCTION clear_phone_on_deactivation()',
       ])
+    })
+
+    it('commentaire du déclencheur : sa portée réelle se lit dans le schéma (nom hérité de BAR-894)', async () => {
+      const c = await commentaireDeclencheur(db)
+      expect(c).toMatch(/^BAR-921 : efface le téléphone de toute fiche inactive \(is_active false ou null\)/)
+      expect(c).toContain('à la création comme à toute mise à jour de is_active ou de phone')
+      expect(c).toContain('pas seulement à la désactivation')
     })
 
     it('fonction de BAR-894 inchangée : security invoker, search_path vide, EXECUTE retiré', async () => {
@@ -493,6 +511,9 @@ describe('BAR-921 : fiche inactive sans téléphone (migration 20261225030000)',
       try {
         await db.exec(ROLLBACK)
         expect(await empreinte(db)).toEqual(await empreinte(sans))
+        // Le commentaire part avec le déclencheur : BAR-894 n'en posait pas.
+        expect(await commentaireDeclencheur(sans)).toBeNull()
+        expect(await commentaireDeclencheur(db)).toBeNull()
         expect(await maj(db, U_ADMIN, 'carl@t.test', { phone: TEL_SAISI })).toBe(1)
         expect(await fiche(db, 'carl@t.test')).toMatchObject({ phone: TEL_SAISI, is_active: false })
         expect(await maj(db, U_ADMIN, 'lea@t.test', { is_active: false })).toBe(1)
@@ -500,6 +521,7 @@ describe('BAR-921 : fiche inactive sans téléphone (migration 20261225030000)',
         // La migration se rejoue après le retour arrière (et efface le numéro de Carl).
         await db.exec(MIGRATION)
         expect(await fiche(db, 'carl@t.test')).toMatchObject({ phone: null })
+        expect(await commentaireDeclencheur(db)).toMatch(/^BAR-921 : /)
       } finally {
         await sans.close()
         await db.close()
