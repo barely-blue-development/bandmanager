@@ -1,9 +1,12 @@
 // BAR-843 : déconnexion depuis le profil (écran 17, A4). Après un échec, on reste connecté sur
 // cet appareil et on ne dit jamais « déconnecté partout ».
+// BAR-979 : quand rien n'a changé (« Se déconnecter », étape `others`), « Vérifiez votre
+// connexion » seulement hors ligne avéré ; sinon le texte serveur (Zoé, BAR-984).
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { CircleAlert, WifiOff } from 'lucide-react'
+import { CircleAlert, CloudOff, WifiOff } from 'lucide-react'
+import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ showRetryToast: vi.fn(), showSaveFailedToast: vi.fn() }))
@@ -19,7 +22,12 @@ vi.mock('../profile-toasts', async (importOriginal) => ({
 }))
 
 import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
-import { SIGN_OUT_EVERYWHERE_MESSAGES, SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
+import {
+  SIGN_OUT_EVERYWHERE_MESSAGES,
+  SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+  SIGN_OUT_FAILED_MESSAGE,
+  SIGN_OUT_SERVER_FAILED_MESSAGE,
+} from '@/lib/sign-out-messages'
 import { ProfileSignOut } from '../ProfileSignOut'
 
 const NBSP = '\u00a0'
@@ -43,7 +51,10 @@ async function confirmEverywhere(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.restoreAllMocks()
   vi.spyOn(console, 'error').mockImplementation(() => {})
+  // Navigateur en ligne : c'est l'erreur seule qui dit « hors ligne » ou non (BAR-979).
+  vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
   auth.signOut.mockResolvedValue(undefined)
   auth.signOutEverywhere.mockResolvedValue(undefined)
 })
@@ -65,12 +76,35 @@ describe('Se déconnecter', () => {
     renderSignOut()
     await user.click(screen.getByTestId('profile-sign-out'))
 
-    await waitFor(() => expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function)))
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function), WifiOff)
+    )
     expect(screen.getByTestId('profile-sign-out')).toBeEnabled()
 
     await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
     await waitFor(() => expect(screen.getByText('Page de connexion')).toBeInTheDocument())
     expect(auth.signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('échec serveur (503) : texte serveur, CloudOff, « Réessayer » relance', async () => {
+    const user = userEvent.setup()
+    auth.signOut.mockRejectedValueOnce(new AuthRetryableFetchError('Service Unavailable', 503))
+    renderSignOut()
+    await user.click(screen.getByTestId('profile-sign-out'))
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_SERVER_FAILED_MESSAGE, expect.any(Function), CloudOff)
+    )
+    expect(screen.getByTestId('profile-sign-out')).toBeEnabled()
+
+    await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
+    await waitFor(() => expect(screen.getByText('Page de connexion')).toBeInTheDocument())
+    expect(auth.signOut).toHaveBeenCalledTimes(2)
+  })
+
+  it('textes de l’échec : hors ligne (BAR-948) et serveur (Zoé, BAR-984)', () => {
+    expect(SIGN_OUT_FAILED_MESSAGE).toBe('La déconnexion n’a pas abouti. Vérifiez votre connexion, puis réessayez.')
+    expect(SIGN_OUT_SERVER_FAILED_MESSAGE).toBe('La déconnexion n’a pas abouti. Réessayez dans un instant.')
   })
 })
 
@@ -136,19 +170,87 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     expect(auth.signOutEverywhere).toHaveBeenLastCalledWith({ skipLog: true })
   })
 
-  it.each([
-    ['others' as const, WifiOff],
-    ['local' as const, CircleAlert],
-  ])('échec à l’étape « %s » : message de l’étape', async (step, icon) => {
+  it('échec à l’étape « local » : message de l’étape', async () => {
     const user = userEvent.setup()
-    auth.signOutEverywhere.mockRejectedValueOnce(new SignOutEverywhereError(step, new Error('réseau')))
+    auth.signOutEverywhere.mockRejectedValueOnce(new SignOutEverywhereError('local', new Error('réseau')))
     renderSignOut()
     await confirmEverywhere(user)
 
     await waitFor(() =>
-      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES[step], expect.any(Function), icon)
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.local, expect.any(Function), CircleAlert)
     )
     expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
+  })
+
+  // Étape `others` : rien n'a changé. « Vérifiez votre connexion » seulement hors ligne avéré (BAR-979).
+  it('étape « others », hors ligne (fetch rejeté) : « Vérifiez votre connexion », WifiOff', async () => {
+    const user = userEvent.setup()
+    auth.signOutEverywhere.mockRejectedValueOnce(
+      new SignOutEverywhereError('others', new AuthRetryableFetchError('Failed to fetch', 0))
+    )
+    renderSignOut()
+    await confirmEverywhere(user)
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.others, expect.any(Function), WifiOff)
+    )
+    expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
+  })
+
+  it('étape « others », le navigateur se dit hors ligne : « Vérifiez votre connexion », WifiOff', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    auth.signOutEverywhere.mockRejectedValueOnce(
+      new SignOutEverywhereError('others', new AuthRetryableFetchError('Service Unavailable', 503))
+    )
+    renderSignOut()
+    await confirmEverywhere(user)
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.others, expect.any(Function), WifiOff)
+    )
+  })
+
+  it('étape « others », serveur indisponible (503) : texte serveur, CloudOff, « Réessayer » sans journaliser deux fois', async () => {
+    const user = userEvent.setup()
+    auth.signOutEverywhere.mockRejectedValueOnce(
+      new SignOutEverywhereError('others', new AuthRetryableFetchError('Service Unavailable', 503))
+    )
+    renderSignOut()
+    await confirmEverywhere(user)
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(
+        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        expect.any(Function),
+        CloudOff
+      )
+    )
+    // On n'envoie pas vérifier un réseau qui marche, et rien n'est encore déconnecté.
+    expect(SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE).not.toMatch(/vérifiez votre connexion|partout/i)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.queryByText('Page de connexion')).not.toBeInTheDocument()
+
+    await act(async () => (mocks.showRetryToast.mock.calls[0][1] as () => void)())
+    await waitFor(() => expect(screen.getByText('Page de connexion')).toBeInTheDocument())
+    expect(auth.signOutEverywhere).toHaveBeenLastCalledWith({ skipLog: true })
+  })
+
+  it('étape « others », erreur serveur (500) : texte serveur, CloudOff', async () => {
+    const user = userEvent.setup()
+    auth.signOutEverywhere.mockRejectedValueOnce(
+      new SignOutEverywhereError('others', new AuthApiError('Internal error', 500, 'unexpected_failure'))
+    )
+    renderSignOut()
+    await confirmEverywhere(user)
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(
+        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        expect.any(Function),
+        CloudOff
+      )
+    )
   })
 
   it('textes des étapes « others » et « local » (Zoé, BAR-948)', () => {
@@ -160,6 +262,12 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
     )
   })
 
+  it('texte de l’étape « others » en panne du serveur (Zoé, BAR-984)', () => {
+    expect(SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE).toBe(
+      'La déconnexion de vos appareils n’a pas abouti. Réessayez dans un instant.'
+    )
+  })
+
   it('erreur inattendue (module non chargé hors connexion) : traitée comme « rien n’a changé »', async () => {
     const user = userEvent.setup()
     auth.signOutEverywhere.mockRejectedValueOnce(new TypeError('Failed to fetch dynamically imported module'))
@@ -168,6 +276,21 @@ describe('Se déconnecter de tous les appareils (écran 17)', () => {
 
     await waitFor(() =>
       expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_EVERYWHERE_MESSAGES.others, expect.any(Function), WifiOff)
+    )
+  })
+
+  it('erreur inattendue (bogue, TypeError) : « rien n’a changé », mais pas « Vérifiez votre connexion »', async () => {
+    const user = userEvent.setup()
+    auth.signOutEverywhere.mockRejectedValueOnce(new TypeError("Cannot read properties of undefined (reading 'auth')"))
+    renderSignOut()
+    await confirmEverywhere(user)
+
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(
+        SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+        expect.any(Function),
+        CloudOff
+      )
     )
   })
 })

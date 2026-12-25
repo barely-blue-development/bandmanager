@@ -656,6 +656,26 @@ bash scripts/with-vite.sh --port 5199 -- sh -c '
 - Vite orphelin d'un ancien run : `ps -eo pid,pgid,etime,args | grep [v]ite`, puis, s'il est à vous,
   `kill -- -<PGID>` (tout le groupe, pas seulement `npm exec`).
 
+- **Pleine page : les éléments fixes restent en bas (BAR-979).** En `fullPage`, Chromium dessine
+  les éléments `position: fixed` (barre de navigation, barres d'action, notifications) là où ils
+  sont dans la fenêtre, vers 812 px. Sur une page plus haute, ils tombent au milieu, par-dessus
+  le contenu. `capture-375.mjs` agrandit donc la fenêtre à la hauteur de la page le temps de la
+  prise de vue (`scripts/capture-full-page.mjs`). Ces éléments reviennent en bas, comme après un
+  défilement jusqu'en bas. Les masquer les retirerait de la capture. Les passer en `absolute` ne
+  change rien : ils restent à 812 px du haut, et l'image est la même.
+  - Dans un script de capture temporaire (avec interactions), importez `screenshotFullPage` de ce
+    module au lieu d'appeler `page.screenshot({ fullPage: true })`.
+  - Pour une notification ou une boîte de dialogue, capturez la seule fenêtre (`page.screenshot()`
+    sans `fullPage`) : c'est ce que voit le téléphone.
+- **`NODE_ENV=production` dans les runs d'agent : deux pièges.**
+  - `npm ci` n'installe pas les dépendances de dev (Vitest, Playwright…) : lancez
+    `env -u NODE_ENV npm ci`. Sinon `playwright-userland-deps.sh` échoue (`npx --no-install playwright`).
+  - Vite sert `import.meta.env.DEV` à `false` : le harnais `?__e2e` est coupé et la page demande
+    une connexion (BAR-74). `playwright.config.ts` corrige cela pour `npx playwright test`, mais
+    pas `with-vite.sh`. Préfixez la commande avec les valeurs factices, non secrètes, de
+    `playwright.config.ts` :
+    `NODE_ENV=development VITE_SUPABASE_URL=http://127.0.0.1:54321 VITE_SUPABASE_ANON_KEY=e2e-placeholder-anon-key bash scripts/with-vite.sh -- …`
+
 - Les captures sortent en `<page>-375-light.png` / `<page>-375-dark.png` : les joindre à la PR,
   ne pas les commiter (`/captures/` est ignoré par git).
 - Sans `.env`, l'app a besoin au minimum de `VITE_SUPABASE_URL` et `VITE_SUPABASE_ANON_KEY`

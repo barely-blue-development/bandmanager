@@ -3,7 +3,7 @@
 // ferme aussi les autres sessions et coupe les notifications push de tous les appareils.
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { CircleAlert, Loader2, LogOut, WifiOff } from 'lucide-react'
+import { CircleAlert, CloudOff, Loader2, LogOut, WifiOff, type LucideIcon } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -16,8 +16,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/AuthContext'
-import { SignOutEverywhereError, type SignOutEverywhereStep } from '@/lib/sign-out-everywhere'
-import { SIGN_OUT_EVERYWHERE_MESSAGES, SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
+import { isOfflineError } from '@/lib/network-errors'
+import { SignOutEverywhereError } from '@/lib/sign-out-everywhere'
+import {
+  SIGN_OUT_EVERYWHERE_MESSAGES,
+  SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE,
+  SIGN_OUT_FAILED_MESSAGE,
+  SIGN_OUT_SERVER_FAILED_MESSAGE,
+} from '@/lib/sign-out-messages'
 import { useRetryToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
@@ -25,6 +31,33 @@ const NBSP = '\u00a0'
 /** Rouge lisible (AA) dans les deux thèmes (spec § 5) : `bg-red-700` en clair, `destructive` en sombre. */
 const DANGER_ACTION =
   'bg-red-700 text-white hover:bg-red-800 dark:bg-destructive dark:text-destructive-foreground dark:hover:bg-destructive/90'
+
+interface Failure {
+  message: string
+  icon: LucideIcon
+}
+
+/**
+ * Échec sans rien de changé : « Vérifiez votre connexion » et `WifiOff` seulement hors ligne
+ * avéré ; sinon le texte serveur et `CloudOff`, comme pour les enregistrements. En cas de
+ * doute, le texte serveur (Zoé, BAR-948 et BAR-984 ; Victor, BAR-979).
+ */
+function nothingChangedFailure(error: unknown, offlineMessage: string, serverMessage: string): Failure {
+  return isOfflineError(error) ? { message: offlineMessage, icon: WifiOff } : { message: serverMessage, icon: CloudOff }
+}
+
+/**
+ * Échec de « Se déconnecter de tous les appareils ». Aux étapes `push` et `local`, le texte dit
+ * ce qui est fait, puis ce qui reste à faire. À l'étape `others`, rien n'a changé. Une erreur
+ * inattendue (module non chargé…) survient avant toute déconnexion : on la traite comme `others`.
+ */
+function signOutEverywhereFailure(error: unknown): Failure {
+  if (error instanceof SignOutEverywhereError && error.step !== 'others') {
+    return { message: SIGN_OUT_EVERYWHERE_MESSAGES[error.step], icon: CircleAlert }
+  }
+  const reason = error instanceof SignOutEverywhereError ? error.reason : error
+  return nothingChangedFailure(reason, SIGN_OUT_EVERYWHERE_MESSAGES.others, SIGN_OUT_EVERYWHERE_SERVER_FAILED_MESSAGE)
+}
 
 export function ProfileSignOut() {
   const { signOut, signOutEverywhere } = useAuth()
@@ -41,8 +74,9 @@ export function ProfileSignOut() {
       await signOut()
     } catch (error) {
       console.error('[Profil] déconnexion impossible', error)
+      const { message, icon } = nothingChangedFailure(error, SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE)
       setSigningOut(false)
-      showRetryToast(SIGN_OUT_FAILED_MESSAGE, () => void signOutHere())
+      showRetryToast(message, () => void signOutHere(), icon)
       return
     }
     navigate('/login', { replace: true })
@@ -55,10 +89,10 @@ export function ProfileSignOut() {
       await signOutEverywhere({ skipLog })
     } catch (error) {
       console.error('[Profil] déconnexion de tous les appareils incomplète', error)
-      const step: SignOutEverywhereStep = error instanceof SignOutEverywhereError ? error.step : 'others'
+      const { message, icon } = signOutEverywhereFailure(error)
       setSigningOutEverywhere(false)
       setDialogOpen(false)
-      showRetryToast(SIGN_OUT_EVERYWHERE_MESSAGES[step], () => void signOutAll(true), step === 'others' ? WifiOff : CircleAlert)
+      showRetryToast(message, () => void signOutAll(true), icon)
       return
     }
     navigate('/login', { replace: true })

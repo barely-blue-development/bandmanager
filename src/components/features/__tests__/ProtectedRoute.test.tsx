@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { SIGN_OUT_FAILED_MESSAGE } from '@/lib/sign-out-messages'
+import { AuthRetryableFetchError } from '@supabase/supabase-js'
+import { SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { ProtectedRoute } from '../ProtectedRoute'
 import { PROFILE_RETRY_FAILED_MESSAGE } from '../ProfileLoadError'
 
@@ -180,6 +181,26 @@ describe('ProtectedRoute', () => {
       expect(screen.getByText(SIGN_OUT_FAILED_MESSAGE)).toBeInTheDocument()
       expect(screen.getByTestId('profile-load-error')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeEnabled()
+      consoleError.mockRestore()
+    })
+
+    // BAR-979 : « Vérifiez votre connexion » seulement hors ligne avéré (Zoé, BAR-984).
+    it('« Se déconnecter » en échec serveur (503) : texte serveur, même annonce, reste sur l’écran 05', async () => {
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+      auth.signOut.mockRejectedValueOnce(new AuthRetryableFetchError('Service Unavailable', 503))
+      renderAt('/settings/profile')
+
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter' }))
+      })
+
+      const alerts = screen.getAllByRole('alert')
+      expect(alerts.some((alert) => alert.textContent === SIGN_OUT_SERVER_FAILED_MESSAGE)).toBe(true)
+      expect(screen.queryByText(SIGN_OUT_FAILED_MESSAGE)).not.toBeInTheDocument()
+      expect(screen.getByTestId('profile-load-error')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeEnabled()
+      onLine.mockRestore()
       consoleError.mockRestore()
     })
   })
