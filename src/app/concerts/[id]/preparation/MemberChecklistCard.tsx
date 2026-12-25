@@ -69,7 +69,8 @@ export function MemberChecklistCard({ members, currentEmail }: MemberChecklistCa
             </Button>
           </div>
         ) : loadState === 'loading' ? (
-          // Jamais affiché aujourd'hui : la page attend les statuts des membres avant de s'afficher.
+          // La page Préparation attend `useConcertPreparationMembers` avant de rendre la carte :
+          // cet état ne s'y affiche donc pas.
           <p className="text-sm text-muted-foreground">Chargement…</p>
         ) : (
           <>

@@ -20,6 +20,9 @@ const getConcert = vi.fn()
 const listAllEquipment = vi.fn()
 const listConcertEquipment = vi.fn()
 const getConcertPreparation = vi.fn()
+const updateConcertEquipment = vi.fn()
+const deleteConcertEquipment = vi.fn()
+const upsertConcertPreparation = vi.fn()
 const listAppUsers = vi.fn()
 const listConcertPreparationMemberStatuses = vi.fn()
 const setConcertPreparationMemberChecklistStatus = vi.fn()
@@ -28,12 +31,18 @@ const toast = vi.fn()
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/hooks/use-toast', () => ({ toast: (...args: unknown[]) => toast(...args) }))
 vi.mock('@/lib/concerts', () => ({ getConcert: (...args: unknown[]) => getConcert(...args) }))
-vi.mock('@/lib/equipment', () => ({ listAllEquipment: (...args: unknown[]) => listAllEquipment(...args) }))
+vi.mock('@/lib/equipment', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/equipment')>()),
+  listAllEquipment: (...args: unknown[]) => listAllEquipment(...args),
+}))
 vi.mock('@/lib/app-users', () => ({ listAppUsers: (...args: unknown[]) => listAppUsers(...args) }))
 vi.mock('@/lib/concert-preparation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/concert-preparation')>()),
   listConcertEquipment: (...args: unknown[]) => listConcertEquipment(...args),
   getConcertPreparation: (...args: unknown[]) => getConcertPreparation(...args),
+  updateConcertEquipment: (...args: unknown[]) => updateConcertEquipment(...args),
+  deleteConcertEquipment: (...args: unknown[]) => deleteConcertEquipment(...args),
+  upsertConcertPreparation: (...args: unknown[]) => upsertConcertPreparation(...args),
 }))
 vi.mock('@/lib/concert-preparation-members', () => ({
   listConcertPreparationMemberStatuses: (...args: unknown[]) => listConcertPreparationMemberStatuses(...args),
@@ -123,10 +132,14 @@ function renderPage() {
 const membersBlock = () => screen.getByTestId('preparation-members')
 
 beforeEach(() => {
+  auth.isAdmin = false
   getConcert.mockReset().mockResolvedValue(concert)
   listAllEquipment.mockReset().mockResolvedValue([pedalboard])
   listConcertEquipment.mockReset().mockResolvedValue([pedalboardRow])
   getConcertPreparation.mockReset().mockResolvedValue(null)
+  updateConcertEquipment.mockReset()
+  deleteConcertEquipment.mockReset()
+  upsertConcertPreparation.mockReset()
   listAppUsers.mockReset().mockResolvedValue([{ email: 'ines@bandmanager.test', name: 'Inès' } as AppUser])
   listConcertPreparationMemberStatuses.mockReset().mockResolvedValue([ines, leo])
   setConcertPreparationMemberChecklistStatus.mockReset()
@@ -312,6 +325,174 @@ describe('Page Préparation — carte « Associer du matériel »', () => {
     expect(screen.queryByText(allAssociated)).not.toBeInTheDocument()
     expect(screen.queryByText(emptyInventory)).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Ajouter du matériel' })).not.toBeInTheDocument()
+  })
+})
+
+// BAR-1040 : un matériel désactivé dans l'inventaire après son association au concert reste
+// compté ; sa ligne doit donc rester visible, et l'administrateur doit pouvoir la retirer.
+describe('Page Préparation — matériel désactivé encore associé (BAR-1040)', () => {
+  // Matériel partagé, stocké chez Léo, désactivé après son association.
+  const retiredAmp = {
+    id: 'eq2',
+    name: 'Ampli Orange',
+    owner_type: 'shared',
+    owner_id: null,
+    stored_at_user_id: 'leo@bandmanager.test',
+    is_active: false,
+  } as Equipment
+  const retiredAmpRow = { ...pedalboardRow, id: 'ce2', equipment_id: 'eq2' } as ConcertEquipment
+  const readyPedalboardRow = { ...pedalboardRow, status: 'ready' } as ConcertEquipment
+  const genericLabel = "Matériel retiré de l'inventaire"
+
+  // La base renvoie la préparation enregistrée : la page affiche ce statut.
+  const echoPreparation = async (input: Record<string, unknown>) => ({
+    id: 'prep1',
+    reminder_sent_3_days: false,
+    reminder_sent_1_day: false,
+    created_at: '2026-12-25T10:00:00Z',
+    updated_at: '2026-12-25T10:00:00Z',
+    ...input,
+  })
+
+  // `rows` : le matériel que la RLS laisse lire à l'utilisateur. Comme `listAllEquipment`, le
+  // matériel désactivé n'est renvoyé qu'avec `includeInactive`.
+  const readableEquipment = (rows: Equipment[]) =>
+    listAllEquipment.mockImplementation(async (params?: { includeInactive?: boolean }) =>
+      params?.includeInactive ? rows : rows.filter((row) => row.is_active === true)
+    )
+
+  const summaryCounters = () => screen.getByTestId('preparation-summary')
+  const preparationRow = (name: string) => {
+    const row = screen.getAllByTestId('preparation-item').find((item) => within(item).queryByText(name))
+    if (!row) throw new Error(`Ligne « ${name} » absente`)
+    return row
+  }
+
+  it('administrateur : ligne « Désactivé » comptée, la corbeille la retire et la préparation devient complète', async () => {
+    auth.isAdmin = true
+    // L'administrateur lit tout le matériel, désactivé compris (RLS).
+    readableEquipment([pedalboard, retiredAmp])
+    listConcertEquipment.mockResolvedValue([readyPedalboardRow, retiredAmpRow])
+    deleteConcertEquipment.mockResolvedValue(undefined)
+    upsertConcertPreparation.mockImplementation(echoPreparation)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(listAllEquipment).toHaveBeenCalledWith({ includeInactive: true })
+    // Les compteurs correspondent aux lignes affichées.
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(2)
+    expect(within(summaryCounters()).getByText('Obligatoires: 2')).toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('Prêts: 1')).toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('En attente: 1')).toBeInTheDocument()
+    expect(screen.getByTestId('preparation-status-badge')).toHaveTextContent('Préparation en cours')
+
+    const ampRow = preparationRow('Ampli Orange')
+    expect(within(ampRow).getByTestId('preparation-item-inactive')).toHaveTextContent('Désactivé')
+    expect(within(preparationRow('Pedalboard')).queryByTestId('preparation-item-inactive')).not.toBeInTheDocument()
+    // Le matériel désactivé n'est pas proposé à l'association.
+    expect(screen.getByText('Tout le matériel actif est déjà associé.')).toBeInTheDocument()
+
+    await user.click(within(ampRow).getByRole('button', { name: 'Retirer du concert' }))
+
+    expect(confirm).toHaveBeenCalledWith('Retirer ce matériel du concert ?')
+    expect(deleteConcertEquipment).toHaveBeenCalledWith('ce2')
+    await waitFor(() =>
+      expect(screen.getByTestId('preparation-status-badge')).toHaveTextContent('Préparation complète')
+    )
+    expect(upsertConcertPreparation).toHaveBeenCalledWith(
+      expect.objectContaining({ concert_id: 'c1', status: 'completed', completed_at: expect.any(String) })
+    )
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+    expect(screen.queryByText('Ampli Orange')).not.toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('Obligatoires: 1')).toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('En attente: 0')).toBeInTheDocument()
+  })
+
+  it('membre : un matériel partagé désactivé, illisible pour lui, reste compté et affiché sous un libellé générique', async () => {
+    // RLS : un membre ne lit pas le matériel partagé désactivé, même avec `includeInactive`.
+    readableEquipment([pedalboard])
+    listConcertEquipment.mockResolvedValue([readyPedalboardRow, retiredAmpRow])
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(2)
+    expect(within(summaryCounters()).getByText('Obligatoires: 2')).toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('Prêts: 1')).toBeInTheDocument()
+    expect(within(summaryCounters()).getByText('En attente: 1')).toBeInTheDocument()
+    expect(screen.getByTestId('preparation-status-badge')).toHaveTextContent('Préparation en cours')
+
+    const row = preparationRow(genericLabel)
+    expect(within(row).getByTestId('preparation-item-inactive')).toHaveTextContent('Désactivé')
+    expect(within(row).getByText('Seul un administrateur peut le retirer du concert.')).toBeInTheDocument()
+    // Comme la RLS de `concert_equipment` : ni validation ni retrait pour lui.
+    expect(within(row).getByText('Validation restreinte')).toBeInTheDocument()
+    for (const name of ['Prêt', 'Problème', 'Manquant', 'En attente']) {
+      expect(within(row).getByRole('button', { name })).toBeDisabled()
+    }
+    expect(screen.queryByRole('button', { name: 'Retirer du concert' })).not.toBeInTheDocument()
+  })
+
+  it('membre : son matériel personnel désactivé garde son nom et se valide encore, même sans matériel actif', async () => {
+    // RLS : le propriétaire lit son matériel personnel désactivé. C'était le seul matériel actif.
+    readableEquipment([{ ...pedalboard, is_active: false }])
+    updateConcertEquipment.mockImplementation(async (id: string, patch: Partial<ConcertEquipment>) => ({
+      ...pedalboardRow,
+      id,
+      ...patch,
+    }))
+    upsertConcertPreparation.mockImplementation(echoPreparation)
+    const user = userEvent.setup()
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    // Carte « Associer du matériel » : plus de matériel actif, mais la ligne associée reste visible.
+    expect(screen.getByText("Aucun matériel actif dans l'inventaire.")).toBeInTheDocument()
+    expect(screen.queryByText('Aucun matériel associé à ce concert.')).not.toBeInTheDocument()
+    const row = screen.getByTestId('preparation-item')
+    expect(within(row).getByText('Pedalboard')).toBeInTheDocument()
+    expect(within(row).queryByText(genericLabel)).not.toBeInTheDocument()
+    expect(within(row).getByTestId('preparation-item-inactive')).toHaveTextContent('Désactivé')
+    expect(within(row).queryByText('Validation restreinte')).not.toBeInTheDocument()
+
+    await user.click(within(row).getByRole('button', { name: 'Prêt' }))
+
+    expect(updateConcertEquipment).toHaveBeenCalledWith(
+      'ce1',
+      expect.objectContaining({ status: 'ready', checked_by: 'ines@bandmanager.test' })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('preparation-status-badge')).toHaveTextContent('Préparation complète')
+    )
+    expect(within(summaryCounters()).getByText('Prêts: 1')).toBeInTheDocument()
+  })
+
+  // L'administrateur lit aussi le matériel désactivé : il ne doit pas pour autant être proposé.
+  it('administrateur : un matériel désactivé non associé n’est pas proposé dans « Associer du matériel »', async () => {
+    auth.isAdmin = true
+    readableEquipment([pedalboard, retiredAmp])
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    // Pedalboard est associé, l'ampli désactivé ne compte pas comme matériel à associer.
+    expect(screen.getByText('Tout le matériel actif est déjà associé.')).toBeInTheDocument()
+    expect(screen.queryByTestId('preparation-equipment-select')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId('preparation-item')).toHaveLength(1)
+    expect(screen.queryByText('Ampli Orange')).not.toBeInTheDocument()
+  })
+
+  it('administrateur : un inventaire où tout est désactivé est un inventaire sans matériel actif', async () => {
+    auth.isAdmin = true
+    readableEquipment([retiredAmp])
+    listConcertEquipment.mockResolvedValue([])
+    renderPage()
+    await screen.findByTestId('concert-preparation')
+
+    expect(screen.getByText("Aucun matériel actif dans l'inventaire.")).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ajouter du matériel' })).toHaveAttribute('href', '/equipment')
+    expect(screen.queryByTestId('preparation-equipment-select')).not.toBeInTheDocument()
+    expect(screen.getByText('Aucun matériel associé à ce concert.')).toBeInTheDocument()
   })
 })
 

@@ -14,7 +14,7 @@ import { toast } from '@/hooks/use-toast'
 import { useConcertPreparationMembers } from '@/hooks/useConcertPreparationMembers'
 import { listAppUsers, type AppUser } from '@/lib/app-users'
 import { getConcert, type Concert } from '@/lib/concerts'
-import { listAllEquipment, type Equipment } from '@/lib/equipment'
+import { isActiveEquipment, listAllEquipment, type Equipment } from '@/lib/equipment'
 import {
   buildPreparationSummary,
   computePreparationStatus,
@@ -102,11 +102,13 @@ export default function ConcertPreparationPage() {
 
   const usersByEmail = useMemo(() => new Map(users.map((u) => [u.email, u])), [users])
   const equipmentById = useMemo(() => new Map(equipment.map((item) => [item.id, item])), [equipment])
+  // On n'associe que du matériel actif : la carte « Associer du matériel » ignore le matériel désactivé.
+  const activeEquipment = useMemo(() => equipment.filter(isActiveEquipment), [equipment])
 
   const availableEquipment = useMemo(() => {
     const existing = new Set(associations.map((row) => row.equipment_id))
-    return equipment.filter((item) => !existing.has(item.id))
-  }, [associations, equipment])
+    return activeEquipment.filter((item) => !existing.has(item.id))
+  }, [associations, activeEquipment])
 
   useEffect(() => {
     let cancelled = false
@@ -115,9 +117,17 @@ export default function ConcertPreparationPage() {
       setIsLoading(true)
       setLoadFailed(false)
       // Le concert est lu à part : « Concert introuvable. » ne vient que de lui (BAR-965).
+      // Le matériel désactivé est lu aussi, quand la RLS le permet (administrateur, propriétaire
+      // du matériel personnel) : une association qui le vise compte toujours dans les compteurs et
+      // le statut, sa ligne doit donc rester affichée (BAR-1040).
       const [concertResult, dataResult] = await Promise.allSettled([
         getConcert(id),
-        Promise.all([listAllEquipment(), listConcertEquipment(id), getConcertPreparation(id), listAppUsers()]),
+        Promise.all([
+          listAllEquipment({ includeInactive: true }),
+          listConcertEquipment(id),
+          getConcertPreparation(id),
+          listAppUsers(),
+        ]),
       ])
       if (cancelled) return
       if (concertResult.status === 'rejected') {
@@ -168,6 +178,8 @@ export default function ConcertPreparationPage() {
     setPreparation(updated)
   }
 
+  // Même règle que la RLS de `concert_equipment`. Un matériel illisible (partagé ou d'un autre
+  // membre, désactivé) ne peut pas être validé par un membre : la base le refuserait aussi.
   const canValidate = (row: ConcertEquipment) => {
     if (!currentEmail) return false
     if (isAdmin) return true
@@ -282,9 +294,9 @@ export default function ConcertPreparationPage() {
 
   const prepStatus = preparation?.status ?? derivedStatus
   const badge = preparationBadge(prepStatus)
-  // `equipment` ne contient que le matériel actif, lisible par tous les membres actifs (RLS) :
-  // vide, c'est l'inventaire du groupe qui est vide, pas un matériel déjà associé (BAR-1033).
-  const isInventoryEmpty = equipment.length === 0
+  // Le matériel actif est lisible par tous les membres actifs (RLS) : sans matériel actif, c'est
+  // l'inventaire du groupe qui est vide, pas un matériel déjà associé (BAR-1033).
+  const isInventoryEmpty = activeEquipment.length === 0
 
   return (
     <div className="space-y-6" data-testid="concert-preparation">
@@ -308,7 +320,7 @@ export default function ConcertPreparationPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" data-testid="preparation-summary">
             <span className="rounded-md border px-2 py-1">Obligatoires: {summary.requiredCount}</span>
             <span className="rounded-md border px-2 py-1 text-emerald-600">Prêts: {summary.readyCount}</span>
             <span className="rounded-md border px-2 py-1 text-amber-600">En attente: {summary.pendingCount}</span>
@@ -379,8 +391,11 @@ export default function ConcertPreparationPage() {
           </Card>
         ) : (
           associations.map((row) => {
+            // Aucune ligne sautée : chaque association compte dans les compteurs et le statut (BAR-1040).
+            // Un matériel illisible est forcément désactivé : tout membre lit le matériel actif (RLS)
+            // et supprimer un matériel supprime ses associations (ON DELETE CASCADE).
             const item = equipmentById.get(row.equipment_id)
-            if (!item) return null
+            const isInactive = !item || !isActiveEquipment(item)
             const canEdit = canValidate(row)
             const status = row.status ?? 'pending'
 
@@ -389,16 +404,31 @@ export default function ConcertPreparationPage() {
                 <CardContent className="space-y-4 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{item.name}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {ownerLabel(item, usersByEmail)} · Stocké: {storedAtLabel(item, usersByEmail)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold">{item?.name ?? "Matériel retiré de l'inventaire"}</p>
+                        {isInactive ? (
+                          <Badge variant="outline" data-testid="preparation-item-inactive">
+                            Désactivé
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {item ? (
+                        <p className="text-sm text-muted-foreground">
+                          {ownerLabel(item, usersByEmail)} · Stocké: {storedAtLabel(item, usersByEmail)}
+                        </p>
+                      ) : isAdmin ? null : (
+                        // Le membre ne peut ni le valider ni le retirer : il sait vers qui se tourner.
+                        <p className="text-sm text-muted-foreground">
+                          Seul un administrateur peut le retirer du concert.
+                        </p>
+                      )}
                     </div>
                     {isAdmin ? (
                       <Button
                         variant="outline"
                         size="icon"
                         onClick={() => void onRemove(row)}
+                        aria-label="Retirer du concert"
                         data-testid="preparation-remove"
                       >
                         <Trash2 className="h-4 w-4" />
