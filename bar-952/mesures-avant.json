@@ -1,0 +1,162 @@
+{
+  "mentions-apres-tap/light": {
+    "probe": {
+      "element": "ballot-mention-1-excellent",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 2px, rgb(37, 99, 235) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "mentions-apres-tap/dark": {
+    "probe": {
+      "element": "ballot-mention-1-excellent",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 2px, rgb(212, 212, 216) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "mentions-au-clavier/light": {
+    "probe": {
+      "element": "ballot-mention-1-excellent",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 2px, rgb(37, 99, 235) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "mentions-au-clavier/dark": {
+    "probe": {
+      "element": "ballot-mention-1-excellent",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 2px, rgb(212, 212, 216) 0px 0px 0px 4px, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "classer-apres-tap/light": {
+    "probe": {
+      "element": "ballot-unranked-1",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(37, 99, 235) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "classer-apres-tap/dark": {
+    "probe": {
+      "element": "ballot-unranked-1",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(212, 212, 216) 0px 0px 0px 2px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px"
+    }
+  },
+  "e9-anonyme/light": {
+    "lines": [
+      [
+        "Minuit Pile 5 · Rivière Sauvage 3 · Néon Bleu",
+        "1 pt"
+      ],
+      [
+        "Minuit Pile 8 · Rivière Sauvage 6 · Néon Bleu",
+        "4 · Marée Basse 0 pt"
+      ],
+      [
+        "Minuit Pile 11 · Rivière Sauvage 9 · Néon",
+        "Bleu 7 · Marée Basse 3 · Le Dernier Train 0",
+        "pt"
+      ],
+      [
+        "Minuit Pile 14 · Rivière Sauvage 12 · Néon",
+        "Bleu 10 · Marée Basse 6 · Le Dernier Train 3",
+        "· Sans Retour 0 pt"
+      ],
+      [
+        "Minuit Pile 17 · Rivière Sauvage 15 · Néon",
+        "Bleu 13 · Marée Basse 9 · Le Dernier Train 6",
+        "· Sans Retour 3 · Contre-jour 0 pt"
+      ],
+      [
+        "Minuit Pile 20 · Rivière Sauvage 18 · Néon",
+        "Bleu 16 · Marée Basse 12 · Le Dernier Train",
+        "9 · Sans Retour 6 · Contre-jour 3 · Nuits",
+        "blanches 0 pt"
+      ],
+      [
+        "Minuit Pile 23 · Rivière Sauvage 21 · Néon",
+        "Bleu 19 · Marée Basse 15 · Le Dernier Train",
+        "12 · Sans Retour 9 · Contre-jour 6 · Nuits",
+        "blanches 3 · Lignes de fuite 0 pt"
+      ],
+      [
+        "Minuit Pile 26 · Rivière Sauvage 24 · Néon",
+        "Bleu 22 · Marée Basse 18 · Le Dernier Train",
+        "15 · Sans Retour 12 · Contre-jour 9 · Nuits",
+        "blanches 6 · Lignes de fuite 3 · Après la pluie",
+        "0 pt"
+      ]
+    ]
+  },
+  "e9-anonyme/dark": {
+    "lines": [
+      [
+        "Minuit Pile 5 · Rivière Sauvage 3 · Néon Bleu",
+        "1 pt"
+      ],
+      [
+        "Minuit Pile 8 · Rivière Sauvage 6 · Néon Bleu",
+        "4 · Marée Basse 0 pt"
+      ],
+      [
+        "Minuit Pile 11 · Rivière Sauvage 9 · Néon",
+        "Bleu 7 · Marée Basse 3 · Le Dernier Train 0",
+        "pt"
+      ],
+      [
+        "Minuit Pile 14 · Rivière Sauvage 12 · Néon",
+        "Bleu 10 · Marée Basse 6 · Le Dernier Train 3",
+        "· Sans Retour 0 pt"
+      ],
+      [
+        "Minuit Pile 17 · Rivière Sauvage 15 · Néon",
+        "Bleu 13 · Marée Basse 9 · Le Dernier Train 6",
+        "· Sans Retour 3 · Contre-jour 0 pt"
+      ],
+      [
+        "Minuit Pile 20 · Rivière Sauvage 18 · Néon",
+        "Bleu 16 · Marée Basse 12 · Le Dernier Train",
+        "9 · Sans Retour 6 · Contre-jour 3 · Nuits",
+        "blanches 0 pt"
+      ],
+      [
+        "Minuit Pile 23 · Rivière Sauvage 21 · Néon",
+        "Bleu 19 · Marée Basse 15 · Le Dernier Train",
+        "12 · Sans Retour 9 · Contre-jour 6 · Nuits",
+        "blanches 3 · Lignes de fuite 0 pt"
+      ],
+      [
+        "Minuit Pile 26 · Rivière Sauvage 24 · Néon",
+        "Bleu 22 · Marée Basse 18 · Le Dernier Train",
+        "15 · Sans Retour 12 · Contre-jour 9 · Nuits",
+        "blanches 6 · Lignes de fuite 3 · Après la pluie",
+        "0 pt"
+      ]
+    ]
+  },
+  "m4/light": {
+    "lines": [
+      [
+        "Égalité entre Studio Lumen et",
+        "Atelier Argentique (mention «",
+        "Passable ») — à départager"
+      ],
+      [
+        "Aucune option retenue. À départager par une",
+        "nouvelle version."
+      ]
+    ]
+  },
+  "m4/dark": {
+    "lines": [
+      [
+        "Égalité entre Studio Lumen et",
+        "Atelier Argentique (mention «",
+        "Passable ») — à départager"
+      ],
+      [
+        "Aucune option retenue. À départager par une",
+        "nouvelle version."
+      ]
+    ]
+  }
+}
