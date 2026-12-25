@@ -6,7 +6,7 @@ vi.mock('@/hooks/useGoogleDrivePicker', () => ({ useGoogleDrivePicker: () => ({ 
 
 import { AddVersionDialog } from '@/app/decisions/AddVersionDialog'
 
-function renderDialog(currentVotes: number) {
+function renderDialog(currentVotes: number | null) {
   const onSubmit = vi.fn().mockResolvedValue(undefined)
   render(
     <AddVersionDialog
@@ -37,12 +37,37 @@ describe('AddVersionDialog — votes remis à zéro (BAR-141)', () => {
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
   })
 
+  it('un seul vote : encart et confirmation au singulier', async () => {
+    renderDialog(1)
+    expect(screen.getByTestId('version-votes-reset-warning')).toHaveTextContent('Le membre qui a voté devra revoter.')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Publier la version 3' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remettre 1 vote à zéro ?' })
+    expect(dialog).toHaveTextContent('Le vote déjà exprimé sera effacé. Chacun devra revoter sur la version 3.')
+  })
+
   it('aucun vote : ni encart ni confirmation', async () => {
     const onSubmit = renderDialog(0)
     expect(screen.queryByTestId('version-votes-reset-warning')).not.toBeInTheDocument()
     await userEvent.setup().click(screen.getByRole('button', { name: 'Publier la version 3' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('nombre de votes inconnu (participation illisible, BAR-940) : encart et confirmation, sans chiffre', async () => {
+    const onSubmit = renderDialog(null)
+    const warning = screen.getByTestId('version-votes-reset-warning')
+    expect(warning).toHaveTextContent(
+      'Publier une nouvelle version remet tous les votes à zéro. Les membres qui ont déjà voté devront revoter.'
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Publier la version 3' }))
+    expect(onSubmit).not.toHaveBeenCalled()
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remettre les votes à zéro ?' })
+    expect(dialog).toHaveTextContent('Les votes déjà exprimés seront effacés. Chacun devra revoter sur la version 3.')
+    expect(dialog).not.toHaveTextContent(/\d+ votes?/)
+
+    await user.click(screen.getByRole('button', { name: 'Publier et remettre à zéro' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
   })
 })
 

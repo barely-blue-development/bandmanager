@@ -53,6 +53,12 @@ export type E2EAnonymousFault = 'lost_response' | 'lost_response_offline' | 'alr
 declare global {
   interface Window {
     __e2eAnonymousFault?: E2EAnonymousFault
+    /**
+     * Panne de la RPC `decision_voters` (BAR-940) : tant qu'elle est posée, toute lecture de la
+     * liste des votants échoue comme un réseau coupé. À poser avant le chargement de la page
+     * (`page.addInitScript`), à retirer avant « Réessayer ».
+     */
+    __e2eVotersFault?: boolean
   }
 }
 
@@ -821,6 +827,7 @@ export function e2eCastBallot(decisionId: string, versionId: string, choice: Jso
  * aucun contenu de bulletin.
  */
 export function e2eListVoters(decisionId: string): string[] {
+  if (typeof window !== 'undefined' && window.__e2eVotersFault) throw networkError()
   const db = readE2EDecisions()
   const latest = db.versions
     .filter((v) => v.decision_id === decisionId)

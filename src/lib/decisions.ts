@@ -424,6 +424,16 @@ export async function listDecisionVoters(decisionId: string): Promise<string[]> 
 }
 
 /**
+ * Décision du lot 6 en nominatif, pas encore close : sa participation ne se lit que par
+ * `listDecisionVoters` (L6-9, B7). Si cette liste n'a pas pu être lue, la participation est
+ * **inconnue** : on ne la remplace jamais par les bulletins lisibles, qui se réduisent au tien
+ * (« 1/5 ont voté » au lieu de 5/5, BAR-940).
+ */
+export function needsVoterList(d: Pick<Decision, 'privacy' | 'status' | 'vote_system'> | null | undefined): boolean {
+  return !!d && d.privacy !== 'anonymous' && d.status !== 'closed' && isPreferenceSystem(d.vote_system)
+}
+
+/**
  * Tous les votes de la décision, toutes versions (historique, lecture seule) :
  * ex. « Vous aviez voté Pour sur la v2 ».
  */

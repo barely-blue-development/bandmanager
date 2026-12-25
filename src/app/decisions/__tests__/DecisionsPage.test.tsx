@@ -345,12 +345,43 @@ describe('DecisionsPage — lot 6 nominatif ouvert (B7, BAR-879)', () => {
     expect(card).not.toHaveTextContent('Ton vote :')
   })
 
-  it('liste des votants illisible : la carte reste affichée, avec les bulletins lisibles', async () => {
-    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'elimination' }])
-    listAllDecisionVotes.mockResolvedValue([])
-    listDecisionVoters.mockRejectedValue(new Error('boom'))
+  it('liste des votants illisible : la carte reste affichée, sans compteur tiré de ton seul bulletin (BAR-940)', async () => {
+    listDecisions.mockResolvedValue([
+      { ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'elimination', deadline: '2099-12-18T19:00:00Z' },
+    ])
+    // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi, mais decision_voters échoue.
+    listAllDecisionVotes.mockResolvedValue([{ decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: 'approve' }])
+    listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
     renderPage()
     const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
-    expect(card).toHaveTextContent('0/2 ont voté')
+    expect(listDecisionVoters).toHaveBeenCalledWith('r')
+    expect(card).not.toHaveTextContent(/ont voté/)
+    expect(card).toHaveTextContent('Échéance 18 déc. à 20h00')
+    // Ton propre vote reste lisible : la carte le dit toujours.
+    expect(card).toHaveTextContent('Tu as voté')
+  })
+
+  it('sans échéance ni participation connue : pas de ligne vide sous le titre', async () => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' }])
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+    renderPage()
+    const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
+    expect(card).not.toHaveTextContent(/ont voté/)
+    expect(card.querySelectorAll('p')).toHaveLength(1)
+  })
+
+  it('une liste illisible ne retire le compteur que de sa carte', async () => {
+    listDecisions.mockResolvedValue([
+      { ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' },
+      { ...decision('m', 'Salle de la release'), subject: 'options', vote_system: 'majority_judgment' },
+    ])
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockImplementation((id: string) =>
+      id === 'r' ? Promise.reject(new Error('rpc decision_voters: 500')) : Promise.resolve(['paul@x.fr'])
+    )
+    renderPage()
+    expect(await screen.findByRole('link', { name: /Ordre de la setlist/ })).not.toHaveTextContent(/ont voté/)
+    expect(screen.getByRole('link', { name: /Salle de la release/ })).toHaveTextContent('1/2 ont voté')
   })
 })
