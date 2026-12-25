@@ -17,6 +17,9 @@
  */
 import { isAuthRetryableFetchError } from '@supabase/supabase-js'
 
+// `^TypeError: ` ne sert pas à la branche `TypeError` (un `error.message` ne commence pas par le nom
+// de la classe), mais aux erreurs de postgrest-js, qui recopie le rejet sous la forme « TypeError:
+// <texte du navigateur> », quel que soit ce texte. À garder (Victor, BAR-989).
 const FETCH_REJECTED =
   /^TypeError: |failed to fetch|networkerror|network request failed|load failed|network connection was lost|internet connection appears to be offline/i
 
