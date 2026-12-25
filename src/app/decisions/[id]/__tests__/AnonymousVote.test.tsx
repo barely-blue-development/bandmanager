@@ -424,6 +424,17 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
     expect(rpcMock).not.toHaveBeenCalled()
   })
 
+  it('« Valider mon vote » incomplet : variante secondaire, sans opacité sur le libellé ; complet : principale (BAR-941)', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    expect(submit()).toHaveAttribute('aria-disabled', 'true')
+    expect(submit().className.split(/\s+/).filter((c) => c.startsWith('opacity-'))).toEqual([])
+    expect(submit()).toHaveClass('bg-secondary', 'text-secondary-foreground')
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    expect(submit()).toHaveClass('bg-primary', 'text-primary-foreground')
+  })
+
   it('Pour / Contre, rien de choisi : un tap sur « Valider mon vote » ne fait toujours rien (R1 ne vise que Noter)', async () => {
     const user = userEvent.setup()
     await renderPage(anonymousDecision())

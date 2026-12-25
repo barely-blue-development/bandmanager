@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { DecisionBallotState } from '@/hooks/useDecisionBallot'
 import { optionLabel, type DecisionOption, type PreferenceSystem } from '@/lib/decision-systems'
-import { cn } from '@/lib/utils'
 import { rankingLine, rankingSummary } from '../../decision-preference-ui'
 import { PrivacyBadge } from '../../PrivacyBadge'
 import { BallotActionBar } from './BallotActionBar'
@@ -207,7 +206,10 @@ export function PreferenceBallotCard({ system, options, state, isClosed, version
           <Button
             ref={submitRef}
             size="lg"
-            className={cn('h-12 w-full md:w-auto', incomplete && 'opacity-60')}
+            // Incomplet : variante secondaire, jamais une opacité qui ferait tomber le libellé sous
+            // 4,5:1 en sombre ; la ligne de progression dit ce qui manque (BAR-941).
+            variant={incomplete ? 'secondary' : 'default'}
+            className="h-12 w-full md:w-auto"
             // Pas `disabled` : le bouton reste atteignable, répond au tap et annonce son état (spec §3.4).
             aria-disabled={incomplete || sending || undefined}
             aria-describedby="ballot-progress ballot-submit-hint"

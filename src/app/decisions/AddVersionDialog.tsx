@@ -78,9 +78,15 @@ function votesLabel(n: number): string {
   return `${n} vote${n > 1 ? 's' : ''}`
 }
 
+/**
+ * Nombre de votes inconnu (participation illisible) : on reste prudent, sans chiffre et sans
+ * affirmer qu'il y a des votes (BAR-941, suite de BAR-940).
+ */
+const MAYBE_VOTES = 'Des votes ont peut-être déjà été enregistrés'
+
 /** Phrase de l'encart : chiffrée si l'on connaît le nombre de votants (parcours Zoé §3). */
 function revoteLine(currentVotes: number | null): string {
-  if (currentVotes === null) return 'Les membres qui ont déjà voté devront revoter.'
+  if (currentVotes === null) return `${MAYBE_VOTES} : ceux qui ont voté devront revoter.`
   return currentVotes > 1 ? `Les ${currentVotes} membres qui ont voté devront revoter.` : 'Le membre qui a voté devra revoter.'
 }
 
@@ -88,7 +94,7 @@ function revoteLine(currentVotes: number | null): string {
 function resetDescription(currentVotes: number | null, versionNumber: number): string {
   const erased =
     currentVotes === null
-      ? 'Les votes déjà exprimés seront effacés.'
+      ? `${MAYBE_VOTES} : ils seront effacés.`
       : currentVotes > 1
         ? `Les ${currentVotes} votes déjà exprimés seront effacés.`
         : 'Le vote déjà exprimé sera effacé.'

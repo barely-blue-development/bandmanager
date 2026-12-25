@@ -248,13 +248,33 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
 }
 
 /**
+ * Lot 6 (BAR-941, suggestion 2 de Victor sur #141) : `decision_choice_incomplete` selon le
+ * système du bulletin. Le texte des lots 2-3 (« chaque date ou chaque option ») ne dit pas quoi
+ * faire en Mentions ni en Classer ; les autres systèmes le gardent.
+ */
+const BULLETIN_INCOMPLET: ReadonlyMap<string, string> = new Map([
+  ['majority_judgment', 'Ton vote est incomplet : donne une mention à chaque option.'],
+  ['ranking', 'Ton vote est incomplet : classe toutes les options.'],
+  ['elimination', 'Ton vote est incomplet : classe toutes les options.'],
+])
+
+/**
  * BAR-134 : distingue un refus de la base (décision close, échue, droits, session…)
  * d'un échec réseau ou inconnu. Renvoie le message lisible quand la base a refusé —
  * réessayer ne servirait alors à rien —, `null` quand un nouvel essai peut aboutir.
+ * `system` : système de vote du bulletin refusé, quand le message en dépend (BAR-941).
  */
-export function refusDecision(err: unknown): string | null {
+export function refusDecision(err: unknown, system?: string | null): string | null {
   const message = messageErreurDecision(err)
-  return message === MESSAGE_RESEAU || message === MESSAGE_INCONNU ? null : message
+  if (message === MESSAGE_RESEAU || message === MESSAGE_INCONNU) return null
+  const incomplet = system ? BULLETIN_INCOMPLET.get(system) : undefined
+  return incomplet && aLeCode(err, 'decision_choice_incomplete') ? incomplet : message
+}
+
+/** L'erreur porte-t-elle ce code (champ `code`, ou identifiant cité dans le message) ? */
+function aLeCode(err: unknown, id: string): boolean {
+  const { code, message } = decouvrir(err)
+  return code === id || new RegExp(`\\b${id}\\b`).test(message)
 }
 
 /**

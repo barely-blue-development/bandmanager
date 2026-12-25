@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
 import { useDecisionBallot } from '@/hooks/useDecisionBallot'
 import { useAnonymousBallot } from '@/hooks/useAnonymousBallot'
+import { useRetryWhenOnline } from '@/hooks/useRetryWhenOnline'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   listActiveMembers,
@@ -322,6 +323,9 @@ export default function DecisionDetailPage() {
   // Votes de la dernière version : bulletins lisibles, ou votants du lot 6 nominatif (B7).
   // `null` si la participation est inconnue : la remise à zéro prévient alors sans chiffre (BAR-940).
   const currentVoteCount = preferenceSystem && !isAnonymous ? (participation?.voted ?? null) : votes.length
+  // Participation inconnue (hors ligne, panne) : la fiche relit seule au retour du réseau, comme
+  // « Réessayer » le fait au tap (BAR-941).
+  useRetryWhenOnline(participation === null, () => void retryReload())
   const voteCounts = useMemo(() => {
     const counts: Record<DecisionVoteValue, number> = { approve: 0, reject: 0, abstain: 0 }
     for (const v of votes) counts[v.vote]++

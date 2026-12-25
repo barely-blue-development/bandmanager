@@ -53,18 +53,22 @@ describe('AddVersionDialog — votes remis à zéro (BAR-141)', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
   })
 
-  it('nombre de votes inconnu (participation illisible, BAR-940) : encart et confirmation, sans chiffre', async () => {
+  it('nombre de votes inconnu (participation illisible, BAR-940) : encart et confirmation prudents, sans chiffre (BAR-941)', async () => {
     const onSubmit = renderDialog(null)
     const warning = screen.getByTestId('version-votes-reset-warning')
     expect(warning).toHaveTextContent(
-      'Publier une nouvelle version remet tous les votes à zéro. Les membres qui ont déjà voté devront revoter.'
+      'Publier une nouvelle version remet tous les votes à zéro. Des votes ont peut-être déjà été enregistrés : ceux qui ont voté devront revoter.'
     )
+    // On ne sait pas s'il y a des votes : jamais « Les membres qui ont déjà voté », ni un chiffre.
+    expect(warning).not.toHaveTextContent(/Les membres|\d/)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Publier la version 3' }))
     expect(onSubmit).not.toHaveBeenCalled()
     const dialog = await screen.findByRole('alertdialog', { name: 'Remettre les votes à zéro ?' })
-    expect(dialog).toHaveTextContent('Les votes déjà exprimés seront effacés. Chacun devra revoter sur la version 3.')
-    expect(dialog).not.toHaveTextContent(/\d+ votes?/)
+    expect(dialog).toHaveTextContent(
+      'Des votes ont peut-être déjà été enregistrés : ils seront effacés. Chacun devra revoter sur la version 3.'
+    )
+    expect(dialog).not.toHaveTextContent(/\d+ votes?|Les votes déjà exprimés/)
 
     await user.click(screen.getByRole('button', { name: 'Publier et remettre à zéro' }))
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
