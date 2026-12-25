@@ -3,9 +3,13 @@
 // d'une barre d'action fixée en bas quand il y en a une (--bottom-bar-h, revue B1).
 // BAR-432 : relief en thème sombre (Susan) et glissement quand la barre d'action bouge (S4).
 // BAR-462 : bouton d'action à 44 px de haut, quel que soit l'écran qui l'utilise (Susan, BAR-461).
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+// BAR-975 : après un bouton touché dans une notification, la suivante se ferme seule.
+import { act, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { toast } from '@/hooks/use-toast'
 import { Toast, ToastAction, ToastProvider, ToastTitle, ToastViewport } from '../toast'
+import { Toaster } from '../toaster'
 
 describe('ToastViewport', () => {
   it('téléphone : en bas, au-dessus de la navigation (4rem + zone sûre) et de la barre d’action ; bureau : en bas à droite', () => {
@@ -72,5 +76,79 @@ describe('Toast — thème sombre (BAR-432)', () => {
     const { toast } = renderToast('destructive')
     expect(toast).toHaveClass('bg-destructive')
     expect(toast).not.toHaveClass('dark:bg-secondary')
+  })
+})
+
+describe('Notification suivante après un bouton touché dans une notification (BAR-975)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** « Vote retiré » : « Annuler » rétablit le vote après l'écriture, puis « Vote rétabli » (useDecisionVote). */
+  function showVoteRemovedToast() {
+    const restore = () => void Promise.resolve().then(() => toast({ title: 'Vote rétabli : Pour' }))
+    act(() => {
+      toast({
+        title: 'Vote retiré',
+        action: (
+          <ToastAction altText="Annuler le retrait du vote" onClick={restore}>
+            Annuler
+          </ToastAction>
+        ),
+      })
+    })
+  }
+
+  const shownToast = () => screen.queryByTestId('toast')
+  const notifications = () => screen.getByRole('region', { name: 'Notifications (F8)' })
+
+  it('« Annuler » puis « Vote rétabli » : le focus quitte la liste, la notification se ferme seule après 5 s', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<Toaster />)
+    showVoteRemovedToast()
+
+    await user.click(screen.getByRole('button', { name: 'Annuler' }))
+    await waitFor(() => expect(shownToast()).toHaveTextContent('Vote rétabli : Pour'))
+    // Radix met en pause les minuteurs de toutes les notifications tant que le focus est dans la liste.
+    expect(notifications()).not.toContainElement(document.activeElement as HTMLElement)
+
+    act(() => vi.advanceTimersByTime(5000))
+    await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
+  })
+
+  it('croix « Fermer » : la notification affichée ensuite se ferme seule après 5 s', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(<Toaster />)
+    showVoteRemovedToast()
+
+    await user.click(screen.getByRole('button', { name: 'Fermer' }))
+    await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
+    expect(notifications()).not.toContainElement(document.activeElement as HTMLElement)
+
+    act(() => {
+      toast({ title: 'Vote enregistré : Pour' })
+    })
+    expect(shownToast()).toHaveTextContent('Vote enregistré : Pour')
+    act(() => vi.advanceTimersByTime(5000))
+    await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
+  })
+
+  it('clavier : F8 place toujours le focus sur la liste des notifications', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    render(
+      <>
+        <button type="button">Retirer mon vote</button>
+        <Toaster />
+      </>
+    )
+    showVoteRemovedToast()
+
+    await user.click(screen.getByRole('button', { name: 'Retirer mon vote' }))
+    await user.keyboard('[F8]')
+    expect(document.activeElement).toBe(notifications().querySelector('ol'))
   })
 })

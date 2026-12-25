@@ -122,6 +122,29 @@ describe('Notification « Réessayer » du profil (BAR-966)', () => {
     await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
   })
 
+  it('téléphone (écran 16) : « Réessayer » réussi, retour au profil et « Enregistré » se ferme seule après 5 s (BAR-975)', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    // Le réseau revient : le nouvel envoi prend 1 s, la notification « Réessayer » a disparu avant.
+    mocks.updateOwnProfile
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockImplementationOnce(() => new Promise<void>((resolve) => setTimeout(resolve, 1000)))
+    renderProfile('/settings/profile/name')
+    await submitName(user, 'Maxou')
+    await waitFor(() => expect(shownToast()).toHaveTextContent(OFFLINE_INPUT_KEPT))
+
+    await user.click(screen.getByRole('button', { name: 'Réessayer' }))
+    await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
+    act(() => vi.advanceTimersByTime(1000))
+    await waitFor(() => expect(shownToast()).toHaveTextContent('Enregistré'))
+    expect(await screen.findByTestId('profile-page')).toBeInTheDocument()
+    expect(mocks.updateOwnProfile).toHaveBeenCalledTimes(2)
+
+    // Sans toucher ailleurs : le focus n'est pas resté dans la liste des notifications, qui
+    // mettait en pause le minuteur de « Enregistré ».
+    act(() => vi.advanceTimersByTime(6000))
+    await waitFor(() => expect(shownToast()).not.toBeInTheDocument())
+  })
+
   it('bureau (écran 19) : « Annuler » après un échec sur place ferme la notification', async () => {
     setDesktop(true)
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
