@@ -11,6 +11,8 @@ const listAllDecisionVotes = vi.fn()
 const listActiveMembers = vi.fn()
 const listDecisionResults = vi.fn()
 const listMyDecisionVoteHistory = vi.fn()
+// Lot 6 (BAR-879) : qui a voté en nominatif ouvert (RPC decision_voters).
+const listDecisionVoters = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'uid-ines' }, appUser: { email: 'ines@x.fr' } }) }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
@@ -19,6 +21,7 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
   listAllDecisionVotes: () => listAllDecisionVotes(),
   listDecisionResults: () => listDecisionResults(),
   listMyDecisionVoteHistory: (...args: unknown[]) => listMyDecisionVoteHistory(...args),
+  listDecisionVoters: (...args: unknown[]) => listDecisionVoters(...args),
 }))
 vi.mock('@/lib/app-users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/app-users')>()),
@@ -83,6 +86,7 @@ beforeEach(() => {
   listActiveMembers.mockReset().mockResolvedValue(members)
   listDecisionResults.mockReset().mockResolvedValue([])
   listMyDecisionVoteHistory.mockReset().mockResolvedValue([])
+  listDecisionVoters.mockReset().mockResolvedValue([])
 })
 
 describe('DecisionsPage', () => {
@@ -394,5 +398,98 @@ describe('DecisionsPage — vote anonyme (BAR-413)', () => {
     const card = await screen.findByRole('link', { name: /On change de batteur/ })
     expect(card).toHaveTextContent('Tu as voté')
     expect(card).not.toHaveTextContent('À voter')
+  })
+})
+
+describe('DecisionsPage — lot 6 nominatif ouvert (B7, BAR-879)', () => {
+  it('« x/N ont voté » vient de decision_voters : la base ne renvoie que ton bulletin', async () => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' }])
+    // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi. Bulletin : `vote` nul, choix dans `choice` (BAR-954).
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice: { ranking: ['opt-2', 'opt-1'] } },
+    ])
+    listDecisionVoters.mockResolvedValue(['ines@x.fr', 'paul@x.fr'])
+    renderPage()
+    const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
+    expect(listDecisionVoters).toHaveBeenCalledWith('r')
+    expect(card).toHaveTextContent('2/2 ont voté')
+    // Jamais la valeur du bulletin dans la liste.
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(card).not.toHaveTextContent('Ton vote :')
+  })
+
+  it('liste des votants illisible : la carte reste affichée, sans compteur tiré de ton seul bulletin (BAR-940)', async () => {
+    listDecisions.mockResolvedValue([
+      { ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'elimination', deadline: '2099-12-18T19:00:00Z' },
+    ])
+    // Seul ton bulletin est lisible (L6-9) ; Paul a voté aussi, mais decision_voters échoue.
+    listAllDecisionVotes.mockResolvedValue([
+      { decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice: { ranking: ['opt-1', 'opt-2'] } },
+    ])
+    listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+    renderPage()
+    const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
+    expect(listDecisionVoters).toHaveBeenCalledWith('r')
+    expect(card).not.toHaveTextContent(/ont voté/)
+    expect(card).toHaveTextContent('Échéance 18 déc. à 20h00')
+    // Ton propre vote reste lisible : la carte le dit toujours.
+    expect(card).toHaveTextContent('Tu as voté')
+  })
+
+  it('sans échéance ni participation connue : pas de ligne vide sous le titre', async () => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' }])
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+    renderPage()
+    const card = await screen.findByRole('link', { name: /Ordre de la setlist/ })
+    expect(card).not.toHaveTextContent(/ont voté/)
+    expect(card.querySelectorAll('p')).toHaveLength(1)
+  })
+
+  it('une liste illisible ne retire le compteur que de sa carte', async () => {
+    listDecisions.mockResolvedValue([
+      { ...decision('r', 'Ordre de la setlist'), subject: 'options', vote_system: 'ranking' },
+      { ...decision('m', 'Salle de la release'), subject: 'options', vote_system: 'majority_judgment' },
+    ])
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockImplementation((id: string) =>
+      id === 'r' ? Promise.reject(new Error('rpc decision_voters: 500')) : Promise.resolve(['paul@x.fr'])
+    )
+    renderPage()
+    expect(await screen.findByRole('link', { name: /Ordre de la setlist/ })).not.toHaveTextContent(/ont voté/)
+    expect(screen.getByRole('link', { name: /Salle de la release/ })).toHaveTextContent('1/2 ont voté')
+  })
+
+  // BAR-954 : un bulletin du lot 6 n'a jamais de valeur `vote` (cast_decision_ballot).
+  it.each([
+    { system: 'majority_judgment', choice: { mentions: { 'opt-1': 4, 'opt-2': 2 } } },
+    { system: 'ranking', choice: { ranking: ['opt-2', 'opt-1'] } },
+    { system: 'elimination', choice: { ranking: ['opt-1', 'opt-2'] } },
+  ] as const)('$system : j’ai voté sur la dernière version → « Tu as voté » dans « En cours », jamais « À revoter » (BAR-954)', async ({ system, choice }) => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist acoustique'), subject: 'options', vote_system: system }])
+    listAllDecisionVotes.mockResolvedValue([{ decision_id: 'r', user_id: 'uid-ines', voter_email: 'ines@x.fr', vote: null, choice }])
+    listDecisionVoters.mockResolvedValue(['ines@x.fr', 'paul@x.fr'])
+    // L'historique lit toutes les versions, la dernière comprise.
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'r', version_id: 'v1' }])
+    renderPage()
+    const inProgress = await screen.findByRole('region', { name: /En cours/ })
+    const card = within(inProgress).getByRole('link', { name: /Ordre de la setlist acoustique/ })
+    expect(card).toHaveTextContent('Tu as voté')
+    expect(within(card).queryByTestId('decision-card-revote')).toBeNull()
+    expect(card).not.toHaveTextContent('À voter')
+    expect(card).not.toHaveTextContent('Ton vote :')
+    expect(card).toHaveTextContent('2/2 ont voté')
+  })
+
+  it('nouvelle version après mon bulletin : « À revoter » dans « À toi de voter » (BAR-954)', async () => {
+    listDecisions.mockResolvedValue([{ ...decision('r', 'Ordre de la setlist acoustique'), subject: 'options', vote_system: 'ranking' }])
+    // Mon bulletin est sur la version précédente : la base ne renvoie rien pour la dernière.
+    listAllDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockResolvedValue([])
+    listMyDecisionVoteHistory.mockResolvedValue([{ decision_id: 'r', version_id: 'v1' }])
+    renderPage()
+    const toVote = await screen.findByRole('region', { name: /À toi de voter/ })
+    const card = within(toVote).getByRole('link', { name: /Ordre de la setlist acoustique/ })
+    expect(within(card).getByTestId('decision-card-revote')).toHaveTextContent('À revoter')
   })
 })

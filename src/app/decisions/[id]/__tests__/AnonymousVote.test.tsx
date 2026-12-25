@@ -424,6 +424,17 @@ describe('Vote anonyme — composer, valider, confirmer (BAR-413)', () => {
     expect(rpcMock).not.toHaveBeenCalled()
   })
 
+  it('« Valider mon vote » incomplet : variante secondaire, sans opacité sur le libellé ; complet : principale (BAR-941)', async () => {
+    const user = userEvent.setup()
+    await renderPage(anonymousDecision())
+    expect(submit()).toHaveAttribute('aria-disabled', 'true')
+    expect(submit().className.split(/\s+/).filter((c) => c.startsWith('opacity-'))).toEqual([])
+    expect(submit()).toHaveClass('bg-secondary', 'text-secondary-foreground')
+    await user.click(screen.getByRole('button', { name: 'Approuver' }))
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    expect(submit()).toHaveClass('bg-primary', 'text-primary-foreground')
+  })
+
   it('Pour / Contre, rien de choisi : un tap sur « Valider mon vote » ne fait toujours rien (R1 ne vise que Noter)', async () => {
     const user = userEvent.setup()
     await renderPage(anonymousDecision())
@@ -861,5 +872,135 @@ describe('Vote anonyme — clôture automatique en retard (BAR-478, BAR-410 §5.
     await renderPage(anonymousDecision({ auto_close_when_all_voted: false }))
     expect(screen.queryByTestId('decision-closing')).toBeNull()
     expect(failed()).toBeNull()
+  })
+})
+
+describe('Vote anonyme — Mentions, Classer, Élimination (lot 6, BAR-879)', () => {
+  const lot6 = (vote_system: 'majority_judgment' | 'ranking' | 'elimination', patch: Partial<Decision> = {}) =>
+    anonymousDecision({ vote_system, subject: 'options', ...patch })
+
+  it('Classer : rien au tap, récapitulatif numéroté, un seul appel `{ranking}`, puis « Tu as voté. » sans trace (C9)', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Intro' }), option(2, { id: 'opt-marker', label: MARKER }), option(3, { label: 'Rappel' })]
+    await renderPage(lot6('ranking'))
+    // Rien avant la clôture : même encadré qu'au lot 5.
+    expect(screen.getByTestId('anonymous-result-pending')).toHaveTextContent('Résultat affiché après la clôture.')
+    expect(screen.queryByText('Résultats provisoires')).toBeNull()
+    await user.click(screen.getByTestId('ballot-unranked-1'))
+    await user.click(screen.getByTestId('ballot-unranked-2'))
+    // La dernière s'est placée seule ; rien n'est parti.
+    expect(rpcMock).not.toHaveBeenCalled()
+    expect(submit()).not.toHaveAttribute('aria-disabled')
+    await user.click(submit())
+    const dialog = await screen.findByRole('alertdialog')
+    const recap = within(dialog).getByRole('list', { name: 'Récapitulatif de ton vote' })
+    expect(within(recap).getAllByRole('listitem').map((li) => li.textContent)).toEqual([`1.${MARKER}`, '2.Rappel', '3.Intro'])
+    rpcMock.mockImplementation(async () => {
+      db.participations.push(participation(ME))
+      return { data: null, error: null }
+    })
+    await user.click(within(dialog).getByTestId('ballot-confirm-send'))
+    await screen.findByTestId('anonymous-vote-sent')
+    expect(rpcMock).toHaveBeenCalledTimes(1)
+    expect(rpcMock).toHaveBeenCalledWith('cast_anonymous_ballot', {
+      p_decision_id: 'd1',
+      p_version_id: 'v1',
+      p_ballot: { ranking: ['opt-marker', 'opt-3', 'opt-1'] },
+    })
+    expect(document.body.innerHTML).not.toContain('opt-marker')
+    expect(screen.getByTestId('anonymous-ballot').textContent).not.toContain(MARKER)
+    expectNoTrace(MARKER, 'opt-marker')
+  })
+
+  it('anneau de focus au clavier seulement : bulletin complété au tap, « Valider » incomplet au clavier (BAR-952)', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Intro' }), option(2, { label: 'Ballade' }), option(3, { label: 'Rappel' })]
+    await renderPage(lot6('ranking'))
+    // Restauré dans le `finally` : une assertion en échec ne doit pas laisser l'espion aux tests suivants.
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus')
+    try {
+      // La dernière se place seule : le focus va sur « Valider mon vote », sans anneau forcé.
+      await user.click(screen.getByTestId('ballot-unranked-0'))
+      await user.click(screen.getByTestId('ballot-unranked-1'))
+      expect(submit()).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(submit())
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: false, preventScroll: true })
+      // « Recommencer » puis « Valider » au clavier : focus sur la 1re à classer, avec l'anneau.
+      screen.getByTestId('ballot-rank-reset').focus()
+      await user.keyboard('{Enter}')
+      submit().focus()
+      await user.keyboard('{Enter}')
+      expect(screen.getByTestId('ballot-unranked-0')).toHaveFocus()
+      expect(focusSpy.mock.contexts.at(-1)).toBe(screen.getByTestId('ballot-unranked-0'))
+      expect(focusSpy).toHaveBeenLastCalledWith({ focusVisible: true, preventScroll: true })
+      expect(sheet()).toBeNull()
+      expect(rpcMock).not.toHaveBeenCalled()
+    } finally {
+      focusSpy.mockRestore()
+    }
+  })
+
+  it('Mentions : « Valider » incomplet n’ouvre rien et le dit sous le bouton', async () => {
+    const user = userEvent.setup()
+    options = [option(1, { label: 'Le Ferrailleur' }), option(2, { label: 'La Cave' }), option(3, { label: 'Le Petit Bain' })]
+    await renderPage(lot6('majority_judgment'))
+    expect(screen.getByText('Donne une mention à chaque option, puis valide ton vote.')).toBeInTheDocument()
+    await user.click(screen.getByTestId('ballot-mention-0-good'))
+    await user.click(submit())
+    expect(sheet()).toBeNull()
+    expect(rpcMock).not.toHaveBeenCalled()
+    expect(screen.getByTestId('ballot-submit-hint')).toHaveTextContent('Il manque une mention pour 2 options.')
+  })
+
+  it('Élimination close à 3 votants : frise des tours en points, jamais « Voir le vote de chacun » (C6, C10-b)', async () => {
+    options = [option(1, { label: 'A' }), option(2, { label: 'B' }), option(3, { label: 'C' })]
+    getDecisionResult.mockResolvedValue(
+      closedResult({
+        vote_system: 'elimination',
+        verdict: 'selected',
+        voters_count: 3,
+        tally: {
+          system: 'elimination',
+          voters: 3,
+          top_option_ids: ['opt-1'],
+          final_round: 2,
+          final_duel: { option_id: 'opt-1', opponent_option_id: 'opt-2', for: 2, against: 1 },
+          rounds: [
+            {
+              round: 1,
+              points: [
+                { option_id: 'opt-1', points: 4 },
+                { option_id: 'opt-2', points: 3 },
+                { option_id: 'opt-3', points: 2 },
+              ],
+              eliminated_option_ids: ['opt-3'],
+              reason: 'fewest_points',
+              duel: null,
+            },
+            {
+              round: 2,
+              points: [
+                { option_id: 'opt-1', points: 2 },
+                { option_id: 'opt-2', points: 1 },
+              ],
+              eliminated_option_ids: ['opt-2'],
+              reason: 'final_duel',
+              duel: null,
+            },
+          ],
+          options: [
+            { option_id: 'opt-1', position: 1, label: 'A', date_at: null },
+            { option_id: 'opt-2', position: 2, label: 'B', date_at: null },
+            { option_id: 'opt-3', position: 3, label: 'C', date_at: null },
+          ],
+        } as never,
+      })
+    )
+    db.participations = [participation(ME), participation('leo@example.com'), participation('max@example.com')]
+    await renderPage(lot6('elimination', { status: 'closed' }))
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Retenu : A au 2e tour')
+    expect(screen.getByTestId('elimination-rounds')).toBeInTheDocument()
+    expect(screen.queryByText('Voir le vote de chacun')).toBeNull()
+    expect(screen.getByTestId('decision-verdict').textContent).not.toMatch(/bulletin|vote de chacun|voix/i)
   })
 })

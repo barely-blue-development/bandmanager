@@ -19,7 +19,14 @@ import {
   isDraftEmpty,
   suggestedSystem,
 } from '@/lib/decision-draft'
-import { isAnonymousSystem, isOptionSystem, optionSystemsAvailable } from '@/lib/decision-systems'
+import {
+  isAnonymousSystem,
+  isBallotSystem,
+  isOptionSystem,
+  isPreferenceSystem,
+  optionSystemsAvailable,
+  preferenceSystemsAvailable,
+} from '@/lib/decision-systems'
 import { MESSAGE_RESEAU, messageErreurDecision } from '@/lib/decision-errors'
 import { cn } from '@/lib/utils'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -52,20 +59,29 @@ export function NewDecisionPage() {
   const [confirmReset, setConfirmReset] = useState(false)
   // Lot 3 : les systèmes à options n'apparaissent que si la base les connaît (BAR-166).
   const [optionSystems, setOptionSystems] = useState(true)
+  // Lot 6 : Mentions, Classer et Élimination, seulement si la base a la migration de BAR-877.
+  const [preferenceSystems, setPreferenceSystems] = useState(true)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const submittingRef = useRef(false)
 
   const template = draft.template
   const v = draft.version
-  const system = draftSystem(draft, optionSystems)
-  const systems = optionSystems ? SYSTEM_ORDER : SYSTEM_ORDER.filter((s) => !isOptionSystem(s))
-  const blocker = draftBlocker(draft, undefined, optionSystems)
+  const system = draftSystem(draft, optionSystems, preferenceSystems)
+  const systems = !optionSystems
+    ? SYSTEM_ORDER.filter((s) => !isOptionSystem(s) && !isPreferenceSystem(s))
+    : preferenceSystems
+      ? SYSTEM_ORDER
+      : SYSTEM_ORDER.filter((s) => !isPreferenceSystem(s))
+  const blocker = draftBlocker(draft, undefined, optionSystems, preferenceSystems)
   const deadlinePast = isDraftDeadlinePast(draft.deadline)
 
   useEffect(() => {
     let cancelled = false
     void optionSystemsAvailable().then((ok) => {
       if (!cancelled) setOptionSystems(ok)
+    })
+    void preferenceSystemsAvailable().then((ok) => {
+      if (!cancelled) setPreferenceSystems(ok)
     })
     return () => {
       cancelled = true
@@ -130,7 +146,7 @@ export function NewDecisionPage() {
     setIsSubmitting(true)
     flush()
     try {
-      const input = draftToCreateInput(draft, optionSystems)
+      const input = draftToCreateInput(draft, optionSystems, preferenceSystems)
       // Décision et première version en une seule transaction (BAR-107). Le
       // client_request_id du brouillon rend le renvoi idempotent (BAR-140).
       const created = await createDecision(input.decision, [input.version])
@@ -242,25 +258,29 @@ export function NewDecisionPage() {
         {systems.length > 1 && (
           <SystemPicker
             value={system}
-            suggested={suggestedSystem(template)}
+            suggested={suggestedSystem(template, draft.title, optionSystems && preferenceSystems)}
             systems={systems}
             // Toucher une carte fige le choix : changer le sujet ne le modifie plus (maquettes §1).
-            onChange={(next) => update({ system: next })}
+            // L'assistant peut aussi régler « Plusieurs réponses » de Choisir une option.
+            onChange={(next, settings) => update({ system: next, ...settings })}
           />
         )}
 
         {system === 'availability' && <DatesEditor dates={draft.dates} onChange={(dates) => update({ dates })} />}
-        {(system === 'choice' || system === 'rating') && (
+        {(system === 'choice' || system === 'rating' || isPreferenceSystem(system)) && (
           <OptionsEditor
             options={draft.options}
             onChange={(options) => update({ options })}
             allowMultiple={draft.allowMultiple}
             onAllowMultipleChange={system === 'choice' ? (allowMultiple) => update({ allowMultiple }) : undefined}
+            system={system}
           />
         )}
-        {isOptionSystem(system) && <HowComputed system={system} allowMultiple={system === 'choice' && draft.allowMultiple} />}
+        {isBallotSystem(system) && <HowComputed system={system} allowMultiple={system === 'choice' && draft.allowMultiple} />}
 
         {/* Lot 5 : « Qui voit les votes ? », visible sans dépliant, après le système (parcours Zoé §1.1).
+            Lot 6 : aussi pour Mentions, Classer et Élimination (ANONYMOUS_SYSTEMS, BAR-877) ; un
+            refus de la base s'affiche sous « Publier » (decision_privacy_system_unavailable).
             Base sans le lot 3 (donc sans le lot 5) : l'écran reste celui du lot 2. */}
         {optionSystems && isAnonymousSystem(system) && (
           <PrivacyPicker value={draft.privacy} onChange={(privacy) => update({ privacy })} />

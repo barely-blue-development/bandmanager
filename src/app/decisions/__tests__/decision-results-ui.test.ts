@@ -205,6 +205,18 @@ describe('liste et textes', () => {
     ).toBe('Adoptée')
   })
 
+  it('lot 6 : « Option retenue », « Égalité », « Aucun résultat » (B5 compris), jamais un verdict Pour / Contre', () => {
+    expect(cardVerdict({ vote_system: 'ranking', verdict: 'selected', tally: {} as never })).toEqual({
+      outcome: 'selected',
+      headline: 'Option retenue',
+    })
+    expect(cardVerdict({ vote_system: 'elimination', verdict: 'tie', tally: {} as never }).headline).toBe('Égalité')
+    expect(cardVerdict({ vote_system: 'majority_judgment', verdict: 'rejected', tally: {} as never })).toEqual({
+      outcome: 'no_result',
+      headline: 'Aucun résultat',
+    })
+  })
+
   it('« Comment le résultat est calculé ? » suit les règles de BAR-163', () => {
     expect(howComputed('availability', false).rule).toContain('le plus de « Oui »')
     expect(howComputed('choice', true).title).toBe('Choisir une option (plusieurs réponses)')

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 
@@ -13,6 +13,9 @@ const getDecisionResult = vi.fn()
 const closeDecision = vi.fn()
 const listDecisionVotes = vi.fn()
 const listDecisionVoteHistory = vi.fn()
+// Lot 6 (BAR-879) : qui a voté en nominatif ouvert (RPC decision_voters), membres actifs.
+const listDecisionVoters = vi.fn()
+const listActiveMembers = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
@@ -24,12 +27,13 @@ vi.mock('@/lib/decisions', async (importOriginal) => ({
   listDecisionVoteHistory: (...args: unknown[]) => listDecisionVoteHistory(...args),
   getDecisionResult: (...args: unknown[]) => getDecisionResult(...args),
   closeDecision: (...args: unknown[]) => closeDecision(...args),
+  listDecisionVoters: (...args: unknown[]) => listDecisionVoters(...args),
   listDecisionComments: () => Promise.resolve([]),
 }))
 vi.mock('@/lib/app-users', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/app-users')>()),
   listAppUsersWithAuthUid: () => Promise.resolve([]),
-  listActiveMembers: () => Promise.resolve({ members: [], identitiesComplete: true }),
+  listActiveMembers: (...args: unknown[]) => listActiveMembers(...args),
 }))
 // Lot 3 (BAR-169) : options des systèmes Disponibilités / Choisir / Noter.
 const listDecisionOptions = vi.fn()
@@ -97,6 +101,8 @@ beforeEach(() => {
   listDecisionVoteHistory.mockReset().mockResolvedValue([])
   listDecisionOptions.mockReset().mockResolvedValue([])
   castDecisionBallot.mockReset().mockResolvedValue(undefined)
+  listDecisionVoters.mockReset().mockResolvedValue([])
+  listActiveMembers.mockReset().mockResolvedValue({ members: [], identitiesComplete: true })
 })
 
 const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
@@ -547,5 +553,224 @@ describe('DecisionDetailPage — template_type absent (BAR-198)', () => {
     getDecision.mockResolvedValue({ ...decision, template_type: null, subject: null } as unknown as Decision)
     await renderPage()
     expect(screen.queryByTestId('decision-kind')).toBeNull()
+  })
+})
+
+describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879)', () => {
+  const songs = [
+    { id: 'a', decision_id: 'd1', version_id: 'v2', position: 1, label: 'Intro', date_at: null },
+    { id: 'b', decision_id: 'd1', version_id: 'v2', position: 2, label: 'Ballade', date_at: null },
+    { id: 'c', decision_id: 'd1', version_id: 'v2', position: 3, label: 'Rappel', date_at: null },
+  ]
+  const ranking = { ...decision, subject: 'options' as const, vote_system: 'ranking' as const }
+  const members = {
+    members: [
+      { email: 'ines@groupe.fr', name: 'Inès', authUids: ['uid-ines'] },
+      { email: 'paul@groupe.fr', name: 'Paul', authUids: ['uid-paul'] },
+      { email: 'lea@groupe.fr', name: 'Léa', authUids: ['uid-lea'] },
+    ],
+    identitiesComplete: true,
+  }
+
+  it('ouverte en nominatif : bulletin, « Résultat affiché après la clôture. » et participation sans contenu (B7)', async () => {
+    getDecision.mockResolvedValue(ranking)
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    // La base ne renvoie que ton bulletin (L6-9) : la participation vient de decision_voters.
+    listDecisionVotes.mockResolvedValue([])
+    listDecisionVoters.mockResolvedValue(['paul@groupe.fr', 'lea@groupe.fr'])
+    await renderPage()
+    expect(listDecisionVoters).toHaveBeenCalledWith('d1')
+    expect(screen.getByTestId('ballot-ranking')).toBeInTheDocument()
+    expect(screen.getByTestId('result-pending')).toHaveTextContent(/^Résultat affiché après la clôture\.$/)
+    expect(screen.queryByText('Résultats provisoires')).toBeNull()
+    expect(screen.queryByText(/votants? pour publier/)).toBeNull()
+    expect(screen.getByTestId('participation-count')).toHaveTextContent('2/3 ont voté')
+    expect(screen.queryByText('Voir le vote de chacun')).toBeNull()
+  })
+
+  it('decision_voters illisible → jamais « 1/3 » tiré de mon seul bulletin', async () => {
+    getDecision.mockResolvedValue(ranking)
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    listDecisionVotes.mockResolvedValue([
+      vote({ id: 'v-ines', version_id: 'v2', user_id: 'uid-ines', voter_email: 'ines@groupe.fr', choice: { ranking: ['b', 'a', 'c'] } }),
+    ])
+    listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+    await renderPage()
+    await waitFor(() => expect(listDecisionVoters).toHaveBeenCalledWith('d1'))
+    expect(screen.queryByTestId('participation-count')?.textContent ?? '').not.toMatch(/1\/3/)
+    // BAR-940 : ni compteur ni « En attente » inventés, mais l'erreur et « Réessayer ».
+    expect(screen.queryByTestId('participation-count')).toBeNull()
+    expect(screen.queryByTestId('pending-names')).toBeNull()
+    expect(screen.getByTestId('decision-participation-error')).toHaveTextContent("Participation indisponible pour l'instant.")
+    expect(within(screen.getByTestId('decision-participation-error')).getByRole('button', { name: 'Réessayer' })).toBeEnabled()
+    // Le reste de la fiche ne bouge pas : ton vote et « Résultat affiché après la clôture. ».
+    expect(screen.getByTestId('my-ranking')).toBeInTheDocument()
+    expect(screen.getByTestId('result-pending')).toBeInTheDocument()
+  })
+
+  describe('liste des votants illisible (BAR-940)', () => {
+    const myBallot = () =>
+      vote({ id: 'v-ines', version_id: 'v2', user_id: 'uid-ines', voter_email: 'ines@groupe.fr', choice: { ranking: ['b', 'a', 'c'] } })
+    const everyone = ['ines@groupe.fr', 'lea@groupe.fr', 'paul@groupe.fr']
+
+    beforeEach(() => {
+      getDecision.mockResolvedValue(ranking)
+      listDecisionOptions.mockResolvedValue(songs)
+      listActiveMembers.mockResolvedValue(members)
+      listDecisionVotes.mockResolvedValue([myBallot()])
+    })
+
+    it('« Réessayer » relit la liste : la vraie participation revient', async () => {
+      listDecisionVoters.mockRejectedValueOnce(new Error('rpc decision_voters: 500')).mockResolvedValue(everyone)
+      await renderPage()
+      const block = await screen.findByTestId('decision-participation-error')
+      await userEvent.setup().click(within(block).getByRole('button', { name: 'Réessayer' }))
+      expect(await screen.findByTestId('participation-count')).toHaveTextContent('3/3 ont voté')
+      expect(screen.queryByTestId('decision-participation-error')).toBeNull()
+    })
+
+    it('carte Participation : le message et « Réessayer » (44 px) remplacent compteur, barre et avatars, dans la carte (BAR-941)', async () => {
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      const card = await screen.findByRole('region', { name: 'Participation' })
+      // Lecteur d'écran : le message est dans la carte (`role="alert"`), pas dans une notification.
+      const alert = within(card).getByRole('alert')
+      expect(alert).toHaveTextContent("Participation indisponible pour l'instant.")
+      expect(within(alert).getByRole('button', { name: 'Réessayer' })).toHaveClass('min-h-11')
+      expect(within(card).queryByRole('progressbar')).toBeNull()
+      expect(within(card).queryByTestId('participation-count')).toBeNull()
+      // La ligne de B7 reste affichée, et ton propre état ne dépend pas de decision_voters.
+      expect(screen.getByTestId('result-pending')).toHaveTextContent(/^Résultat affiché après la clôture\.$/)
+      expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Ton vote est enregistré')
+    })
+
+    it('pas encore voté : « Tu n’as pas encore voté. » reste affiché sans la liste des votants (BAR-941)', async () => {
+      listDecisionVotes.mockResolvedValue([])
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      expect(await screen.findByTestId('decision-participation-error')).toBeInTheDocument()
+      expect(screen.getByTestId('my-vote-status')).toHaveTextContent("Tu n'as pas encore voté.")
+    })
+
+    it('hors ligne : même texte, « Réessayer » échoue encore ; au retour du réseau, la fiche relit seule (BAR-941)', async () => {
+      const offline = () => new TypeError('Failed to fetch')
+      listDecisionVoters.mockRejectedValueOnce(offline()).mockRejectedValueOnce(offline()).mockResolvedValue(everyone)
+      await renderPage()
+      const block = await screen.findByTestId('decision-participation-error')
+      expect(block).toHaveTextContent("Participation indisponible pour l'instant.")
+
+      await userEvent.setup().click(within(block).getByRole('button', { name: 'Réessayer' }))
+      await waitFor(() => expect(listDecisionVoters).toHaveBeenCalledTimes(2))
+      expect(await screen.findByRole('button', { name: 'Réessayer' })).toBeEnabled()
+      expect(screen.getByTestId('decision-participation-error')).toHaveTextContent("Participation indisponible pour l'instant.")
+
+      // La connexion revient : relecture sans attendre un tap.
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      expect(await screen.findByTestId('participation-count')).toHaveTextContent('3/3 ont voté')
+      expect(screen.queryByTestId('decision-participation-error')).toBeNull()
+      expect(listDecisionVoters).toHaveBeenCalledTimes(3)
+
+      // Participation connue : un autre retour du réseau ne relance rien.
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+      expect(listDecisionVoters).toHaveBeenCalledTimes(3)
+    })
+
+    it('relecture ratée : la liste d’avant n’est pas gardée (elle peut dater d’une autre version)', async () => {
+      // 1re lecture : options illisibles (« Réessayer »), liste des votants lue.
+      listDecisionOptions.mockRejectedValueOnce(new Error('boom'))
+      listDecisionVoters.mockResolvedValueOnce(everyone).mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      expect(screen.getByTestId('participation-count')).toHaveTextContent('3/3 ont voté')
+      await userEvent.setup().click(within(screen.getByTestId('decision-options-error')).getByRole('button', { name: 'Réessayer' }))
+      expect(await screen.findByTestId('decision-participation-error')).toBeInTheDocument()
+      expect(screen.queryByTestId('participation-count')).toBeNull()
+    })
+
+    it('clôture manuelle : confirmation sans chiffre inventé', async () => {
+      auth.user = { id: 'uid-paul' }
+      listDecisionVotes.mockResolvedValue([])
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: "Plus d'actions" }))
+      await user.click(await screen.findByRole('menuitem', { name: 'Clôturer' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Clôturer la décision ?' })
+      expect(dialog).toHaveTextContent("Impossible de vérifier qui n'a pas encore voté. Clôturer quand même ?")
+      expect(dialog).not.toHaveTextContent(/\d+ membres? n'(ont|a) pas encore voté/)
+      expect(closeDecision).not.toHaveBeenCalled()
+    })
+
+    it('nouvelle version : l’avertissement de remise à zéro reste affiché, sans chiffre (jamais « 1 vote »)', async () => {
+      // Paul, créateur, a voté : il ne lit que son bulletin (L6-9) ; Inès et Léa ont voté aussi.
+      auth.user = { id: 'uid-paul' }
+      listDecisionVotes.mockResolvedValue([
+        vote({ id: 'v-paul', version_id: 'v2', user_id: 'uid-paul', voter_email: 'paul@groupe.fr', choice: { ranking: ['a', 'b', 'c'] } }),
+      ])
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      await userEvent.setup().click(screen.getByRole('button', { name: /Ajouter une version/ }))
+      const warning = await screen.findByTestId('version-votes-reset-warning')
+      // BAR-941 : prudent, sans chiffre ni affirmation qu'il y a des votes.
+      expect(warning).toHaveTextContent(
+        'Publier une nouvelle version remet tous les votes à zéro. Des votes ont peut-être déjà été enregistrés : ceux qui ont voté devront revoter.'
+      )
+      expect(warning).not.toHaveTextContent(/membre qui a voté|\d+ membres/)
+    })
+  })
+
+  it('close en nominatif : verdict figé, « Classement du groupe », « Voir le vote de chacun » et ton vote', async () => {
+    const user = userEvent.setup()
+    getDecision.mockResolvedValue({ ...ranking, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    listDecisionVotes.mockResolvedValue([
+      vote({ id: 'v-ines', version_id: 'v2', user_id: 'uid-ines', voter_email: 'ines@groupe.fr', choice: { ranking: ['b', 'a', 'c'] } }),
+      vote({ id: 'v-paul', version_id: 'v2', user_id: 'uid-paul', voter_email: 'paul@groupe.fr', choice: { ranking: ['a', 'b', 'c'] } }),
+    ])
+    getDecisionResult.mockResolvedValue(
+      result({
+        vote_system: 'ranking',
+        verdict: 'selected',
+        voters_count: 2,
+        active_members_count: 3,
+        non_voters_count: 1,
+        tally: {
+          system: 'ranking',
+          voters: 2,
+          max_points: 4,
+          top_option_ids: ['a'],
+          first_places_tiebreak: true,
+          options: [
+            { option_id: 'a', position: 1, label: 'Intro', date_at: null, rank: 1, points: 3, first_places: 1 },
+            { option_id: 'b', position: 2, label: 'Ballade', date_at: null, rank: 2, points: 3, first_places: 1 },
+            { option_id: 'c', position: 3, label: 'Rappel', date_at: null, rank: 3, points: 0, first_places: 0 },
+          ],
+        } as never,
+      })
+    )
+    await renderPage()
+    expect(listDecisionVoters).not.toHaveBeenCalled()
+    expect(screen.getByTestId('verdict-headline')).toHaveTextContent('Retenu : Intro')
+    expect(screen.getByTestId('decision-verdict')).toHaveAttribute('data-outcome', 'selected')
+    expect(screen.getByTestId('ranking-results')).toHaveTextContent('Classement du groupe')
+    expect(screen.getByTestId('my-vote-status')).toHaveTextContent('Vote clos — ton vote : 1. Ballade · 2. Intro · 3. Rappel')
+    await user.click(screen.getByRole('button', { name: 'Voir le vote de chacun' }))
+    expect(screen.getByTestId('each-vote')).toHaveTextContent('Inès : 1. Ballade · 2. Intro · 3. Rappel')
+    expect(screen.getByTestId('each-vote')).toHaveTextContent('Paul : 1. Intro · 2. Ballade · 3. Rappel')
+  })
+
+  it('close sans résultat lisible : « Impossible d’afficher le résultat », jamais un verdict par défaut', async () => {
+    getDecision.mockResolvedValue({ ...ranking, vote_system: 'elimination' as const, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(songs)
+    getDecisionResult.mockRejectedValue(new Error('boom'))
+    await renderPage()
+    expect(screen.queryByTestId('decision-verdict')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Réessayer' })).toBeInTheDocument()
   })
 })

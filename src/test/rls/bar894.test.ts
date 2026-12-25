@@ -131,10 +131,11 @@ async function nouvelleBase({ migrer = true } = {}) {
       ('${U_ALIX}','alix@t.test'),
       ('${U_CARL}','carl@t.test')
     on conflict (auth_uid) do nothing;`)
-  if (migrer) {
-    await db.exec(MIGRATION)
-    for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
-  }
+  if (migrer) await db.exec(MIGRATION)
+  // Les migrations postérieures s'appliquent dans les deux cas : la base « sans »
+  // est le dossier entier moins celle-ci, ce que le retour arrière doit rendre
+  // (lot 6, BAR-877, renuméroté après cette version).
+  for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
   return db
 }
 
