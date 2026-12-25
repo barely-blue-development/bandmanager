@@ -625,17 +625,31 @@ dans `~/.cache/pw-userland`, sans rien installer dans le système (BAR-273).
 bash scripts/playwright-userland-deps.sh
 # 2. Dans chaque shell qui lance Chromium
 source ~/.cache/pw-userland/env.sh
-# 3. Lancer l'app (base de TEST uniquement, jamais la prod)
-npx vite --port 5199 --strictPort &
-VITE_PID=$!
-# 4. Captures 375 px clair + sombre (thème forcé via la clé localStorage `theme`)
-node scripts/capture-375.mjs http://localhost:5199/login /tmp/captures
-#    page connectée : 3e argument = storageState Playwright d'une session de la base de test
-node scripts/capture-375.mjs http://localhost:5199/decisions /tmp/captures /tmp/session.json
-# 5. Arrêter le serveur (un Vite orphelin sur le port donne des captures blanches)
-kill $VITE_PID
+# 3. Captures 375 px clair + sombre (thème forcé via la clé localStorage `theme`),
+#    depuis la racine du dépôt ou du worktree à photographier (base de TEST uniquement, jamais la prod).
+#    scripts/with-vite.sh lance Vite, attend qu'il réponde, exécute la commande puis arrête Vite
+#    à coup sûr, même en cas d'erreur ; la commande reçoit CAPTURE_BASE_URL=http://localhost:<port>.
+bash scripts/with-vite.sh --port 5199 -- sh -c '
+  node scripts/capture-375.mjs "$CAPTURE_BASE_URL/login" /tmp/captures &&
+  node scripts/capture-375.mjs "$CAPTURE_BASE_URL/decisions" /tmp/captures /tmp/session.json'
+#    (page connectée : 3e argument = storageState Playwright d'une session de la base de test)
 # Les tests E2E fonctionnent aussi après le `source` : npx playwright test
 ```
+
+- **Ne lancez plus Vite avec `npx vite … &` puis `kill $!`** (BAR-978) : `$!` est le PID de
+  `npm exec`, pas celui de Vite. Le `kill` arrête npm, Vite survit (rattaché au PID 1) et garde
+  le port. Au lancement suivant, `--strictPort` fait échouer le nouveau Vite, mais l'ancien
+  répond toujours : la capture montre **l'ancienne version**, sans erreur visible.
+  `with-vite.sh` refuse de démarrer si le port est déjà en écoute (il affiche alors le PID et le
+  dossier du serveur en place), lance Vite dans son propre groupe de processus (`setsid`),
+  vérifie que c'est bien lui qui répond, puis arrête tout le groupe (`kill -- -<PGID>`).
+- La ligne `Vite PID … — <dossier> @ <branche> <commit>` du script indique la version servie :
+  vérifiez-la, surtout pour des captures « avant / après » faites dans deux worktrees.
+  Utilisez un port différent par worktree si deux runs capturent en même temps.
+- Pour vérifier un port à la main, `/proc/net/tcp` ne suffit pas : Vite écoute sur `localhost`
+  en IPv6 (`::1`), visible dans `/proc/net/tcp6`. `lsof -nP -iTCP:5199 -sTCP:LISTEN` montre les deux.
+- Vite orphelin d'un ancien run : `ps -eo pid,pgid,etime,args | grep [v]ite`, puis, s'il est à vous,
+  `kill -- -<PGID>` (tout le groupe, pas seulement `npm exec`).
 
 - Les captures sortent en `<page>-375-light.png` / `<page>-375-dark.png` : les joindre à la PR,
   ne pas les commiter (`/captures/` est ignoré par git).

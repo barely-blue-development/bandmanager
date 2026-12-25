@@ -5,6 +5,7 @@
 // Le thème est forcé via la clé localStorage `theme` (src/lib/theme.ts).
 // Pour une page connectée, passer un storageState Playwright (session de la base de TEST).
 // Ne pas commiter les captures : les joindre à la PR.
+// Lancer Vite via scripts/with-vite.sh (arrêt garanti, BAR-978), pas avec `npx vite &` + `kill $!`.
 import { chromium } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 
