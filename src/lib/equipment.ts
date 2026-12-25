@@ -11,6 +11,14 @@ export type EquipmentOwnerType = Database['public']['Enums']['equipment_owner_ty
 
 const E2E_EQUIPMENT_KEY = 'bm_e2e_equipment'
 
+/**
+ * Matériel actif au sens de la base : `is_active = true`, comme le filtre Supabase de
+ * `listAllEquipment` et la RLS de lecture de `equipment`. Une valeur nulle n'est donc pas active.
+ */
+export function isActiveEquipment(item: Pick<Equipment, 'is_active'>) {
+  return item.is_active === true
+}
+
 export async function listEquipment(params: {
   view: 'mine' | 'group' | 'home'
   currentEmail: string
