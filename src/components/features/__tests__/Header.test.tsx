@@ -35,3 +35,23 @@ describe('Header — initiales de l’avatar', () => {
     expect(screen.getByText('N')).toBeInTheDocument()
   })
 })
+
+// BAR-843 (revue de Susan, BAR-947) : le rôle s'affichait en valeur brute (« Member »), à côté
+// du badge « Membre » de la page Profil au bureau.
+describe('Header — rôle', () => {
+  it.each([
+    ['member', 'Membre'],
+    ['admin', 'Administrateur'],
+  ])('rôle « %s » : « %s », jamais la valeur de la base', (role, label) => {
+    auth.appUser = { name: 'Nina Robert', role }
+    render(<Header />)
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(new RegExp(`^${role}$`, 'i'))).not.toBeInTheDocument()
+  })
+
+  it('profil pas encore chargé : pas de rôle affiché', () => {
+    render(<Header />)
+    expect(screen.queryByText('Membre')).not.toBeInTheDocument()
+    expect(screen.queryByText('Administrateur')).not.toBeInTheDocument()
+  })
+})

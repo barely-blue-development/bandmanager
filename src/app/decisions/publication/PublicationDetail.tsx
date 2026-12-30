@@ -116,7 +116,8 @@ export function PublicationDetail({
   const blocking = current.filter((el) => stateById.get(el.id)?.status === 'blocked')
   const changedInDrive = current.filter((el) => stateById.get(el.id)?.status === 'content_changed')
 
-  // « Tout est OK » : envoi différé, envoyé tout de suite si l'appli passe en arrière-plan.
+  // « Tout est OK » : envoi différé, envoyé tout de suite si l'appli passe en arrière-plan, si la
+  // page se ferme ou si l'on quitte la fiche : aucun vote ne doit se perdre.
   useEffect(() => {
     const flushAllOk = () => allOkCommit.current?.()
     const onHidden = () => document.visibilityState === 'hidden' && flushAllOk()
@@ -129,13 +130,6 @@ export function PublicationDetail({
     }
   }, [])
 
-  const undoAllOk = () => {
-    if (allOkTimer.current) clearTimeout(allOkTimer.current)
-    allOkTimer.current = null
-    allOkCommit.current = null
-    setPendingOk(null)
-  }
-
   const allOk = () => {
     if (!versionId || remaining.length === 0 || pendingOk) return
     const ids = new Set(remaining.map((el) => el.id))
@@ -144,6 +138,11 @@ export function PublicationDetail({
       if (allOkTimer.current) clearTimeout(allOkTimer.current)
       allOkTimer.current = null
       allOkCommit.current = null
+      // Les votes partent (BAR-1029) : « Annuler » n'a plus rien à annuler, la base ne retire pas
+      // un vote. La notification est globale (`<Toaster />` d'App.tsx) : on la ferme, quel que
+      // soit le déclencheur (fin du délai, arrière-plan, page fermée, fiche quittée). Sa fermeture
+      // ne vise qu'elle, comme « Vote retiré » (BAR-1014) et `useRetryToast` du profil (BAR-966).
+      notice.dismiss()
       void approveRemainingElements(decision.id, versionId)
         .catch((e: unknown) =>
           toast({
@@ -155,17 +154,26 @@ export function PublicationDetail({
         .then(reload)
         .finally(() => setPendingOk(null))
     }
-    allOkCommit.current = commit
-    allOkTimer.current = setTimeout(commit, ALL_OK_UNDO_MS)
-    toast({
+    // « Annuler » ne vaut qu'avant l'envoi. Touché après, pendant la fermeture de la notification,
+    // il ne fait plus rien : la fiche réafficherait sinon « à voter » des éléments déjà votés.
+    const undo = () => {
+      if (allOkCommit.current !== commit) return
+      if (allOkTimer.current) clearTimeout(allOkTimer.current)
+      allOkTimer.current = null
+      allOkCommit.current = null
+      setPendingOk(null)
+    }
+    const notice = toast({
       title: `${ids.size} élément${ids.size > 1 ? 's' : ''} mis en OK`,
       duration: ALL_OK_UNDO_MS,
       action: (
-        <ToastAction altText="Annuler « Tout est OK »" onClick={undoAllOk} data-testid="all-ok-undo">
+        <ToastAction altText="Annuler « Tout est OK »" onClick={undo} data-testid="all-ok-undo">
           Annuler
         </ToastAction>
       ),
     })
+    allOkCommit.current = commit
+    allOkTimer.current = setTimeout(commit, ALL_OK_UNDO_MS)
   }
 
   const vote = async (el: PublicationElement, value: ElementVoteValue, comment?: string) => {

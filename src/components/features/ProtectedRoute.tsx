@@ -1,6 +1,7 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
+import { ProfileLoadError } from './ProfileLoadError'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -8,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
-  const { isLoading, isAuthenticated, isActive, isAdmin } = useAuth()
+  const { isLoading, isAuthenticated, isActive, isAdmin, profileLoadFailed } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
@@ -21,6 +22,13 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  // Profil illisible (réseau, serveur) : on ne sait pas si le compte est actif. L'appli ne
+  // s'affiche pas (une erreur n'ouvre jamais l'accès), et ce n'est pas un refus non plus :
+  // écran 05, qui laisse la place à la page dès que le profil est relu (BAR-843, recette BAR-905).
+  if (profileLoadFailed) {
+    return <ProfileLoadError />
   }
 
   if (!isActive) {

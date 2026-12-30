@@ -319,3 +319,115 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   })
 }
+
+// BAR-1029 : « Tout est OK » attend 6 s avant d'envoyer les votes (« Annuler »), mais les envoie
+// aussitôt si l'on quitte la fiche, si l'appli passe en arrière-plan ou si la page se ferme. La
+// notification « N éléments mis en OK » est globale : elle se ferme à l'envoi, sinon son
+// « Annuler » restait proposé sans plus rien pouvoir annuler (vérifié sur dev le 25/12).
+test.describe('Décisions lot 4 — « Tout est OK » : la notification se ferme à l’envoi (E2E, BAR-1029)', () => {
+  // Téléphone de référence, au toucher (`tap`).
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true })
+
+  const PUB = { id: 'e2e-pub-vote', title: 'Post du concert au Rex' } as const
+  /** Heure de départ de la page (horloge Playwright) : rien ne dépend du jour où la spec tourne. */
+  const START = new Date('2027-01-15T19:30:00+01:00')
+
+  /** Votes « OK » de l'utilisateur E2E sur la publication, lus dans le harnais (le « serveur »). */
+  async function myOkVotes(page: Page): Promise<number> {
+    return page.evaluate(
+      ([key, id]) => {
+        const db = JSON.parse(window.localStorage.getItem(key) ?? '{}') as {
+          elementVotes?: Array<{ decision_id: string; voter_email: string | null; value: string }>
+        }
+        return (db.elementVotes ?? []).filter(
+          (v) => v.decision_id === id && v.voter_email === 'e2e@example.com' && v.value === 'ok'
+        ).length
+      },
+      ['bm_e2e_decisions', PUB.id] as const
+    )
+  }
+
+  /**
+   * Fige l'horloge de la page : aucun minuteur ne part plus tant que la spec ne fait pas avancer
+   * le temps (`clock.runFor`). Le délai de 6 s ne peut donc pas expirer pendant un run lent de la
+   * CI : si la notification se ferme, c'est à l'envoi des votes.
+   */
+  async function freezeClock(page: Page) {
+    // `pauseAt` attend une heure à venir : une seconde après l'heure actuelle de la page.
+    const now = await page.evaluate(() => Date.now())
+    await page.clock.pauseAt(now + 1_000)
+  }
+
+  /**
+   * Appli passée en arrière-plan puis revenue, simulé : la fenêtre perd le focus (Radix met alors
+   * en pause le minuteur des notifications) et la page est masquée (`visibilitychange`).
+   */
+  async function setBackground(page: Page, background: boolean) {
+    await page.evaluate((hidden) => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => (hidden ? 'hidden' : 'visible'),
+      })
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      if (hidden) window.dispatchEvent(new Event('blur'))
+      document.dispatchEvent(new Event('visibilitychange'))
+      if (!hidden) window.dispatchEvent(new Event('focus'))
+    }, background)
+  }
+
+  async function expectAllOk(page: Page) {
+    for (const key of ELEMENTS)
+      await expect(page.getByTestId(`element-${key}-choice-ok`)).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('all-ok-bar')).toHaveCount(0)
+  }
+
+  test.beforeEach(async ({ page }) => {
+    await page.clock.install({ time: START })
+    await reset(page)
+  })
+
+  test('« Tout est OK » puis « Retour aux décisions » : votes envoyés, la notification se ferme avec la fiche', async ({
+    page,
+  }) => {
+    await openDecision(page, PUB.id)
+    await freezeClock(page)
+    await page.getByTestId('all-ok').tap()
+    const notice = page.getByTestId('toast').filter({ hasText: `${ELEMENTS.length} éléments mis en OK` })
+    await expect(notice).toBeVisible()
+    await expect(notice.getByTestId('all-ok-undo')).toBeVisible()
+    expect(await myOkVotes(page)).toBe(0)
+
+    await page.getByRole('button', { name: 'Retour aux décisions' }).tap()
+    const card = page.getByRole('link', { name: PUB.title })
+    await expect(card).toBeVisible()
+    await expect(notice).toHaveCount(0)
+    await expect(page.getByTestId('all-ok-undo')).toHaveCount(0)
+    expect(await myOkVotes(page)).toBe(ELEMENTS.length)
+
+    // Rouverte, la fiche montre les éléments « OK », sans rien à annuler.
+    await card.tap()
+    await expectAllOk(page)
+    await expect(page.getByTestId('all-ok-undo')).toHaveCount(0)
+  })
+
+  test('« Tout est OK » puis appli en arrière-plan : votes envoyés, la notification se ferme ; au retour, rien à annuler', async ({
+    page,
+  }) => {
+    await openDecision(page, PUB.id)
+    await freezeClock(page)
+    await page.getByTestId('all-ok').tap()
+    const notice = page.getByTestId('toast').filter({ hasText: `${ELEMENTS.length} éléments mis en OK` })
+    await expect(notice).toBeVisible()
+    expect(await myOkVotes(page)).toBe(0)
+
+    await setBackground(page, true)
+    expect(await myOkVotes(page)).toBe(ELEMENTS.length)
+    // 15 s en arrière-plan, bien après la fin du délai de 6 s, puis retour.
+    await page.clock.runFor(15_000)
+    await setBackground(page, false)
+    await expect(notice).toHaveCount(0)
+    await expect(page.getByTestId('all-ok-undo')).toHaveCount(0)
+    await expectAllOk(page)
+    expect(await myOkVotes(page)).toBe(ELEMENTS.length)
+  })
+})

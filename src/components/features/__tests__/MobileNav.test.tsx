@@ -1,8 +1,10 @@
 // BAR-406 : à 390 px, l'onglet « Carte » était coupé à moitié dans la barre du bas.
 // BAR-432 : ouverte directement sur un onglet masqué, la barre défile jusqu'à lui.
+// BAR-1044 : la barre publie sa hauteur, que les listes déroulantes réservent en bas de l'écran.
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter, useNavigate, type NavigateFunction } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useMobileNavHeight } from '../../../hooks/useMobileNavHeight'
 import { MobileNav } from '../MobileNav'
 import { navItems } from '../nav-items'
 
@@ -224,6 +226,34 @@ describe('MobileNav — onglet actif visible à l’ouverture (BAR-432)', () => 
       expect(scrollTo).toHaveBeenCalledWith({ left: 343, behavior: 'instant' })
     } finally {
       window.matchMedia = matchMedia
+    }
+  })
+})
+
+describe('MobileNav — hauteur réservée par les listes déroulantes (BAR-1044)', () => {
+  function Reader() {
+    return <output data-testid="nav-height">{useMobileNavHeight()}</output>
+  }
+
+  it('publie sa hauteur (zone de sécurité comprise) tant qu’elle est affichée', () => {
+    // 375 px sur iPhone : h-16, la bordure du haut et 34 px de zone de sécurité.
+    const navRect = function (this: HTMLElement) {
+      return { height: this.tagName === 'NAV' ? 99 : 0 } as DOMRect
+    }
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(navRect)
+    try {
+      const { unmount } = render(
+        <MemoryRouter initialEntries={['/concerts']}>
+          <Reader />
+          <MobileNav />
+        </MemoryRouter>
+      )
+      expect(screen.getByTestId('nav-height')).toHaveTextContent('99')
+      unmount()
+      render(<Reader />)
+      expect(screen.getByTestId('nav-height')).toHaveTextContent('0')
+    } finally {
+      rect.mockRestore()
     }
   })
 })

@@ -18,7 +18,18 @@ let auth = { user: { id: 'uid-voter' }, isAdmin: false }
 let data: PublicationData
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
-vi.mock('@/hooks/use-toast', () => ({ toast: (...a: unknown[]) => toast(...a) }))
+// Appels enregistrés, et vraies notifications derrière : les tests BAR-1029 montent le
+// `<Toaster />` de l'app pour vérifier que « N éléments mis en OK » se ferme à l'envoi.
+vi.mock('@/hooks/use-toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-toast')>()
+  return {
+    ...actual,
+    toast: (...a: Parameters<typeof actual.toast>) => {
+      toast(...a)
+      return actual.toast(...a)
+    },
+  }
+})
 vi.mock('@/hooks/usePublication', () => ({
   usePublication: () => ({ data, isLoading: false, error: null, reload }),
 }))
@@ -36,6 +47,7 @@ vi.mock('@/lib/publications', async (importOriginal) => ({
   markPublicationPublished: (...a: unknown[]) => markPublicationPublished(...a),
 }))
 
+import { Toaster } from '@/components/ui/toaster'
 import { ALL_OK_UNDO_MS, PublicationDetail } from '../PublicationDetail'
 
 const decision: Decision = {
@@ -232,6 +244,104 @@ describe('PublicationDetail (BAR-214)', () => {
     })
     expect(approveRemainingElements).toHaveBeenCalledTimes(1)
     expect(approveRemainingElements).toHaveBeenCalledWith('d1', 'v1')
+  })
+
+  // BAR-1029 : les votes partent avant la fin du délai si l'on quitte la fiche, si l'appli passe
+  // en arrière-plan ou si la page se ferme. La notification est globale (`<Toaster />` d'App.tsx) :
+  // elle doit se fermer à l'envoi, sinon « Annuler » reste proposé sans plus rien pouvoir annuler.
+  // Radix retire du DOM une notification fermée (pas d'animation dans jsdom).
+  describe('« Tout est OK » : la notification se ferme quand les votes partent (BAR-1029)', () => {
+    const notice = () => screen.queryByTestId('toast')
+    /** « Annuler » de la notification, touchable au téléphone pendant son animation de fermeture. */
+    const undoOfNotice = () =>
+      (toast.mock.calls[0][0] as { action: ReactElement<{ onClick: () => void }> }).action.props.onClick
+    const setVisibility = (state: DocumentVisibilityState) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+    afterEach(() => {
+      // Retour au getter de jsdom (« visible »).
+      Reflect.deleteProperty(document, 'visibilityState')
+    })
+
+    it('fiche quittée pendant le délai : les votes partent, la notification se ferme, « Annuler » ne fait plus rien', () => {
+      render(<Toaster />)
+      const { unmount } = renderDetail()
+      fireEvent.click(screen.getByTestId('all-ok'))
+      expect(notice()).toHaveTextContent('3 éléments mis en OK')
+      expect(within(notice()!).getByTestId('all-ok-undo')).toBeInTheDocument()
+      const undo = undoOfNotice()
+      expect(approveRemainingElements).not.toHaveBeenCalled()
+
+      // « Retour aux décisions » : la fiche se démonte et envoie les votes aussitôt.
+      unmount()
+      expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+      expect(approveRemainingElements).toHaveBeenCalledWith('d1', 'v1')
+      expect(notice()).not.toBeInTheDocument()
+
+      // Au téléphone, « Annuler » reste touchable pendant l'animation de fermeture : sans effet.
+      toast.mockClear()
+      act(() => undo())
+      act(() => {
+        vi.advanceTimersByTime(ALL_OK_UNDO_MS + 100)
+      })
+      expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+      expect(toast).not.toHaveBeenCalled()
+      expect(notice()).not.toBeInTheDocument()
+    })
+
+    it('appli en arrière-plan pendant le délai : les votes partent, la notification se ferme ; au retour, rien à annuler', async () => {
+      let finish!: (count: number) => void
+      approveRemainingElements.mockImplementationOnce(
+        () => new Promise<number>((resolve) => (finish = resolve))
+      )
+      render(<Toaster />)
+      renderDetail()
+      fireEvent.click(screen.getByTestId('all-ok'))
+      expect(notice()).toHaveTextContent('3 éléments mis en OK')
+      const undo = undoOfNotice()
+
+      // Autre appli, écran verrouillé : la fenêtre perd le focus, ce qui met en pause le minuteur
+      // de la notification (Radix), et la page est masquée, ce qui envoie les votes.
+      act(() => {
+        window.dispatchEvent(new Event('blur'))
+        setVisibility('hidden')
+      })
+      expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+      expect(approveRemainingElements).toHaveBeenCalledWith('d1', 'v1')
+      expect(notice()).not.toBeInTheDocument()
+
+      // Retour 15 s plus tard, bien après le délai, l'envoi encore en cours.
+      act(() => {
+        vi.advanceTimersByTime(15_000)
+        setVisibility('visible')
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(notice()).not.toBeInTheDocument()
+      expect(screen.queryByTestId('all-ok-undo')).not.toBeInTheDocument()
+
+      // « Annuler » touché pendant la fermeture : les éléments restent « OK », pas de « Tout est OK ».
+      act(() => undo())
+      expect(screen.getByTestId('element-caption-choice-ok')).toHaveAttribute('aria-pressed', 'true')
+      expect(screen.queryByTestId('all-ok-bar')).not.toBeInTheDocument()
+
+      await act(async () => finish(3))
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+    })
+
+    it('fin du délai, notification en pause (focus sur « Annuler ») : elle se ferme quand même à l’envoi', async () => {
+      render(<Toaster />)
+      renderDetail()
+      fireEvent.click(screen.getByTestId('all-ok'))
+      // Focus dans la notification : Radix suspend sa fermeture automatique.
+      act(() => within(notice()!).getByTestId('all-ok-undo').focus())
+      await act(async () => {
+        vi.advanceTimersByTime(ALL_OK_UNDO_MS + 100)
+      })
+      expect(approveRemainingElements).toHaveBeenCalledTimes(1)
+      expect(notice()).not.toBeInTheDocument()
+    })
   })
 
   it('auteur : ne vote pas, peut préparer une nouvelle version', () => {

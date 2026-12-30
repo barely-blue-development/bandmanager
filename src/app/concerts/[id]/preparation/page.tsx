@@ -11,14 +11,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from '@/hooks/use-toast'
+import { useConcertPreparationMembers } from '@/hooks/useConcertPreparationMembers'
 import { listAppUsers, type AppUser } from '@/lib/app-users'
-import {
-  listConcertPreparationMemberStatuses,
-  setConcertPreparationMemberChecklistStatus,
-  type ConcertPreparationMemberChecklistStatus,
-} from '@/lib/concert-preparation-members'
 import { getConcert, type Concert } from '@/lib/concerts'
-import { listAllEquipment, type Equipment } from '@/lib/equipment'
+import { isActiveEquipment, listAllEquipment, type Equipment } from '@/lib/equipment'
 import {
   buildPreparationSummary,
   computePreparationStatus,
@@ -32,6 +28,7 @@ import {
   type ConcertPreparation,
   type ConcertPreparationStatus,
 } from '@/lib/concert-preparation'
+import { MemberChecklistCard } from './MemberChecklistCard'
 
 const statusLabels: Record<ConcertPreparationStatus, string> = {
   not_started: 'Préparation non démarrée',
@@ -61,16 +58,6 @@ function formatDate(iso: string) {
   }
 }
 
-function formatChecklistDate(iso: string | null) {
-  if (!iso) return null
-
-  try {
-    return format(parseISO(iso), "d MMM 'à' HH:mm", { locale: fr })
-  } catch {
-    return iso
-  }
-}
-
 function ownerLabel(row: Equipment, usersByEmail: Map<string, AppUser>) {
   if (row.owner_type === 'shared') return 'Groupe'
   const ownerEmail = row.owner_id ?? ''
@@ -84,6 +71,14 @@ function storedAtLabel(row: Equipment, usersByEmail: Map<string, AppUser>) {
   return usersByEmail.get(email)?.name || email
 }
 
+function LoadingCard() {
+  return (
+    <Card>
+      <CardContent className="py-8 text-center text-muted-foreground">Chargement…</CardContent>
+    </Card>
+  )
+}
+
 export default function ConcertPreparationPage() {
   const { id } = useParams()
   const { appUser, user, isAdmin } = useAuth()
@@ -93,45 +88,60 @@ export default function ConcertPreparationPage() {
   const [equipment, setEquipment] = useState<Equipment[]>([])
   const [associations, setAssociations] = useState<ConcertEquipment[]>([])
   const [preparation, setPreparation] = useState<ConcertPreparation | null>(null)
-  const [memberStatuses, setMemberStatuses] = useState<ConcertPreparationMemberChecklistStatus[]>([])
   const [users, setUsers] = useState<AppUser[]>([])
+  // Statuts des membres : lus en parallèle du reste, leur échec reste dans leur bloc (BAR-965).
+  const members = useConcertPreparationMembers(id)
 
   const [isLoading, setIsLoading] = useState(true)
+  // Le concert existe, mais le matériel, la préparation ou les membres du groupe sont illisibles.
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const [isSaving, setIsSaving] = useState(false)
-  const [isSavingChecklistStatus, setIsSavingChecklistStatus] = useState(false)
   const [selectedEquipmentId, setSelectedEquipmentId] = useState('')
   const [notes, setNotes] = useState<Record<string, string>>({})
 
   const usersByEmail = useMemo(() => new Map(users.map((u) => [u.email, u])), [users])
   const equipmentById = useMemo(() => new Map(equipment.map((item) => [item.id, item])), [equipment])
+  // On n'associe que du matériel actif : la carte « Associer du matériel » ignore le matériel désactivé.
+  const activeEquipment = useMemo(() => equipment.filter(isActiveEquipment), [equipment])
 
   const availableEquipment = useMemo(() => {
     const existing = new Set(associations.map((row) => row.equipment_id))
-    return equipment.filter((item) => !existing.has(item.id))
-  }, [associations, equipment])
-
-
+    return activeEquipment.filter((item) => !existing.has(item.id))
+  }, [associations, activeEquipment])
 
   useEffect(() => {
     let cancelled = false
     const loadEffect = async () => {
       if (!id) return
-      try {
-        if (!cancelled) setIsLoading(true)
-        const [c, items, rows, prep, appUsers] = await Promise.all([
-          getConcert(id),
-          listAllEquipment(),
+      setIsLoading(true)
+      setLoadFailed(false)
+      // Le concert est lu à part : « Concert introuvable. » ne vient que de lui (BAR-965).
+      // Le matériel désactivé est lu aussi, quand la RLS le permet (administrateur, propriétaire
+      // du matériel personnel) : une association qui le vise compte toujours dans les compteurs et
+      // le statut, sa ligne doit donc rester affichée (BAR-1040).
+      const [concertResult, dataResult] = await Promise.allSettled([
+        getConcert(id),
+        Promise.all([
+          listAllEquipment({ includeInactive: true }),
           listConcertEquipment(id),
           getConcertPreparation(id),
           listAppUsers(),
-        ])
-        const statuses = await listConcertPreparationMemberStatuses(id)
-        if (cancelled) return
-        setConcert(c)
+        ]),
+      ])
+      if (cancelled) return
+      if (concertResult.status === 'rejected') {
+        console.error('[Préparation] concert illisible', concertResult.reason)
+        setConcert(null)
+      } else if (dataResult.status === 'rejected') {
+        console.error('[Préparation] matériel, préparation ou membres du groupe illisibles', dataResult.reason)
+        setLoadFailed(true)
+      } else {
+        const [items, rows, prep, appUsers] = dataResult.value
+        setConcert(concertResult.value)
         setEquipment(items)
         setAssociations(rows)
         setPreparation(prep)
-        setMemberStatuses(statuses)
         setUsers(appUsers)
         setNotes((prev) => {
           const next = { ...prev }
@@ -140,46 +150,21 @@ export default function ConcertPreparationPage() {
           }
           return next
         })
-      } catch (e) {
-        if (cancelled) return
-        toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-      } finally {
-        if (!cancelled) setIsLoading(false)
       }
+      setIsLoading(false)
     }
     void loadEffect()
 
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, reloadKey])
 
   const summary = useMemo(() => buildPreparationSummary(associations), [associations])
-  const currentMemberStatus = useMemo(
-    () => memberStatuses.find((status) => status.memberEmail === currentEmail) ?? null,
-    [currentEmail, memberStatuses]
-  )
-  const completedMembersCount = useMemo(
-    () => memberStatuses.filter((status) => status.isCompleted).length,
-    [memberStatuses]
-  )
   const derivedStatus = useMemo(() => {
     if (!concert) return 'not_started' as ConcertPreparationStatus
     return computePreparationStatus({ concertDate: concert.date_start, equipment: associations })
   }, [associations, concert])
-
-  const upsertMemberStatus = (nextStatus: ConcertPreparationMemberChecklistStatus) => {
-    setMemberStatuses((previous) => {
-      const existingIndex = previous.findIndex((item) => item.memberEmail === nextStatus.memberEmail)
-      if (existingIndex < 0) {
-        return [...previous, nextStatus]
-      }
-
-      const next = [...previous]
-      next[existingIndex] = nextStatus
-      return next
-    })
-  }
 
   const syncPreparationStatus = async (nextAssociations: ConcertEquipment[]) => {
     if (!concert || !id) return
@@ -193,6 +178,8 @@ export default function ConcertPreparationPage() {
     setPreparation(updated)
   }
 
+  // Même règle que la RLS de `concert_equipment`. Un matériel illisible (partagé ou d'un autre
+  // membre, désactivé) ne peut pas être validé par un membre : la base le refuserait aussi.
   const canValidate = (row: ConcertEquipment) => {
     if (!currentEmail) return false
     if (isAdmin) return true
@@ -276,27 +263,19 @@ export default function ConcertPreparationPage() {
     }
   }
 
-  const onSetChecklistCompleted = async (isCompleted: boolean) => {
-    if (!id) return
+  if (isLoading) return <LoadingCard />
 
-    setIsSavingChecklistStatus(true)
-    try {
-      const nextStatus = await setConcertPreparationMemberChecklistStatus(id, isCompleted)
-      upsertMemberStatus(nextStatus)
-      toast({
-        title: isCompleted ? 'Checklist marquée comme remplie' : 'Checklist remise en attente',
-      })
-    } catch (e) {
-      toast({ title: 'Erreur', description: (e as Error).message, variant: 'destructive' })
-    } finally {
-      setIsSavingChecklistStatus(false)
-    }
-  }
-
-  if (isLoading) {
+  if (loadFailed) {
     return (
-      <Card>
-        <CardContent className="py-8 text-center text-muted-foreground">Chargement…</CardContent>
+      <Card data-testid="preparation-load-error">
+        <CardContent className="space-y-3 py-8 text-center">
+          <p role="alert" className="text-sm text-muted-foreground">
+            Impossible de charger la préparation.
+          </p>
+          <Button variant="outline" className="min-h-11" onClick={() => setReloadKey((key) => key + 1)}>
+            Réessayer
+          </Button>
+        </CardContent>
       </Card>
     )
   }
@@ -309,8 +288,15 @@ export default function ConcertPreparationPage() {
     )
   }
 
+  // La page attend aussi les statuts des membres (lus ou en échec) : leur bloc, au-dessus du
+  // matériel, ne s'agrandit pas sous le pouce une fois la page affichée.
+  if (members.loadState === 'loading') return <LoadingCard />
+
   const prepStatus = preparation?.status ?? derivedStatus
   const badge = preparationBadge(prepStatus)
+  // Le matériel actif est lisible par tous les membres actifs (RLS) : sans matériel actif, c'est
+  // l'inventaire du groupe qui est vide, pas un matériel déjà associé (BAR-1033).
+  const isInventoryEmpty = activeEquipment.length === 0
 
   return (
     <div className="space-y-6" data-testid="concert-preparation">
@@ -334,7 +320,7 @@ export default function ConcertPreparationPage() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2" data-testid="preparation-summary">
             <span className="rounded-md border px-2 py-1">Obligatoires: {summary.requiredCount}</span>
             <span className="rounded-md border px-2 py-1 text-emerald-600">Prêts: {summary.readyCount}</span>
             <span className="rounded-md border px-2 py-1 text-amber-600">En attente: {summary.pendingCount}</span>
@@ -346,86 +332,40 @@ export default function ConcertPreparationPage() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Checklist des membres</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <span className="rounded-md border px-2 py-1">Membres: {memberStatuses.length}</span>
-            <span className="rounded-md border px-2 py-1 text-emerald-600">Checklist validée: {completedMembersCount}</span>
-            <span className="rounded-md border px-2 py-1 text-amber-600">
-              En attente: {Math.max(memberStatuses.length - completedMembersCount, 0)}
-            </span>
-          </div>
-
-          {currentEmail ? (
-            <div className="rounded-lg border p-4">
-              <p className="font-medium">Votre validation</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Quand vous avez fini votre vérification, marquez votre checklist comme remplie pour arrêter les rappels push.
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <Button
-                  onClick={() => void onSetChecklistCompleted(true)}
-                  disabled={isSavingChecklistStatus || currentMemberStatus?.isCompleted}
-                >
-                  J&apos;ai rempli ma checklist
-                </Button>
-                <Button
-                  variant="outline"
-                  onClick={() => void onSetChecklistCompleted(false)}
-                  disabled={isSavingChecklistStatus || !currentMemberStatus?.isCompleted}
-                >
-                  Remettre en attente
-                </Button>
-              </div>
-              {currentMemberStatus?.completedAt ? (
-                <p className="mt-2 text-xs text-muted-foreground">
-                  Validée le {formatChecklistDate(currentMemberStatus.completedAt)}.
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="space-y-2">
-            {memberStatuses.map((status) => (
-              <div key={status.memberEmail} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium">{status.memberName || status.memberEmail}</p>
-                  <p className="truncate text-muted-foreground">{status.memberEmail}</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  {status.completedAt ? (
-                    <span className="hidden text-xs text-muted-foreground sm:inline">{formatChecklistDate(status.completedAt)}</span>
-                  ) : null}
-                  <Badge variant={status.isCompleted ? 'default' : 'secondary'} className={status.isCompleted ? 'bg-emerald-600 text-white' : ''}>
-                    {status.isCompleted ? 'Remplie' : 'En attente'}
-                  </Badge>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <MemberChecklistCard members={members} currentEmail={currentEmail} />
 
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center justify-between gap-2 text-base">
             <span>Associer du matériel</span>
-            <Button
-              size="sm"
-              onClick={() => void onAddEquipment()}
-              disabled={!selectedEquipmentId || isSaving}
-              data-testid="preparation-add"
-            >
-              <PackagePlus className="h-4 w-4" />
-              Ajouter
-            </Button>
+            {/* Inventaire vide : pas de bouton grisé à côté du lien vers l'inventaire. */}
+            {isInventoryEmpty ? null : (
+              <Button
+                size="sm"
+                onClick={() => void onAddEquipment()}
+                disabled={!selectedEquipmentId || isSaving}
+                data-testid="preparation-add"
+              >
+                <PackagePlus className="h-4 w-4" />
+                Ajouter
+              </Button>
+            )}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {availableEquipment.length === 0 ? (
+          {isInventoryEmpty ? (
+            // Le lien sert à tous : un membre y ajoute son matériel personnel, un administrateur
+            // le matériel partagé.
+            <>
+              <p className="text-sm text-muted-foreground">Aucun matériel actif dans l'inventaire.</p>
+              <Button variant="outline" asChild className="min-h-11 w-full sm:w-auto">
+                <Link to="/equipment" data-testid="preparation-inventory-link">
+                  <PackagePlus className="h-4 w-4" aria-hidden="true" />
+                  Ajouter du matériel
+                </Link>
+              </Button>
+            </>
+          ) : availableEquipment.length === 0 ? (
             <p className="text-sm text-muted-foreground">Tout le matériel actif est déjà associé.</p>
           ) : (
             <Select value={selectedEquipmentId} onValueChange={setSelectedEquipmentId}>
@@ -451,8 +391,11 @@ export default function ConcertPreparationPage() {
           </Card>
         ) : (
           associations.map((row) => {
+            // Aucune ligne sautée : chaque association compte dans les compteurs et le statut (BAR-1040).
+            // Un matériel illisible est forcément désactivé : tout membre lit le matériel actif (RLS)
+            // et supprimer un matériel supprime ses associations (ON DELETE CASCADE).
             const item = equipmentById.get(row.equipment_id)
-            if (!item) return null
+            const isInactive = !item || !isActiveEquipment(item)
             const canEdit = canValidate(row)
             const status = row.status ?? 'pending'
 
@@ -461,16 +404,31 @@ export default function ConcertPreparationPage() {
                 <CardContent className="space-y-4 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <p className="font-semibold">{item.name}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {ownerLabel(item, usersByEmail)} · Stocké: {storedAtLabel(item, usersByEmail)}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold">{item?.name ?? "Matériel retiré de l'inventaire"}</p>
+                        {isInactive ? (
+                          <Badge variant="outline" data-testid="preparation-item-inactive">
+                            Désactivé
+                          </Badge>
+                        ) : null}
+                      </div>
+                      {item ? (
+                        <p className="text-sm text-muted-foreground">
+                          {ownerLabel(item, usersByEmail)} · Stocké: {storedAtLabel(item, usersByEmail)}
+                        </p>
+                      ) : isAdmin ? null : (
+                        // Le membre ne peut ni le valider ni le retirer : il sait vers qui se tourner.
+                        <p className="text-sm text-muted-foreground">
+                          Seul un administrateur peut le retirer du concert.
+                        </p>
+                      )}
                     </div>
                     {isAdmin ? (
                       <Button
                         variant="outline"
                         size="icon"
                         onClick={() => void onRemove(row)}
+                        aria-label="Retirer du concert"
                         data-testid="preparation-remove"
                       >
                         <Trash2 className="h-4 w-4" />

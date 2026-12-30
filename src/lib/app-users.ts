@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { E2E_OTHER_MEMBERS, getE2EAppUser, isE2EMode } from '@/lib/e2e'
+import { E2E_OTHER_MEMBERS, getE2EAppUser, getE2EProfileLoadError, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type AppUser = Database['public']['Tables']['app_users']['Row']
@@ -53,6 +53,13 @@ export type AppUserLookup =
 const NO_SINGLE_ROW_CODE = 'PGRST116'
 
 export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup> {
+  // Harnais E2E : `refreshAppUser()` relit le profil modifié dans le stockage local, ou échoue
+  // tant que la clé de l'écran 05 est posée (BAR-843).
+  if (isE2EMode()) {
+    const e2eError = getE2EProfileLoadError()
+    if (e2eError) return { status: 'error', error: e2eError }
+    return { status: 'found', appUser: getE2EAppUser() }
+  }
   try {
     const { data, error } = await supabase.from('app_users').select('*').eq('email', email).single()
     if (error) {
@@ -81,6 +88,14 @@ export interface ActiveMembersResult {
    * on ne peut pas affirmer qu'un autre membre « n'a pas voté ».
    */
   identitiesComplete: boolean
+}
+
+/**
+ * Libellé du rôle à l'écran (profil, en-tête) : jamais la valeur brute de la base
+ * (« member », « admin »), spec BAR-838 § 2 et revue de Susan (BAR-947).
+ */
+export function roleLabel(role: AppUser['role'] | undefined): string {
+  return role === 'admin' ? 'Administrateur' : 'Membre'
 }
 
 /** Nom affiché d'un membre : nom complet (sans espaces superflus), sinon partie locale de l'e-mail. */

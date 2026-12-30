@@ -57,7 +57,8 @@ const features = [
 ]
 
 export function LoginPage() {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, isAuthenticated, isActive, isLoading } = useAuth()
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, isAuthenticated, isActive, isLoading, profileLoadFailed } =
+    useAuth()
   
   const [isLoginMode, setIsLoginMode] = useState(true)
   const [email, setEmail] = useState('')
@@ -119,7 +120,9 @@ export function LoginPage() {
     )
   }
 
-  if (isAuthenticated && isActive) {
+  // Profil illisible (réseau, serveur) : ce n'est pas un refus. ProtectedRoute affiche l'écran 05
+  // sur la page demandée, jamais « Accès refusé » (BAR-843, recette BAR-905).
+  if (isAuthenticated && (isActive || profileLoadFailed)) {
     return <Navigate to={from} replace />
   }
 

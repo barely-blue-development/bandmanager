@@ -10,6 +10,11 @@ const SERVICE_KEY = 'service-role-key-test'
 const ANON_KEY = 'anon-key-test'
 const MEMBER_EMAIL = 'membre@groupe.test'
 const OTHER_EMAIL = 'autre@groupe.test'
+// BAR-858 : concert_id est un uuid ; subscribe n'accepte qu'un endpoint de service
+// push de navigateur et des clés de la bonne longueur (65 et 16 octets en base64url).
+const CONCERT_ID = '3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b'
+const P256DH = `B${'Pq3_-x'.repeat(14)}Ab`
+const AUTH = 'kL9_-mN2pQ4rS6tU8vW0xY'
 
 type Row = Record<string, unknown>
 type AuthUser = { id: string; email: string; email_confirmed_at: string | null }
@@ -175,7 +180,7 @@ beforeEach(() => {
       { id: 'sub-1', app_user_email: MEMBER_EMAIL, endpoint: 'https://push.test/victime', p256dh: 'k', auth: 'a' },
     ],
     concert_preparation_member_statuses: [],
-    concerts: [{ id: 'concert-1', date_start: '2026-12-31T20:00:00Z', venue_id: null, venues: { name: 'Salle' } }],
+    concerts: [{ id: CONCERT_ID, date_start: '2026-12-31T20:00:00Z', venue_id: null, venues: { name: 'Salle' } }],
   }
   state.users = {
     // Tiers inscrit avec l'adresse du membre, e-mail jamais confirmé.
@@ -199,20 +204,23 @@ const FUNCTIONS: { name: string; bodies: unknown[] }[] = [
     bodies: [
       { action: 'status' },
       { action: 'status', endpoint: 'https://push.test/victime' },
-      { action: 'subscribe', subscription: { endpoint: 'https://push.test/pirate', keys: { p256dh: 'x', auth: 'y' } } },
+      {
+        action: 'subscribe',
+        subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/pirate', keys: { p256dh: P256DH, auth: AUTH } },
+      },
       { action: 'unsubscribe' },
     ],
   },
   {
     name: 'concert-preparation-members',
     bodies: [
-      { action: 'list', concertId: 'concert-1' },
-      { action: 'set-completed', concertId: 'concert-1', isCompleted: true },
+      { action: 'list', concertId: CONCERT_ID },
+      { action: 'set-completed', concertId: CONCERT_ID, isCompleted: true },
     ],
   },
   {
     name: 'concert-notifications',
-    bodies: [{ action: 'concert-created', concertId: 'concert-1' }],
+    bodies: [{ action: 'concert-created', concertId: CONCERT_ID }],
   },
 ]
 
@@ -278,7 +286,7 @@ describe('membres confirmés : fonctionnement normal, limité à leurs propres d
 
     const sub = await call('tok-autre', {
       action: 'subscribe',
-      subscription: { endpoint: 'https://push.test/autre', keys: { p256dh: 'p', auth: 'a' } },
+      subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/autre', keys: { p256dh: P256DH, auth: AUTH } },
     })
     expect(sub.status).toBe(200)
 
@@ -290,14 +298,14 @@ describe('membres confirmés : fonctionnement normal, limité à leurs propres d
 
   it('concert-preparation-members : coche au nom de l’appelant uniquement', async () => {
     await loadFunction('concert-preparation-members')
-    const res = await call('tok-membre', { action: 'set-completed', concertId: 'concert-1', isCompleted: true })
+    const res = await call('tok-membre', { action: 'set-completed', concertId: CONCERT_ID, isCompleted: true })
     expect(res.status).toBe(200)
     const { status } = await res.json()
     expect(status).toMatchObject({ memberEmail: MEMBER_EMAIL, memberName: 'Membre', isCompleted: true })
     expect(state.db.concert_preparation_member_statuses).toHaveLength(1)
     expect(state.db.concert_preparation_member_statuses[0].member_email).toBe(MEMBER_EMAIL)
 
-    const list = await (await call('tok-membre', { action: 'list', concertId: 'concert-1' })).json()
+    const list = await (await call('tok-membre', { action: 'list', concertId: CONCERT_ID })).json()
     expect(list.statuses.map((s: { memberEmail: string }) => s.memberEmail)).toEqual([MEMBER_EMAIL, OTHER_EMAIL])
   })
 
@@ -311,7 +319,7 @@ describe('membres confirmés : fonctionnement normal, limité à leurs propres d
       p256dh: 'k',
       auth: 'a',
     })
-    const res = await call('tok-membre', { action: 'concert-created', concertId: 'concert-1' })
+    const res = await call('tok-membre', { action: 'concert-created', concertId: CONCERT_ID })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true, delivered: 1 })
     expect(state.sent).toEqual(['https://push.test/victime'])

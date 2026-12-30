@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useMobileNavRef } from '../../hooks/useMobileNavHeight'
 import { cn } from '../../lib/utils'
 import { navItems } from './nav-items'
 
@@ -40,6 +41,8 @@ export function MobileNav() {
   const { pathname } = useLocation()
   // Premier passage : ouverture de l'appli, d'un lien ou rechargement de la page.
   const opening = useRef(true)
+  // Hauteur publiée pour les listes déroulantes, qui s'ouvrent au-dessus de la barre (BAR-1044).
+  const navRef = useMobileNavRef()
 
   const update = useCallback(() => {
     const el = scroller.current
@@ -81,7 +84,7 @@ export function MobileNav() {
   }, [pathname])
 
   return (
-    <nav aria-label="Navigation mobile" className="fixed bottom-0 left-0 right-0 z-50 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 safe-bottom md:hidden shadow-[0_-1px_10px_rgba(0,0,0,0.2)]">
+    <nav ref={navRef} aria-label="Navigation mobile" className="fixed bottom-0 left-0 right-0 z-50 border-t bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60 safe-bottom md:hidden shadow-[0_-1px_10px_rgba(0,0,0,0.2)]">
       <div className="flex h-16 items-stretch">
         <ScrollCue side="before" visible={more.before} />
         <div

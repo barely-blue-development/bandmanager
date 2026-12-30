@@ -72,7 +72,7 @@ export interface DecisionVoteState {
 /**
  * Vote de l'utilisateur courant sur une décision (lot 1, BAR-108) :
  * - retoucher le vote déjà choisi ne fait rien (simple rappel) ;
- * - le retrait est explicite et annulable 5 s via le toast ;
+ * - le retrait est explicite et annulable 5 s via le toast, tant qu'on reste sur la fiche (BAR-1014) ;
  * - en cas d'échec, l'état précédent est conservé et `failure` permet de réessayer.
  */
 export function useDecisionVote({ decisionId, userId, versionId, currentVote, onChanged }: Options): DecisionVoteState {
@@ -90,6 +90,23 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
   useEffect(() => {
     latestVote.current = vote
   }, [vote])
+  // « Annuler » ne vaut que sur la fiche où le vote a été retiré (BAR-112, BAR-1014). La
+  // notification est globale (`<Toaster />` d'App.tsx), mais son « Annuler » relit les votes de
+  // cette fiche : on la ferme quand on quitte la fiche ou quand elle affiche une autre décision.
+  // Sa fermeture ne vise qu'elle : une notification affichée depuis, ici ou ailleurs, reste.
+  // Même mécanisme que `useRetryToast` du profil (BAR-966).
+  const dismissUndo = useRef<(() => void) | null>(null)
+  // Fiches quittées : « Annuler » reste touchable pendant l'animation de fermeture, mais un
+  // retrait fait sur une fiche quittée ne se rétablit plus.
+  const screenId = useRef(0)
+  useEffect(
+    () => () => {
+      screenId.current += 1
+      dismissUndo.current?.()
+      dismissUndo.current = null
+    },
+    [decisionId]
+  )
 
   if (currentVote !== syncedFrom && pending === null) {
     setSyncedFrom(currentVote)
@@ -106,8 +123,8 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
   )
 
   const restore = useCallback(
-    async (value: DecisionVoteValue, removalRevision: number) => {
-      if (busy.current) return
+    async (value: DecisionVoteValue, removalRevision: number, removalScreen: number) => {
+      if (screenId.current !== removalScreen || busy.current) return
       if (revision.current !== removalRevision || latestVote.current !== null) {
         // Le membre a revoté pendant le délai d'annulation : on n'écrase pas ce nouveau vote.
         toast({ title: 'Ton nouveau vote est conservé' })
@@ -169,6 +186,7 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
   const remove = useCallback(async () => {
     if (busy.current || !decisionId || !userId || !vote) return
     const previous = vote
+    const removalScreen = screenId.current
     busy.current = true
     setPending('remove')
     setFailure(null)
@@ -176,15 +194,23 @@ export function useDecisionVote({ decisionId, userId, versionId, currentVote, on
       await deleteDecisionVote(decisionId, userId, versionId)
       const removalRevision = ++revision.current
       setVote(null)
-      toast({
-        title: 'Vote retiré',
-        duration: UNDO_DURATION_MS,
-        action: (
-          <ToastAction altText="Annuler le retrait du vote" onClick={() => void restore(previous, removalRevision)}>
-            Annuler
-          </ToastAction>
-        ),
-      })
+      if (screenId.current === removalScreen) {
+        dismissUndo.current = toast({
+          title: 'Vote retiré',
+          duration: UNDO_DURATION_MS,
+          action: (
+            <ToastAction
+              altText="Annuler le retrait du vote"
+              onClick={() => void restore(previous, removalRevision, removalScreen)}
+            >
+              Annuler
+            </ToastAction>
+          ),
+        }).dismiss
+      } else {
+        // Fiche quittée pendant l'envoi : le retrait est fait, sans « Annuler » (BAR-1014).
+        toast({ title: 'Vote retiré' })
+      }
       onChanged?.()
     } catch (err) {
       const next = withRefusal({ action: 'remove' as const }, err)

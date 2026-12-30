@@ -1,6 +1,7 @@
 import { Suspense } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { PageLoader } from '@/components/features/PageLoader'
+import { ProfileSkeleton } from './profile/ProfileSkeleton'
 import { useAuth } from '../../contexts/AuthContext'
 import {
     Settings,
@@ -81,6 +82,13 @@ export function SettingsLayout() {
 
     // Check if we're on the root settings page (no sub-route)
     const isRootSettings = location.pathname === '/settings'
+    // Profil (BAR-843) : ses écrans d'édition reviennent au profil, pas au menu.
+    const isProfileScreen = location.pathname.startsWith('/settings/profile/')
+    // Le profil s'affiche aussi sur /settings au bureau (SettingsDefaultRedirect).
+    const isProfile = isRootSettings || location.pathname === '/settings/profile' || isProfileScreen
+    const back = isProfileScreen
+        ? { to: '/settings/profile', label: 'Retour au profil' }
+        : { to: '/settings', label: 'Retour aux paramètres' }
 
     const filteredSections = settingsSections
         .map((section) => ({
@@ -91,16 +99,17 @@ export function SettingsLayout() {
 
     return (
         <div className="space-y-4">
-            {/* Page header with back button on sub-pages (mobile) */}
-            <div className="flex items-center gap-3">
+            {/* Page header with back button on sub-pages (mobile) : 44 px, vers la page parente (BAR-843) */}
+            <div className="flex items-center gap-1">
                 {!isRootSettings && (
-                    <NavLink
-                        to="/settings"
-                        aria-label="Retour aux paramètres"
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden"
+                    <Link
+                        to={back.to}
+                        aria-label={back.label}
+                        className="-ml-2 flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground md:hidden"
+                        data-testid="settings-back"
                     >
                         <ChevronLeft className="h-5 w-5" aria-hidden="true" />
-                    </NavLink>
+                    </Link>
                 )}
                 <div>
                     <h1 className="text-2xl font-bold">Paramètres</h1>
@@ -157,8 +166,9 @@ export function SettingsLayout() {
                         isRootSettings && 'hidden md:block'
                     )}
                 >
-                    <div className="rounded-xl border bg-card p-4 md:p-6">
-                        <Suspense fallback={<PageLoader />}>
+                    {/* Profil : colonne de 640 px au bureau (spec BAR-838, écran 19) */}
+                    <div className={cn('rounded-xl border bg-card p-4 md:p-6', isProfile && 'md:max-w-[640px]')}>
+                        <Suspense fallback={isProfile ? <ProfileSkeleton /> : <PageLoader />}>
                             <Outlet />
                         </Suspense>
                     </div>

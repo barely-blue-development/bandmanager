@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../AuthContext'
 
@@ -49,6 +49,11 @@ vi.mock('@/lib/supabase', () => ({
     rpc: mockState.rpcMock,
   },
 }))
+
+// « Se déconnecter de tous les appareils » (BAR-843, A4) : la séquence vit dans son module,
+// chargé à la demande par AuthContext.
+const signOutEverywhereRun = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/sign-out-everywhere', () => ({ signOutEverywhere: signOutEverywhereRun }))
 
 function TestComponent() {
   const { isLoading, isAuthenticated } = useAuth()
@@ -376,6 +381,344 @@ describe('AuthContext', () => {
     })
   })
 
+  describe('profil illisible sans profil connu : écran 05, ni accès ni refus (BAR-843, recette BAR-905)', () => {
+    const userA = { id: 'user-1', email: 'artist@example.com' }
+    const profileA = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+    const networkError = { data: null, error: { message: 'TypeError: Failed to fetch', details: '', hint: '', code: '' } }
+    // PostgREST sans base joignable : 503 (après les nouveaux essais de postgrest-js).
+    const serverError = {
+      data: null,
+      error: {
+        message: 'Could not query the database for the schema cache. Retrying.',
+        details: null,
+        hint: null,
+        code: 'PGRST002',
+      },
+    }
+    let refresh: (() => Promise<void>) | undefined
+    let consoleError: ReturnType<typeof vi.spyOn> | undefined
+
+    function Probe({ trace }: { trace: boolean[] }) {
+      const { isLoading, isActive, appUser, profileLoadFailed, profileLoadOffline, refreshAppUser } = useAuth()
+      refresh = refreshAppUser
+      trace.push(isLoading)
+      return (
+        <div>
+          <span data-testid="loading">{isLoading.toString()}</span>
+          <span data-testid="active">{isActive.toString()}</span>
+          <span data-testid="profile">{appUser?.email ?? 'none'}</span>
+          <span data-testid="load-failed">{profileLoadFailed.toString()}</span>
+          <span data-testid="load-offline">{profileLoadOffline.toString()}</span>
+        </div>
+      )
+    }
+
+    // Ouverture de l'appli (session déjà en mémoire) avec la lecture du profil en échec.
+    async function coldStartOffline(trace: boolean[] = [], failure: typeof networkError | typeof serverError = networkError) {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue(failure)
+      render(
+        <AuthProvider>
+          <Probe trace={trace} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+    }
+
+    async function emit(event: string, session: unknown) {
+      await act(async () => {
+        await mockState.authStateChangeCallback?.(event, session)
+      })
+    }
+
+    beforeEach(() => {
+      refresh = undefined
+      consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      consoleError?.mockRestore()
+    })
+
+    it('au démarrage, une erreur de lecture signale « profil illisible », pas un compte inactif', async () => {
+      await coldStartOffline()
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+    })
+
+    // BAR-998 : l'écran 05 dit « Vérifiez votre connexion » seulement hors ligne avéré (Zoé, BAR-999).
+    describe('cause du dernier échec (écran 05, BAR-998)', () => {
+      it('fetch rejeté (postgrest-js) : hors ligne avéré', async () => {
+        await coldStartOffline()
+
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('true')
+      })
+
+      it('serveur indisponible (503) : profil illisible, mais pas hors ligne', async () => {
+        await coldStartOffline([], serverError)
+
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+        expect(screen.getByTestId('active')).toHaveTextContent('false')
+      })
+
+      it('le navigateur se dit hors ligne : hors ligne avéré, quelle que soit l’erreur', async () => {
+        const onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+        await coldStartOffline([], serverError)
+
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('true')
+        onLine.mockRestore()
+      })
+
+      it('hors ligne au départ, réseau revenu, puis 503 : la relecture automatique passe au texte serveur', async () => {
+        await coldStartOffline()
+        mockState.singleMock.mockResolvedValue(serverError)
+
+        await act(async () => {
+          window.dispatchEvent(new Event('online'))
+        })
+
+        await waitFor(() => expect(screen.getByTestId('load-offline')).toHaveTextContent('false'))
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+        expect(screen.getByTestId('active')).toHaveTextContent('false')
+      })
+
+      it('« Réessayer » suit la cause du dernier échec : 503, puis hors ligne, puis 503', async () => {
+        await coldStartOffline([], serverError)
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+
+        mockState.singleMock.mockResolvedValue(networkError)
+        await act(async () => {
+          await refresh?.()
+        })
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('true')
+
+        mockState.singleMock.mockResolvedValue(serverError)
+        await act(async () => {
+          await refresh?.()
+        })
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+      })
+
+      it('lecture réussie après un échec hors ligne : ni profil illisible, ni hors ligne', async () => {
+        await coldStartOffline()
+        mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+        await act(async () => {
+          await refresh?.()
+        })
+
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+      })
+
+      it('profil déjà connu : « Réessayer » en échec hors ligne ne signale ni profil illisible, ni hors ligne', async () => {
+        mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+        mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+        render(
+          <AuthProvider>
+            <Probe trace={[]} />
+          </AuthProvider>
+        )
+        await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+        mockState.singleMock.mockResolvedValue(networkError)
+
+        await act(async () => {
+          await refresh?.()
+        })
+
+        expect(screen.getByTestId('active')).toHaveTextContent('true')
+        expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+        expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+      })
+    })
+
+    it('se rétablit seul au retour du réseau', async () => {
+      await coldStartOffline()
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      await act(async () => {
+        window.dispatchEvent(new Event('online'))
+      })
+
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » (refreshAppUser) relit le profil, et le compte est ensuite connu', async () => {
+      const trace: boolean[] = []
+      await coldStartOffline(trace)
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+
+      // Profil résolu pour ce compte : le SIGNED_IN ré-émis au retour au premier plan ne
+      // repasse pas en chargement (BAR-254), et une erreur réseau garde le profil (BAR-267).
+      trace.length = 0
+      mockState.singleMock.mockResolvedValue(networkError)
+      await emit('SIGNED_IN', { user: userA })
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(trace).not.toContain(true)
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » encore en échec : l’écran 05 reste, l’accès reste fermé', async () => {
+      await coldStartOffline()
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('relecture qui trouve un compte désactivé : refus, plus « profil illisible »', async () => {
+      await coldStartOffline()
+      mockState.singleMock.mockResolvedValue({ data: { ...profileA, is_active: false }, error: null })
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('profil introuvable (PGRST116) au démarrage : refus, pas « profil illisible »', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue({
+        data: null,
+        error: { message: 'JSON object requested, multiple (or no) rows returned', details: '', hint: '', code: 'PGRST116' },
+      })
+      render(
+        <AuthProvider>
+          <Probe trace={[]} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+
+    it('profil déjà connu : une erreur réseau ne signale pas « profil illisible » (BAR-267)', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+      render(
+        <AuthProvider>
+          <Probe trace={[]} />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('true'))
+      mockState.singleMock.mockResolvedValue(networkError)
+
+      await emit('SIGNED_IN', { user: userA })
+      await act(async () => {
+        await Promise.resolve()
+      })
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+    })
+
+    it('la déconnexion efface l’état « profil illisible »', async () => {
+      await coldStartOffline()
+      expect(screen.getByTestId('load-offline')).toHaveTextContent('true')
+
+      await emit('SIGNED_OUT', null)
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+      expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+    })
+
+    // Garde par jeton de `refreshAppUser` (recommandation de Charles, BAR-944) : « Réessayer »
+    // pose aussi `resolvedUserIdRef` et remet « profil illisible » à faux. Sans la garde, une
+    // réponse arrivée après un changement de session ouvrirait l'accès avec le profil de A.
+    // Par défaut, la relecture de A aboutit ; `answerLate(échec)` la fait échouer.
+    type ProfileRead = { data: typeof profileA; error: null } | typeof networkError | typeof serverError
+    async function slowRefreshOfA() {
+      const callsBefore = mockState.singleMock.mock.calls.length
+      let resolveLate: ((value: ProfileRead) => void) | undefined
+      mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveLate = resolve)))
+      let pending: Promise<void> | undefined
+      act(() => {
+        pending = refresh?.()
+      })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBefore + 1))
+      return async (answer: ProfileRead = { data: profileA, error: null }) => {
+        await act(async () => {
+          resolveLate?.(answer)
+          await pending
+        })
+      }
+    }
+
+    it('« Réessayer » en cours, puis déconnexion : la réponse arrivée après est ignorée', async () => {
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+
+      await emit('SIGNED_OUT', null)
+      await answerLate()
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('false')
+    })
+
+    it('« Réessayer » en cours, puis connexion d’un autre compte : le profil de A n’est jamais appliqué', async () => {
+      const userB = { id: 'user-2', email: 'other@example.com' }
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+      const callsBeforeB = mockState.singleMock.mock.calls.length
+
+      // Le compte B se connecte ; sa lecture échoue aussi (réseau) : écran 05 pour B.
+      await emit('SIGNED_IN', { user: userB })
+      await waitFor(() => expect(mockState.singleMock.mock.calls.length).toBe(callsBeforeB + 1))
+      await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'))
+      await answerLate()
+
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+    })
+
+    // Même garde quand la réponse périmée est un échec (Charles, BAR-1008) : la garde passe avant
+    // le traitement de l'erreur. Sinon, l'écran 05 de B prendrait la cause d'un échec de A.
+    it('« Réessayer » en cours, puis connexion d’un autre compte : un échec de A arrivé après ne change pas la cause affichée à B', async () => {
+      const userB = { id: 'user-2', email: 'other@example.com' }
+      await coldStartOffline()
+      const answerLate = await slowRefreshOfA()
+
+      // Le compte B se connecte ; le serveur ne répond pas : écran 05 pour B, texte serveur.
+      mockState.singleMock.mockResolvedValue(serverError)
+      await emit('SIGNED_IN', { user: userB })
+      await waitFor(() => expect(screen.getByTestId('load-offline')).toHaveTextContent('false'))
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+
+      // La relecture de A échoue hors ligne, mais après la connexion de B : ignorée.
+      await answerLate(networkError)
+
+      expect(screen.getByTestId('load-failed')).toHaveTextContent('true')
+      expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
+      expect(screen.getByTestId('profile')).toHaveTextContent('none')
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+  })
+
   describe('signOut (journal d’activité BAR-51/52)', () => {
     let signOut: (() => Promise<void>) | undefined
     function SignOutProbe() {
@@ -405,6 +748,16 @@ describe('AuthContext', () => {
       )
     })
 
+    it('ne ferme que la session de cet appareil (scope local, BAR-843)', async () => {
+      await renderProvider()
+      await act(async () => {
+        await signOut?.()
+      })
+
+      // Sans argument, supabase-js prend `global` : tous les appareils seraient déconnectés.
+      expect(mockState.signOutMock).toHaveBeenCalledWith({ scope: 'local' })
+    })
+
     it('déconnecte quand même si la journalisation échoue', async () => {
       mockState.rpcMock.mockRejectedValueOnce(new Error('réseau'))
       await renderProvider()
@@ -413,6 +766,46 @@ describe('AuthContext', () => {
       })
 
       expect(mockState.signOutMock).toHaveBeenCalledTimes(1)
+    })
+  })
+  describe('signOutEverywhere (BAR-843, A4)', () => {
+    let signOutEverywhere: ((options?: { skipLog?: boolean }) => Promise<void>) | undefined
+    function Probe() {
+      signOutEverywhere = useAuth().signOutEverywhere
+      return null
+    }
+
+    async function renderProvider() {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(signOutEverywhere).toBeDefined())
+    }
+
+    beforeEach(() => {
+      signOutEverywhereRun.mockReset()
+      signOutEverywhereRun.mockResolvedValue(undefined)
+    })
+
+    it('délègue la séquence au module dédié, avec ses options', async () => {
+      await renderProvider()
+      await act(async () => {
+        await signOutEverywhere?.({ skipLog: true })
+      })
+
+      expect(signOutEverywhereRun).toHaveBeenCalledWith({ skipLog: true })
+      // La séquence fait elle-même ses appels à Auth (autres sessions, puis cet appareil).
+      expect(mockState.signOutMock).not.toHaveBeenCalled()
+    })
+
+    it('propage l’échec : l’écran peut proposer « Réessayer », la session reste ouverte', async () => {
+      signOutEverywhereRun.mockRejectedValueOnce(new Error('push'))
+      await renderProvider()
+
+      await expect(signOutEverywhere?.()).rejects.toThrow('push')
+      expect(mockState.signOutMock).not.toHaveBeenCalled()
     })
   })
 })

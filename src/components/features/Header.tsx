@@ -1,4 +1,5 @@
 import { useAuth } from '../../contexts/AuthContext'
+import { roleLabel } from '../../lib/app-users'
 import { nameInitials } from '../../lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Button } from '../ui/button'
@@ -19,7 +20,8 @@ export function Header() {
         <div className="flex items-center gap-3">
           <div className="hidden text-right text-sm sm:block">
             <p className="font-medium">{appUser?.name || user?.email}</p>
-            <p className="text-xs text-muted-foreground capitalize">{appUser?.role}</p>
+            {/* « Membre » / « Administrateur », comme sur la page Profil (Susan, BAR-947). */}
+            {appUser && <p className="text-xs text-muted-foreground">{roleLabel(appUser.role)}</p>}
           </div>
           <Avatar className="h-8 w-8">
             <AvatarImage src={user?.user_metadata?.avatar_url} alt={appUser?.name || ''} />

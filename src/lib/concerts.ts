@@ -203,9 +203,10 @@ export async function getConcert(id: string) {
 }
 
 export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'> & { contact_ids?: string[] }) {
-  const contactIds = input.contact_ids || []
-  const dbInput = { ...input }
-  delete dbInput.contact_ids
+  // Déstructuration plutôt que `delete` : le type de `dbInput` n'a plus `contact_ids`, que
+  // supabase-js ≥ 2.10x refuse (propriété en trop) dans `insert` (BAR-843).
+  const { contact_ids, ...dbInput } = input
+  const contactIds = contact_ids || []
 
   if (isE2EMode()) {
     const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
@@ -277,9 +278,8 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
 }
 
 export async function updateConcert(id: string, patch: ConcertUpdate & { contact_ids?: string[] }) {
-  const contactIds = patch.contact_ids
-  const dbPatch = { ...patch }
-  delete dbPatch.contact_ids
+  const { contact_ids: contactIds, ...rest } = patch
+  const dbPatch: ConcertUpdate = { ...rest }
   if (contactIds) {
     dbPatch.contact_id = contactIds.length > 0 ? contactIds[0] : null
   }

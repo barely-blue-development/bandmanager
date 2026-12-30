@@ -26,3 +26,12 @@ global.ResizeObserver = vi.fn().mockImplementation(() => ({
   unobserve: vi.fn(),
   disconnect: vi.fn(),
 }))
+
+// Capture du pointeur, absente de jsdom : Radix l'appelle au relâchement du doigt ou de la souris
+// dans une notification (glissement pour fermer). Sans elle, toucher un bouton d'une notification
+// (« Réessayer », « Annuler ») lève une erreur dans le test (BAR-975).
+if (typeof Element !== 'undefined' && !Element.prototype.hasPointerCapture) {
+  Element.prototype.hasPointerCapture = () => false
+  Element.prototype.setPointerCapture = () => {}
+  Element.prototype.releasePointerCapture = () => {}
+}

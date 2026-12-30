@@ -20,6 +20,20 @@ export function stringifyBandMembers(members: string[]) {
   return uniqueNonEmpty(members).join('\n')
 }
 
+/**
+ * Nom du groupe tel qu'enregistré sur cet appareil (page Groupe), sans valeur par défaut :
+ * `null` s'il n'a jamais été saisi ici. La page Profil affiche alors « Non renseigné » (A6 :
+ * le nom vit dans le localStorage, il est vide sur un autre appareil jusqu'au lot 2).
+ */
+export function getStoredBandName(): string | null {
+  if (typeof window === 'undefined') return null
+  try {
+    return localStorage.getItem(BAND_NAME_KEY)?.trim() || null
+  } catch {
+    return null
+  }
+}
+
 export function getBandDisplayName() {
   if (typeof window === 'undefined') return DEFAULT_BAND_NAME
   return localStorage.getItem(BAND_NAME_KEY)?.trim() || DEFAULT_BAND_NAME
