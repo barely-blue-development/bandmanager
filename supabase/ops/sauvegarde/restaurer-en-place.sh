@@ -52,9 +52,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ -z "$garder" ] || [ -z "$depuis" ] || die "--garder-plan et --depuis-plan s'excluent"
 [ -z "$garder" ] || [ "$executer" = 0 ] || die "--garder-plan s'utilise sans --executer"
-dans_depot() { case "$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")/" in "$(cd "$repo" && pwd -P)"/*) return 0;; esac; return 1; }
 if [ -n "$garder" ]; then
-  ! dans_depot "$garder" || die "le plan contient les données en clair : pas dans le dépôt ($garder)"
+  hors_depot "$garder" "le plan (données en clair)"
   [ ! -e "$garder" ] || die "$garder existe déjà"
 fi
 if [ -n "$depuis" ]; then [ -f "$depuis" ] || die "plan $depuis introuvable"; fi

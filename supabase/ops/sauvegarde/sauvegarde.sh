@@ -19,9 +19,10 @@
 #   B2  CHIFFRER_EMPREINTE (SHA-256 du certificat, fournie par l'utilisateur via Tom,
 #       jamais par un agent) est obligatoire avec CHIFFRER_POUR et doit correspondre
 #       au certificat ; c'est la copie vérifiée du certificat qui sert au chiffrement.
-#   B5  le dossier de sortie ne peut pas être dans le dépôt.
+#   B5  le dossier de sortie ne peut être ni dans un dépôt git (quel qu'il soit),
+#       ni dans l'espace de travail partagé /paperclip/instances/*/projects (E1).
 #
-# Prérequis : SUPABASE_ACCESS_TOKEN, curl, python3, pg_dump / pg_restore / psql 17
+# Prérequis : SUPABASE_ACCESS_TOKEN, curl, python3, git, pg_dump / pg_restore / psql 17
 # (PGBIN pour un dossier de binaires), openssl si CHIFFRER_POUR est renseigné.
 #
 # Produit dans <dossier_de_sortie> :
@@ -54,8 +55,8 @@ umask 077
 
 # --- Garde-fous, avant pg_tools et avant toute connexion (B1, B2, B5) ---------
 [[ "$ref" =~ ^[a-z]{20}$ ]] || die "référence de projet invalide : $ref"
+hors_depot "$out" "le dossier de sortie"
 out=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$out")
-case "$out/" in "$repo"/*) die "le dossier de sortie ne doit pas être dans le dépôt ($repo)";; esac
 if [ -z "${CHIFFRER_POUR:-}" ]; then
   [ "$ref" = "$REF_TEST" ] \
     || die "export en clair refusé pour $ref : seule la base Test ($REF_TEST) peut s'exporter sans CHIFFRER_POUR (B1)"

@@ -12,6 +12,7 @@ L'offre gratuite de Supabase ne fournit aucune sauvegarde exploitable : avant un
 ## Prérequis
 
 - `SUPABASE_ACCESS_TOKEN` (déjà fourni aux runs de Jerome et Karim). **Aucun mot de passe de base** : les scripts demandent à l'API de gestion un rôle de connexion temporaire (5 min, membre de `postgres`), exactement comme la CLI Supabase pour `db push`. Le mot de passe va directement dans un `.pgpass` temporaire (mode 600), jamais à l'écran ni dans un journal.
+- `git`, `curl`, `python3` (`git` sert au contrôle B5 : refus d'une sortie dans un dépôt).
 - `pg_dump`, `pg_restore`, `psql` **version 17** (les serveurs Supabase sont en 17.x). Dans un run d'agent, sans droits root (Debian) :
   ```sh
   D=$PAPERCLIP_TASK_SCRATCH_DIR/pg && mkdir -p $D/apt/lists/partial $D/apt/cache/archives/partial && cd $D
@@ -28,7 +29,7 @@ Vérifiés **avant `pg_tools` et avant toute connexion** : un refus ne touche ni
 
 - **B1** : sans `CHIFFRER_POUR`, seule la base Test (`fjicharmrcxzngaacgke`) s'exporte ; la prod et tout autre projet sont refusés. En mode chiffré, aucune option `pg_dump` supplémentaire n'est acceptée (un `-f fichier` écrirait l'export en clair pendant qu'`openssl` chiffrerait un flux vide).
 - **B2** : `CHIFFRER_EMPREINTE` (SHA-256 du certificat, avec ou sans `:`, préfixe `sha256 Fingerprint=` accepté) est obligatoire avec `CHIFFRER_POUR`. Le script refuse un fichier qui contient une clé privée ou plus d'un certificat, compare l'empreinte et chiffre avec la copie qu'il a vérifiée. **L'empreinte attendue vient de l'utilisateur, par Tom, jamais d'un agent** : un certificat dont un agent détient la clé (celui d'une répétition, par exemple) ne doit pas pouvoir servir par erreur.
-- **B5** : le dossier de sortie ne peut pas être dans le dépôt.
+- **B5** : le dossier de sortie ne peut être ni dans un dépôt git, quel qu'il soit, ni dans l'espace de travail partagé `/paperclip/instances/*/projects` (E1). Le plan gardé par `restaurer-en-place.sh --garder-plan` suit la même règle.
 - **B6** : si des lignes changent pendant l'export, le script affiche les **noms** des tables concernées, jamais leurs comptages.
 
 ## Paire de clés de l'utilisateur (B3, une fois)
@@ -51,7 +52,7 @@ openssl x509 -in bandmanager-sauvegarde.pem -noout -fingerprint -sha256
 Exception écrite à C11 (décision de Hugo sur BAR-1180) : **un seul** export, par ce script, chiffré pour le certificat épinglé de l'utilisateur, la veille ou le jour du `supabase db push --linked`, sur la décision de mise en production de Hugo. Toute autre copie de données de la prod hors de Supabase reste interdite. Après l'embarquement d'un groupe testeur, aucun nouvel export sans nouvelle décision écrite de Hugo **et** mise à jour préalable de la mention RGPD (BAR-1188).
 
 ```sh
-# 1. Export (lecture seule). Dossier hors du dépôt et hors de l'espace de travail partagé.
+# 1. Export (lecture seule). Dossier hors de tout dépôt git et hors de l'espace de travail partagé (refusé sinon).
 CHIFFRER_POUR=bandmanager-sauvegarde.pem CHIFFRER_EMPREINTE=<empreinte fournie par l'utilisateur via Tom> \
   supabase/ops/sauvegarde/sauvegarde.sh vxjavwfqbtmaqayukaan "<dossier privé>/prod-$(date +%Y%m%d-%H%M)"
 # → sauvegarde.dump.cms, comptages_avant.txt = comptages_apres.txt, empreinte.txt, SHA256SUMS

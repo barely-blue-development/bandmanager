@@ -4,6 +4,27 @@
 
 die() { echo "ERREUR : $*" >&2; exit 1; }
 
+# B5 / E1 (BAR-1180) : un fichier de données ne s'écrit ni dans un dépôt git, quel
+# qu'il soit (pas seulement celui d'où tourne le script), ni dans un espace de
+# travail Paperclip (/paperclip/instances/*/projects), ni dans le dossier du dépôt
+# courant. On remonte jusqu'au premier dossier existant du chemin résolu, puis on
+# demande à git s'il est dans un dépôt (arbre de travail ou dossier .git) ; les
+# variables GIT_* qui pourraient fausser la réponse sont neutralisées.
+# Usage : hors_depot <chemin> <libellé>   (meurt si le chemin est refusé)
+hors_depot() {
+  local chemin=$1 libelle=$2 reel anc depot
+  reel=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$chemin")
+  depot=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
+  case "$reel/" in "$depot"/*) die "$libelle ne doit pas être dans le dépôt ($depot)";; esac
+  case "$reel/" in /paperclip/instances/*/projects/*) die "$libelle ne doit pas être dans l'espace de travail partagé ($reel)";; esac
+  anc=$reel
+  while [ ! -d "$anc" ]; do anc=$(dirname "$anc"); done
+  if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM \
+       git -C "$anc" rev-parse --git-dir >/dev/null 2>&1; then
+    die "$libelle ne doit pas être dans un dépôt git ($anc)"
+  fi
+}
+
 # Binaires PostgreSQL 17 (pg_dump doit être de même version majeure que le serveur).
 pg_tools() {
   if [ -n "${PGBIN:-}" ]; then export PATH="$PGBIN:$PATH"; fi
