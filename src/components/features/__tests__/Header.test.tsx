@@ -14,6 +14,9 @@ import { Header } from '../Header'
 
 beforeEach(() => {
   auth = { user: { email: 'nina@example.com', user_metadata: {} }, appUser: null, signOut: vi.fn() }
+  // Liens de la bêta (BAR-1186) : valeurs explicites, un .env local ne change pas les tests.
+  vi.stubEnv('VITE_BETA_FEEDBACK_URL', '')
+  vi.stubEnv('VITE_BETA_TERMS_URL', '')
 })
 
 describe('Header — initiales de l’avatar', () => {
@@ -53,5 +56,25 @@ describe('Header — rôle', () => {
     render(<Header />)
     expect(screen.queryByText('Membre')).not.toBeInTheDocument()
     expect(screen.queryByText('Administrateur')).not.toBeInTheDocument()
+  })
+})
+
+// BAR-1186 : menu « Bêta » de l'en-tête, au téléphone comme au bureau (l'en-tête est commun).
+describe('Header — menu Bêta', () => {
+  it('sans adresse configurée : en-tête inchangé, pas de menu Bêta', () => {
+    render(<Header />)
+    expect(screen.queryByTestId('beta-menu-trigger')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    expect(screen.getByRole('button')).toHaveAttribute('title', 'Se déconnecter')
+  })
+
+  it('adresse du formulaire configurée : menu Bêta avant l’avatar et la déconnexion', () => {
+    vi.stubEnv('VITE_BETA_FEEDBACK_URL', 'https://forms.gle/AbC123exemple')
+    render(<Header />)
+    const buttons = screen.getAllByRole('button')
+    expect(buttons.map((b) => b.getAttribute('data-testid') ?? b.getAttribute('title'))).toEqual([
+      'beta-menu-trigger',
+      'Se déconnecter',
+    ])
   })
 })

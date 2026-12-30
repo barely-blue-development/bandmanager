@@ -6,6 +6,10 @@
 --   psql "<url de la base de test>" -v ON_ERROR_STOP=1 -f supabase/tests/seed/decisions_lot3.sql
 -- ou coller le fichier entier dans l'éditeur SQL du projet de test.
 -- Prérequis : migrations jusqu'à 20261212120000_decisions_bulletin_par_membre.
+-- BAR-1168 (multi-groupe) : toutes les lignes vont dans Barely Blue, désigné par
+-- son slug ; le script exige donc aussi 20261230120000_multi_groupe_base. Hors
+-- connexion (psql, éditeur SQL), current_band_id() est NULL : band_id est passé
+-- explicitement.
 --
 -- Rejouable : le script supprime d'abord ses propres décisions (UUID préfixés
 -- b0166001-, cascade sur versions, options, votes et résultats figés),
@@ -83,8 +87,8 @@ insert into seed_votants values
   (5, 'seed-lot3-lea@bandmanager.test',    'Léa (seed lot 3)'),
   (6, 'seed-lot3-malo@bandmanager.test',   'Malo (seed lot 3)');
 
-insert into public.app_users (email, name, role, is_active)
-select email, nom, 'member', true from seed_votants
+insert into public.app_users (band_id, email, name, role, is_active)
+select (select id from public.bands where slug = 'barely-blue'), email, nom, 'member', true from seed_votants
 on conflict (email) do update set name = excluded.name, role = 'member', is_active = true;
 
 -- Le trigger on_auth_user_created crée l'identité (app_user_identities).
@@ -141,9 +145,9 @@ insert into seed_decisions (n, titre, systeme, multiple, cree_le, echeance, clot
   (11, '11 · Disponibilités : studio en janvier (ouverte)',       'availability', false, '2026-12-05 10:20 Europe/Paris', '2027-01-10 20:00 Europe/Paris', null),
   (12, '12 · Disponibilités : réunion bilan (close à l''échéance)','availability', false, '2026-12-01 10:30 Europe/Paris', '2026-12-11 12:00 Europe/Paris', 'auto_deadline');
 
-insert into public.decisions (id, title, description, subject, vote_system, allow_multiple,
+insert into public.decisions (band_id, id, title, description, subject, vote_system, allow_multiple,
                               auto_close_when_all_voted, status, created_by, deadline, created_at, updated_at)
-select pg_temp.d(n), '[Seed lot 3] ' || titre,
+select (select id from public.bands where slug = 'barely-blue'), pg_temp.d(n), '[Seed lot 3] ' || titre,
        'Décision synthétique BAR-166 pour la recette du lot 3. Ne pas modifier à la main.',
        case when systeme = 'availability' then 'date' else 'options' end::public.decision_subject,
        systeme, multiple, false, 'open', pg_temp.u(1), null, cree_le, cree_le
@@ -152,8 +156,8 @@ select pg_temp.d(n), '[Seed lot 3] ' || titre,
 -- ---------------------------------------------------------------------------
 -- 4. Versions (une par décision) et options
 -- ---------------------------------------------------------------------------
-insert into public.decision_versions (id, decision_id, title, description, is_active, created_by, created_at)
-select pg_temp.v(n), pg_temp.d(n), 'Version 1', null, true, pg_temp.u(1), cree_le
+insert into public.decision_versions (band_id, id, decision_id, title, description, is_active, created_by, created_at)
+select (select id from public.bands where slug = 'barely-blue'), pg_temp.v(n), pg_temp.d(n), 'Version 1', null, true, pg_temp.u(1), cree_le
   from seed_decisions order by n;
 
 create temp table seed_options (n int, p int, libelle text, date_at timestamptz) on commit drop;
@@ -172,8 +176,8 @@ insert into seed_options values
   (11, 3, null, '2027-01-23 10:00 Europe/Paris'), (11, 4, null, '2027-01-24 10:00 Europe/Paris'),
   (12, 1, null, '2026-12-14 20:30 Europe/Paris'), (12, 2, null, '2026-12-15 20:30 Europe/Paris');
 
-insert into public.decision_options (id, decision_id, version_id, position, label, date_at, created_at)
-select pg_temp.o(so.n, so.p), pg_temp.d(so.n), pg_temp.v(so.n), so.p, so.libelle, so.date_at, sd.cree_le
+insert into public.decision_options (band_id, id, decision_id, version_id, position, label, date_at, created_at)
+select (select id from public.bands where slug = 'barely-blue'), pg_temp.o(so.n, so.p), pg_temp.d(so.n), pg_temp.v(so.n), so.p, so.libelle, so.date_at, sd.cree_le
   from seed_options so join seed_decisions sd on sd.n = so.n;
 
 -- ---------------------------------------------------------------------------
@@ -206,8 +210,8 @@ insert into seed_bulletins values
   -- 12 close à l'échéance
   (12, 2, '{"1": "yes", "2": "no"}'), (12, 3, '{"1": "maybe", "2": "yes"}'), (12, 6, '{"1": "yes", "2": "maybe"}');
 
-insert into public.decision_votes (decision_id, version_id, user_id, vote, choice, created_at, updated_at)
-select pg_temp.d(b.n), pg_temp.v(b.n), pg_temp.u(b.votant), null,
+insert into public.decision_votes (band_id, decision_id, version_id, user_id, vote, choice, created_at, updated_at)
+select (select id from public.bands where slug = 'barely-blue'), pg_temp.d(b.n), pg_temp.v(b.n), pg_temp.u(b.votant), null,
        case sd.systeme
          when 'choice' then jsonb_build_object('options',
            (select jsonb_agg(pg_temp.o(b.n, k::int)::text order by k::int) from jsonb_object_keys(b.rep) k))

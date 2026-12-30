@@ -8,6 +8,7 @@ import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
 import { Toaster } from './components/ui/toaster'
 import { PageLoader } from './components/features/PageLoader'
 import { lazyNamedPage, lazyPage } from './lib/lazy-page'
+import { APP_HOME_PATH, RESET_PASSWORD_PATH } from './lib/auth-links'
 
 // Pages chargées à la demande : chaque section produit son propre chunk JS
 // (BAR-9). Login, Layout et ProtectedRoute restent dans le chunk initial.
@@ -28,6 +29,8 @@ const PublicationWizardPage = lazyNamedPage(
   'PublicationWizardPage'
 )
 const UsersPage = lazyNamedPage(() => import('./app/settings/users/UsersPage'), 'UsersPage')
+// Écran du nouveau mot de passe, ouvert par le lien de l'e-mail « mot de passe oublié » (BAR-1182).
+const ResetPasswordPage = lazyNamedPage(() => import('./app/reset-password/ResetPasswordPage'), 'ResetPasswordPage')
 const GmailCallback = lazyNamedPage(
   () => import('./components/features/settings/SettingsGmail'),
   'GmailCallback'
@@ -73,6 +76,7 @@ export function App() {
           <Routes>
             {/* Public routes */}
             <Route path="/login" element={<LoginPage />} />
+            <Route path={RESET_PASSWORD_PATH} element={<ResetPasswordPage />} />
             <Route path="/access-denied" element={<AccessDeniedPage />} />
 
             {/* Création d'une décision en plein écran, hors de l'en-tête et de la navigation (BAR-141) */}
@@ -112,7 +116,7 @@ export function App() {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<Navigate to="/concerts" replace />} />
+              <Route index element={<Navigate to={APP_HOME_PATH} replace />} />
               <Route path="concerts/*" element={<ConcertsPage />} />
               <Route path="calendar" element={<CalendarPage />} />
               <Route path="map" element={<MapPage />} />

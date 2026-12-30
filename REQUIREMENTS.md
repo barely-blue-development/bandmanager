@@ -1236,7 +1236,7 @@ Le projet est considéré **COMPLET** quand :
 - **Tests obligatoires** : Ne pas passer à la phase suivante si tests échouent
 - **Commits réguliers** : Commit après chaque module complété
 - **Lecture du code existant** : Toujours vérifier gigator comme référence
-- **Utiliser les MCP** : TOUJOURS privilégier les MCP connectés (Supabase, GitHub, GCloud) aux commandes bash équivalentes. Utiliser `mcp__supabase-mcp__apply_migration` pour les migrations, `mcp__supabase-mcp__execute_sql` pour les requêtes, `mcp__github-mcp__*` pour les opérations GitHub, etc.
+- **Utiliser les MCP** : TOUJOURS privilégier les MCP connectés (Supabase, GitHub, GCloud) aux commandes bash équivalentes. Exception Supabase (BAR-1153) : MCP en lecture seule (`mcp__supabase-mcp__execute_sql` pour les requêtes de lecture) ; les migrations passent par un fichier `supabase/migrations/` appliqué avec `supabase db push --linked`, jamais par `apply_migration` ; `mcp__github-mcp__*` pour les opérations GitHub, etc.
 
 ---
 

@@ -14,6 +14,7 @@ const auth = vi.hoisted(() => ({
   isAdmin: false,
   profileLoadFailed: false,
   profileLoadOffline: false,
+  isPasswordRecovery: false,
   refreshAppUser: vi.fn(),
   signOut: vi.fn(),
 }))
@@ -35,6 +36,7 @@ function renderAt(path: string, { requireAdmin = false } = {}) {
         <Route path="/" element={<p>Accueil</p>} />
         <Route path="/login" element={<p>Page de connexion</p>} />
         <Route path="/access-denied" element={<p>Accès refusé</p>} />
+        <Route path="/reset-password" element={<p>Nouveau mot de passe</p>} />
       </Routes>
     </MemoryRouter>
   )
@@ -52,9 +54,24 @@ describe('ProtectedRoute', () => {
       isAdmin: false,
       profileLoadFailed: false,
       profileLoadOffline: false,
+      isPasswordRecovery: false,
     })
     auth.refreshAppUser.mockResolvedValue(undefined)
     auth.signOut.mockResolvedValue(undefined)
+  })
+
+  it('lien « mot de passe oublié » revenu sur une page de l’appli : le nouveau mot de passe d’abord (BAR-1182)', () => {
+    // Adresse de retour non autorisée : Supabase renvoie vers la Site URL, donc vers « / » et ses pages.
+    auth.isPasswordRecovery = true
+    renderAt('/settings/profile')
+    expect(screen.getByText('Nouveau mot de passe')).toBeInTheDocument()
+    expect(screen.queryByText('Page protégée')).not.toBeInTheDocument()
+  })
+
+  it('parcours noté mais aucune session : page de connexion, comme sans lien', () => {
+    Object.assign(auth, { isPasswordRecovery: true, isAuthenticated: false })
+    renderAt('/settings/profile')
+    expect(screen.getByText('Page de connexion')).toBeInTheDocument()
   })
 
   it('compte actif : affiche la page', () => {

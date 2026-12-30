@@ -15,6 +15,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const FICHIER = '20261224120000_purge_push_subscriptions_on_deactivation.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -91,6 +96,7 @@ async function nouvelleBase({ migrer = true } = {}) {
   if (migrer) {
     await db.exec(MIGRATION)
     for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
   }
   return db
 }
@@ -209,12 +215,16 @@ describe('BAR-847 : purge des abonnements push à la désactivation', () => {
       expect(await abonnements(db)).toMatchObject({ 'alice@t.test': 0, 'bob@t.test': 1 })
     })
 
-    it('après réactivation, le membre se réabonne lui-même (RLS inchangée)', async () => {
-      await as(db, 'authenticated', U_ALICE, () =>
-        db.exec(
+    it('après réactivation, le membre se réabonne (fonction push-notifications, service-role)', async () => {
+      // Depuis BAR-916, seul le client service-role des fonctions edge écrit dans la table.
+      await db.exec('set role service_role')
+      try {
+        await db.exec(
           `insert into public.push_subscriptions (app_user_email, endpoint, p256dh, auth) values ${sub('alice@t.test', 3)}`
         )
-      )
+      } finally {
+        await db.exec('reset role')
+      }
       expect(await abonnements(db)).toMatchObject({ 'alice@t.test': 1, 'bob@t.test': 1 })
     })
 
@@ -262,6 +272,7 @@ describe('BAR-847 : purge des abonnements push à la désactivation', () => {
     it('retour arrière : déclencheur et fonction retirés, plus de purge', async () => {
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         const { rows } = await db.query<{ trg: number; fn: number }>(
           `select (select count(*)::int from pg_trigger where tgname = 'app_users_purge_push_subscriptions') as trg,

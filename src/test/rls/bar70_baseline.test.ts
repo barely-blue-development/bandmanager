@@ -119,24 +119,44 @@ const PROD_04_12 = {
 // update their own profile » (membre actif exigé), une fonction et un déclencheur
 // sur app_users ; « fonctions », « politiques » et « triggers » changent ; total
 // 8d4d71035b81e0a480f37f05d212184b (rejeu PGlite).
+// Puis 20261225010000_push_subscriptions_lecture_seule (BAR-916) : droits de table
+// de push_subscriptions (SELECT seul pour authenticated, rien pour anon) et une
+// seule politique SELECT ; « politiques » et « rls+droits tables » changent ; total
+// 7f914bf0ccc1efd73594710c9a71d9fe (rejeu PGlite, après BAR-894).
 // Puis 20261225020000_decisions_lot6_types, 20261225020100_decisions_lot6_nominatif
 // et 20261225020200_decisions_lot6_anonyme (BAR-877) : trois valeurs de
 // decision_vote_system, bornes, bulletins, calcul, lecture des bulletins (L6-9) et
 // vote anonyme par compteurs ; « contraintes », « fonctions », « politiques » et
-// « types » changent ; total 2e3bba10312288a094ae71a85080ed0a (rejeu PGlite).
+// « types » changent ; total f91d27022d3f870ec8c9c4235c8dd6b1 (rejeu PGlite, après
+// BAR-916), valeur relevée aussi sur la base de test le 30/12/2026 (BAR-932).
 // D'abord numérotées 20261224200000 à 20261224200200, renumérotées le 25/12/2026
 // après 20261224203000, passée en prod la première (BAR-894) : la renumérotation
 // ne change que les noms et des commentaires hors des corps, pas l'empreinte.
+// Puis 20261230120000_multi_groupe_base (BAR-1168) : table bands, band_id sur
+// 43 tables, unicités et clés par groupe, politiques restrictives, déclencheurs
+// band_id_immuable ; toutes les composantes changent sauf « types » ; total
+// d969db9cec29c73b181005a244969186 (rejeu PGlite, après le lot 6).
+// Puis 20261230140000_multi_groupe_conditions_t (BAR-1168, conditions T de
+// BAR-1190) : déclencheur aa_band_id_immutable (insert + update), politique de
+// app_users, current_band_id() pour service_role ; « fonctions », « politiques »
+// et « triggers » changent ; total 20384a505f9c40e89227212c24e9c4f4 (rejeu
+// PGlite), valeur relevée aussi sur la base de test le 30/12/2026 après ces deux
+// migrations, passées après le lot 6.
+// Puis 20261230160000_multi_groupe_lot6 (BAR-1168) : les trois fonctions du vote
+// anonyme reprennent leur version du lot 6, bornée au groupe ; decision_voters et
+// decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
+// seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
+// PGlite).
 const BASE_TEST_08_12 = {
-  colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
-  contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',
-  fonctions: 'ebe85820ede8780b5b57e591d790ddc0',
-  index: '94a12defe3106a195b0fe061df04d835',
-  politiques: '3c1c4d5a2de637981a142504167f7c80',
-  'rls+droits tables': 'd647af1d51596ad0d1d826e58d9f9513',
-  triggers: '62179f42a7b3a9df3cfa89844104a68b',
+  colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
+  contraintes: '131debaea432b07a93414f2fd23e23bf',
+  fonctions: '9d89ed93e97943b8af2dfb858682a432',
+  index: 'cdbe3b086876bf9bce48e677fb1d2d37',
+  politiques: 'c597390c25fdeca22959058570dbfbab',
+  'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
+  triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '2e3bba10312288a094ae71a85080ed0a',
+  total: '9ed71611e7ec93ab3e3e40567aaea8d5',
 }
 
 async function baseVierge() {

@@ -7,6 +7,7 @@ function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start
   return {
     id: params.id,
     date_start: params.date_start,
+    band_id: 'b1',
     date_end: null,
     doors_time: null,
     soundcheck_time: null,
@@ -28,6 +29,7 @@ function makeConcert(params: Partial<Concert> & Pick<Concert, 'id' | 'date_start
 function makeExpense(params: Partial<ConcertTransaction> & Pick<ConcertTransaction, 'id' | 'concert_id' | 'amount'>): ConcertTransaction {
   return {
     id: params.id,
+    band_id: 'b1',
     concert_id: params.concert_id,
     payer: 'band',
     payer_type: 'band',
@@ -47,6 +49,7 @@ function makeExpense(params: Partial<ConcertTransaction> & Pick<ConcertTransacti
 function makeIncome(params: Partial<ConcertTransaction> & Pick<ConcertTransaction, 'id' | 'concert_id' | 'amount'>): ConcertTransaction {
   return {
     id: params.id,
+    band_id: 'b1',
     concert_id: params.concert_id,
     payer: params.description ?? 'Revenu',
     payer_type: 'external',

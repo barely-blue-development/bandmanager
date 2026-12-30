@@ -35,6 +35,11 @@ const AVANT_LOT6 = MIGRATIONS.filter((f) => f < LOT6_NOMINATIF)
 const RB_NOMINATIF = read('supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql')
 const RB_TYPES = read('supabase/rollback/20261225020000_decisions_lot6_types_rollback.sql')
 const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui du lot 6.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000877${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)
@@ -78,6 +83,7 @@ async function base(migrations = MIGRATIONS) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of migrations) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(MEMBRES)
   return db
 }
@@ -1060,15 +1066,27 @@ describe('BAR-877 L6-9 : pendant le vote, chacun ne lit que son bulletin ; parti
   it('K4 : une seule policy qui donne la lecture (SELECT ou ALL) sur decision_votes, pour authenticated', async () => {
     const { rows } = await db.query<{ policyname: string; cmd: string; roles: string; permissive: string }>(
       `select policyname, cmd, roles::text as roles, permissive from pg_policies
-        where schemaname = 'public' and tablename = 'decision_votes' and cmd in ('SELECT', 'ALL')`
+        where schemaname = 'public' and tablename = 'decision_votes' and cmd in ('SELECT', 'ALL')
+          and permissive = 'PERMISSIVE'`
     )
     expect(rows).toEqual([
       { policyname: 'Members can read decision_votes', cmd: 'SELECT', roles: '{authenticated}', permissive: 'PERMISSIVE' },
     ])
-    // Aucune policy restrictive ni d'autre rôle qui rouvrirait la lecture.
-    expect(
-      await val(db, `select count(*)::int as v from pg_policies where tablename = 'decision_votes' and permissive <> 'PERMISSIVE'`)
-    ).toBe(0)
+    // Aucune policy d'autre rôle qui rouvrirait la lecture. BAR-1168 : une seule
+    // policy restrictive, band_isolation (G4), à l'expression exacte : elle ne fait
+    // que restreindre au groupe, elle n'ouvre rien.
+    const restrictives = await db.query<{ policyname: string; cmd: string; qual: string; with_check: string }>(
+      `select policyname, cmd, qual, with_check from pg_policies
+        where schemaname = 'public' and tablename = 'decision_votes' and permissive <> 'PERMISSIVE'`
+    )
+    expect(restrictives.rows).toEqual([
+      {
+        policyname: 'band_isolation',
+        cmd: 'ALL',
+        qual: '(band_id = ( SELECT current_band_id() AS current_band_id))',
+        with_check: '(band_id = ( SELECT current_band_id() AS current_band_id))',
+      },
+    ])
     // Ni la RLS ni son forçage ne sont désactivés.
     expect(
       await val(db, `select relrowsecurity as v from pg_class where oid = 'public.decision_votes'::regclass`)
@@ -1227,6 +1245,7 @@ describe('BAR-877 retour arrière', () => {
     await db.exec('rollback')
     expect(await val(db, `select count(*)::int as v from pg_proc where proname = 'decision_voters'`)).toBe(1)
     await db.query(`delete from public.decisions where id = $1`, [d.id])
+    await db.exec(ROLLBACK_MULTI_GROUPE)
     await db.exec(RB_ANONYME)
     await db.exec(RB_NOMINATIF)
     await db.exec(RB_TYPES)

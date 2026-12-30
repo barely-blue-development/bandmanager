@@ -9,6 +9,13 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_MAPS_API_KEY?: string
   readonly VITE_APP_NAME?: string
   readonly VITE_APP_URL?: string
+  /**
+   * Bêta fermée (BAR-1186), non secrètes : adresses du formulaire « Un problème, une idée ? » et
+   * de la mention « Conditions de la bêta », dans le menu « Bêta » de l'en-tête. `https://`
+   * uniquement ; vide, absente ou autre valeur : pas de lien. Voir src/lib/beta-links.ts.
+   */
+  readonly VITE_BETA_FEEDBACK_URL?: string
+  readonly VITE_BETA_TERMS_URL?: string
   readonly VITE_WEB_PUSH_PUBLIC_KEY?: string
 }
 
