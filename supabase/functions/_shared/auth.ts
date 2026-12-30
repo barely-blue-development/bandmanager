@@ -2,7 +2,7 @@
 // Ordre imposé : 1) JWT vérifié auprès de Supabase Auth, 2) fiche app_users
 // active (admin si demandé), 3) seulement ensuite, client service-role.
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
-import { buildCorsHeaders, decideAccess, parseAllowedOrigins } from './security.ts'
+import { buildCorsHeaders, decideAccess, isTestProjectUrl, parseAllowedOrigins } from './security.ts'
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').trim()
 const SUPABASE_ANON_KEY = (Deno.env.get('SUPABASE_ANON_KEY') ?? '').trim()
@@ -10,8 +10,15 @@ const SUPABASE_SERVICE_ROLE_KEY = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? 
 
 export const allowedOrigins = parseAllowedOrigins(Deno.env.get('ALLOWED_ORIGINS'))
 
+// Préversions Vercel acceptées en CORS sur la base de test uniquement (BAR-1176),
+// d'après SUPABASE_URL : la prod ne peut pas les accepter, même mal configurée.
+// allowedOrigins (redirect_uri Gmail, drive-media) reste une liste stricte.
+const ALLOW_VERCEL_PREVIEWS = isTestProjectUrl(SUPABASE_URL)
+
 export function corsHeadersFor(req: Request): Record<string, string> {
-  return buildCorsHeaders(req.headers.get('Origin'), allowedOrigins)
+  return buildCorsHeaders(req.headers.get('Origin'), allowedOrigins, undefined, {
+    allowVercelPreviews: ALLOW_VERCEL_PREVIEWS,
+  })
 }
 
 export function jsonResponse(req: Request, body: unknown, status = 200): Response {
