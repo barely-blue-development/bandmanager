@@ -1,6 +1,7 @@
 -- Retour arrière de 20261230120000_multi_groupe_base, de
--- 20261230140000_multi_groupe_conditions_t et de
--- 20261230160000_multi_groupe_lot6 (BAR-1168).
+-- 20261230140000_multi_groupe_conditions_t, de
+-- 20261230160000_multi_groupe_lot6 (BAR-1168) et de
+-- 20261230180000_multi_groupe_drive_racines (BAR-1172).
 --
 -- Remet le schéma d'avant le multi-groupe (empreinte identique), que la deuxième
 -- et la troisième migration aient été appliquées ou non : fonctions dans leur
@@ -28,6 +29,12 @@ begin
   end if;
 end;
 $$;
+
+-- 0. BAR-1172 : dossiers racine Drive par groupe (20261230180000), s'ils existent.
+--    drive-media (version BAR-1172) doit être redéployé dans sa version d'avant.
+drop function if exists public.drive_media_root_owners(uuid, text[]);
+drop table if exists public.band_drive_roots;
+drop function if exists private.band_drive_roots_un_seul_groupe();
 
 -- 1. Fonctions : dernière définition d'avant la migration.
 create or replace function public.decision_expected_voters(p_decision_id uuid)

@@ -3,19 +3,30 @@
 // actif → client service-role) et CORS limité aux origines autorisées.
 // BAR-858 : gardes d'entrée (corps objet, concertId au format UUID, isCompleted
 // booléen) et messages d'erreur fixes (BAR-21), sans détail Postgres.
+// BAR-1172 (G13) : client borné au groupe de l'appelant (requireMember → db).
+// Le concert reçu doit être un concert de ce groupe : sinon 404, la même
+// réponse qu'un concert inexistant. La liste ne montre que les membres actifs
+// du groupe, et le statut coché est rangé sous ce groupe.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
+import type { BandScopedClient } from "../_shared/bandScope.ts";
 import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 import { isJsonObject, isUuid } from "../_shared/validation.ts";
 
-async function listStatuses(supabase: SupabaseClient, concertId: string) {
+/** Le concert existe-t-il DANS le groupe de l'appelant ? (lève une erreur base) */
+async function concertInBand(db: BandScopedClient, concertId: string): Promise<boolean> {
+  const { data, error } = await db.from("concerts").select("id").eq("id", concertId).maybeSingle();
+  if (error) throw error;
+  return !!data;
+}
+
+async function listStatuses(db: BandScopedClient, concertId: string) {
   const [{ data: members, error: membersError }, { data: rows, error: rowsError }] = await Promise.all([
-    supabase
+    db
       .from("app_users")
       .select("email,name")
       .eq("is_active", true)
       .order("created_at", { ascending: true }),
-    supabase
+    db
       .from("concert_preparation_member_statuses")
       .select("member_email,completed_at")
       .eq("concert_id", concertId),
@@ -53,7 +64,7 @@ Deno.serve(async (req) => {
 
   const auth = await requireMember(req);
   if (!auth.ok) return auth.response;
-  const { caller, admin: supabase } = auth;
+  const { caller, db } = auth;
 
   let body: Record<string, unknown>;
   try {
@@ -79,9 +90,26 @@ Deno.serve(async (req) => {
     return jsonResponse(req, { error: "Invalid concertId" }, 400);
   }
 
+  if (body.action !== "list" && body.action !== "set-completed") {
+    return jsonResponse(req, { error: "Unsupported action" }, 400);
+  }
+  if (body.action === "set-completed" && typeof body.isCompleted !== "boolean") {
+    return jsonResponse(req, { error: "Invalid isCompleted" }, 400);
+  }
+
+  // G13 : identifiant reçu vérifié dans le groupe avant tout usage. Un concert
+  // d'un autre groupe et un concert inexistant donnent la même réponse.
+  try {
+    if (!(await concertInBand(db, concertId))) {
+      return jsonResponse(req, { error: "Concert not found" }, 404);
+    }
+  } catch {
+    return jsonResponse(req, { error: "Preparation statuses unavailable" }, 500);
+  }
+
   if (body.action === "list") {
     try {
-      const statuses = await listStatuses(supabase, concertId);
+      const statuses = await listStatuses(db, concertId);
       return jsonResponse(req, { statuses });
     } catch {
       // Message fixe (BAR-21) : ni détail Postgres ni identifiant.
@@ -90,19 +118,16 @@ Deno.serve(async (req) => {
   }
 
   if (body.action === "set-completed") {
-    if (typeof body.isCompleted !== "boolean") {
-      return jsonResponse(req, { error: "Invalid isCompleted" }, 400);
-    }
-    const isCompleted = body.isCompleted;
+    const isCompleted = body.isCompleted === true;
     const completedAt = isCompleted ? new Date().toISOString() : null;
 
-    const { error } = await supabase.from("concert_preparation_member_statuses").upsert(
+    const { error } = await db.from("concert_preparation_member_statuses").upsert(
       {
         concert_id: concertId,
         member_email: caller.email,
         completed_at: completedAt,
       },
-      { onConflict: "concert_id,member_email" },
+      { onConflict: "concert_id,member_email,band_id" },
     );
 
     // Message fixe (BAR-21) : concert inexistant (clé étrangère) ou erreur base.

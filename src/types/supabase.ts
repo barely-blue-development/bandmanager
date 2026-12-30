@@ -204,6 +204,36 @@ export type Database = {
           },
         ]
       }
+      band_drive_roots: {
+        Row: {
+          band_id: string
+          created_at: string
+          folder_id: string
+          label: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          band_id?: string
+          created_at?: string
+          folder_id: string
+          label?: string | null
+        }
+        Update: {
+          band_id?: string
+          created_at?: string
+          folder_id?: string
+          label?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "band_drive_roots_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       bands: {
         Row: {
           created_at: string
@@ -3196,6 +3226,13 @@ export type Database = {
       drive_media_record_revisions: {
         Args: { p_band_id: string; p_items: Json }
         Returns: number
+      }
+      drive_media_root_owners: {
+        Args: { p_band_id: string; p_folder_ids: string[] }
+        Returns: {
+          folder_id: string
+          own: boolean
+        }[]
       }
       get_activity_log: {
         Args: {

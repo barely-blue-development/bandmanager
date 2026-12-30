@@ -11,10 +11,14 @@
 // drive_media_record_revisions avec la clé service-role, que le gestionnaire
 // n'utilise qu'après authenticate (membre actif). BAR-466 : avec le type MIME
 // lu chez Google (refus en base des fichiers ni photo ni vidéo).
+// BAR-1172 (G13, G16) : authenticate renvoie l'accès du membre, borné à SON
+// groupe (requireMember → db) : périmètre Drive (drive_media_root_owners) et
+// révisions (drive_media_record_revisions) reçoivent le groupe de l'appelant en
+// p_band_id, posé par le client borné, jamais par la requête.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
 import { allowedOrigins, requireMember } from '../_shared/auth.ts'
-import { createDriveMediaHandler, type DriveRevisionRecord } from '../_shared/driveMedia.ts'
+import type { BandScopedClient } from '../_shared/bandScope.ts'
+import { createDriveMediaHandler, type DriveMediaCaller, type DriveRevisionRecord } from '../_shared/driveMedia.ts'
 import { createServiceAccountTokenProvider, parseServiceAccountKey } from '../_shared/googleServiceAccount.ts'
 
 const fetchImpl: typeof fetch = (input, init) => fetch(input, init)
@@ -22,17 +26,26 @@ const fetchImpl: typeof fetch = (input, init) => fetch(input, init)
 const serviceAccount = parseServiceAccountKey(Deno.env.get('GOOGLE_DRIVE_SA_KEY'))
 const tokens = serviceAccount ? createServiceAccountTokenProvider(serviceAccount, fetchImpl) : null
 
-const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').trim()
-const SUPABASE_SERVICE_ROLE_KEY = (Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '').trim()
-let service: SupabaseClient | null = null
-
-// Appelé par le gestionnaire seulement après le contrôle du membre (BAR-224).
-// Lève une erreur sans détail : le gestionnaire journalise « echec » seulement.
-async function recordRevisions(items: DriveRevisionRecord[]): Promise<void> {
-  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) throw new Error('missing_env')
-  service ??= createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
-  const { error } = await service.rpc('drive_media_record_revisions', { p_items: items })
-  if (error) throw new Error('record_failed')
+function callerFor(db: BandScopedClient): DriveMediaCaller {
+  return {
+    // G16 : racines enregistrées parmi les dossiers de la chaîne. Lève une erreur
+    // sans détail : le gestionnaire répond alors « indisponible ».
+    rootOwners: async (folderIds: string[]) => {
+      const { data, error } = await db.rpc('drive_media_root_owners', { p_folder_ids: folderIds })
+      if (error) throw new Error('scope_failed')
+      const owners = new Map<string, boolean>()
+      for (const row of (data ?? []) as { folder_id?: unknown; own?: unknown }[]) {
+        if (typeof row.folder_id === 'string' && typeof row.own === 'boolean') owners.set(row.folder_id, row.own)
+      }
+      return owners
+    },
+    // BAR-224 : appelé par le gestionnaire seulement après le contrôle du membre.
+    // Lève une erreur sans détail : le gestionnaire journalise « echec » seulement.
+    recordRevisions: async (items: DriveRevisionRecord[]) => {
+      const { error } = await db.rpc('drive_media_record_revisions', { p_items: items })
+      if (error) throw new Error('record_failed')
+    },
+  }
 }
 
 Deno.serve(
@@ -40,10 +53,9 @@ Deno.serve(
     allowedOrigins,
     authenticate: async (req) => {
       const auth = await requireMember(req)
-      return auth.ok ? null : auth.response
+      return auth.ok ? callerFor(auth.db) : auth.response
     },
     tokens,
     fetchImpl,
-    recordRevisions,
   })
 )

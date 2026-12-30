@@ -29,15 +29,33 @@
 // BAR-466 : le type MIME lu chez Google est enregistré avec la révision. La
 // base refuse ainsi, sans croire le client, un fichier qui n'est ni une image
 // ni une vidéo (Google Docs natif…) dans une publication.
+//
+// BAR-1172 (G16) : un seul compte de service pour tous les groupes. Un fichier
+// n'est servi (miniature, état, révision) que s'il est rangé sous un dossier
+// racine du groupe de l'appelant (driveScope.ts). Sinon, la réponse est
+// exactement celle d'un fichier non partagé, et rien n'est enregistré. Le
+// groupe vient de authenticate (requireMember), jamais de la requête.
 
+import {
+  DRIVE_FOLDER_FIELDS,
+  ancestorChain,
+  createFolderCache,
+  isInBandScope,
+  safeFolderIds,
+  type FolderLookup,
+  type ScopeChain,
+} from './driveScope.ts'
 import { createRequestId } from './errors.ts'
 import { type TokenProvider } from './googleServiceAccount.ts'
 import { buildCorsHeaders, isSafeDriveFileId, parseDriveThumbSize, type DriveThumbSize } from './security.ts'
 
 export const DRIVE_FILES_ENDPOINT = 'https://www.googleapis.com/drive/v3/files/'
-/** Champs minimaux : ni owners, ni permissions, ni nom de fichier (B4). */
+/**
+ * Champs minimaux : ni owners, ni permissions, ni nom de fichier (B4).
+ * BAR-1172 : parents et driveId, pour le périmètre du groupe (G16).
+ */
 export const DRIVE_FILE_FIELDS =
-  'id,mimeType,trashed,hasThumbnail,thumbnailLink,headRevisionId,md5Checksum,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height,durationMillis)'
+  'id,mimeType,trashed,hasThumbnail,thumbnailLink,headRevisionId,md5Checksum,parents,driveId,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height,durationMillis)'
 /** Hôtes de miniature acceptés (BAR-231), comparés à `new URL(lien).hostname`. */
 export const THUMB_HOST_PATTERN = /^lh[0-9]{1,2}\.googleusercontent\.com$/
 export const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const
@@ -135,6 +153,8 @@ async function googleErrorReason(res: Response): Promise<string | null> {
 }
 
 export type DriveFileMeta = {
+  parents?: unknown
+  driveId?: unknown
   mimeType?: string
   headRevisionId?: string
   md5Checksum?: string
@@ -305,12 +325,13 @@ async function fetchFileMeta(
   fetchImpl: typeof fetch,
   token: string,
   id: string,
-  parent?: AbortSignal
+  parent?: AbortSignal,
+  fields: string = DRIVE_FILE_FIELDS
 ): Promise<MetaResult | 'unauthorized'> {
   // id déjà validé par isSafeDriveFileId ; encodage par principe.
   const url =
     `${DRIVE_FILES_ENDPOINT}${encodeURIComponent(id)}` +
-    `?fields=${encodeURIComponent(DRIVE_FILE_FIELDS)}&supportsAllDrives=true`
+    `?fields=${encodeURIComponent(fields)}&supportsAllDrives=true`
   const t = timeoutSignal(GOOGLE_CALL_TIMEOUT_MS, parent)
   try {
     const res = await fetchImpl(url, {
@@ -346,9 +367,10 @@ async function getFileMeta(
   tokens: TokenProvider,
   token: string,
   id: string,
-  parent?: AbortSignal
+  parent?: AbortSignal,
+  fields: string = DRIVE_FILE_FIELDS
 ): Promise<MetaResult> {
-  const first = await fetchFileMeta(fetchImpl, token, id, parent)
+  const first = await fetchFileMeta(fetchImpl, token, id, parent, fields)
   if (first !== 'unauthorized') return first
   tokens.invalidate()
   if (parent?.aborted) return { ok: false, state: 'indisponible' }
@@ -358,7 +380,7 @@ async function getFileMeta(
   } catch {
     return { ok: false, state: 'indisponible' }
   }
-  const second = await fetchFileMeta(fetchImpl, fresh, id, parent)
+  const second = await fetchFileMeta(fetchImpl, fresh, id, parent, fields)
   if (second !== 'unauthorized') return second
   tokens.invalidate()
   return { ok: false, state: 'indisponible' }
@@ -379,18 +401,34 @@ export type DriveMediaLogEntry = {
   revisionRecord?: 'echec'
 }
 
+/**
+ * BAR-1172 : ce que drive-media peut faire pour un membre actif authentifié,
+ * dans SON groupe seulement (client borné au groupe, bandScope.ts).
+ */
+export type DriveMediaCaller = {
+  /**
+   * G16 : parmi `folderIds`, les dossiers racine enregistrés → true = racine du
+   * groupe de l'appelant, false = racine d'un autre groupe (absent = pas une
+   * racine). Lève une erreur en cas d'échec (le fichier est alors indisponible).
+   */
+  rootOwners: (folderIds: string[]) => Promise<Map<string, boolean>>
+  /**
+   * BAR-224 : enregistre les révisions lues, sous le groupe de l'appelant.
+   * Lève une erreur en cas d'échec. Absent → non_enregistree.
+   */
+  recordRevisions?: (items: DriveRevisionRecord[]) => Promise<void>
+}
+
 export type DriveMediaDeps = {
   allowedOrigins: readonly string[]
-  /** null = membre actif ; sinon la réponse 401/403 à renvoyer telle quelle. */
-  authenticate: (req: Request) => Promise<Response | null>
+  /**
+   * Membre actif → son accès borné à son groupe ; sinon la réponse 401/403 à
+   * renvoyer telle quelle.
+   */
+  authenticate: (req: Request) => Promise<Response | DriveMediaCaller>
   /** null = secret absent ou illisible → 503. */
   tokens: TokenProvider | null
   fetchImpl: typeof fetch
-  /**
-   * BAR-224 : enregistre les révisions lues (service_role, appelé seulement
-   * après authenticate). Lève une erreur en cas d'échec. Absent → non_enregistree.
-   */
-  recordRevisions?: (items: DriveRevisionRecord[]) => Promise<void>
   log?: (entry: DriveMediaLogEntry) => void
   now?: () => number
 }
@@ -402,6 +440,8 @@ function defaultLog(entry: DriveMediaLogEntry) {
 export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) => Promise<Response> {
   const log = deps.log ?? defaultLog
   const now = deps.now ?? Date.now
+  // G16 : dossiers lus, partagés entre requêtes (indépendants de l'appelant).
+  const folderCache = createFolderCache(now)
 
   return async (req: Request) => {
     const started = now()
@@ -436,19 +476,51 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
     }
 
     /** Enregistre les révisions lues ; false (et journal) si la base refuse. */
-    async function record(items: DriveRevisionRecord[]): Promise<boolean> {
+    async function record(caller: DriveMediaCaller, items: DriveRevisionRecord[]): Promise<boolean> {
       if (items.length === 0) return true
-      if (!deps.recordRevisions) {
+      if (!caller.recordRevisions) {
         revisionFailed = true
         return false
       }
       try {
-        await deps.recordRevisions(items)
+        await caller.recordRevisions(items)
         return true
       } catch {
         revisionFailed = true
         return false
       }
+    }
+
+    /** Lecture d'un dossier parent (même jeton, même nouvel essai après 401), avec cache. */
+    function folderLookup(tokens: TokenProvider, token: string, signal?: AbortSignal): FolderLookup {
+      return folderCache(async (folderId) => {
+        const meta = await getFileMeta(deps.fetchImpl, tokens, token, folderId, signal, DRIVE_FOLDER_FIELDS)
+        if (meta.ok) {
+          return { visible: true, parents: safeFolderIds(meta.file.parents), driveId: safeFolderIds(meta.file.driveId)[0] ?? null }
+        }
+        return meta.state === 'non_partage' ? { visible: false } : 'indisponible'
+      })
+    }
+
+    /**
+     * G16 : périmètre du groupe de l'appelant pour des fichiers lus chez Google.
+     * ok = rangé sous une racine du groupe (et sous aucune racine d'un autre) ;
+     * non_partage = hors périmètre ; indisponible = Google ou la base en panne.
+     */
+    async function scopeOf(
+      caller: DriveMediaCaller,
+      chains: ScopeChain[]
+    ): Promise<('ok' | 'non_partage' | 'indisponible')[]> {
+      const folders = [...new Set(chains.flatMap((c) => (c.ok ? c.folders : [])))]
+      let owners = new Map<string, boolean>()
+      if (folders.length > 0) {
+        try {
+          owners = await caller.rootOwners(folders)
+        } catch {
+          return chains.map(() => 'indisponible')
+        }
+      }
+      return chains.map((c) => (!c.ok ? 'indisponible' : isInBandScope(c, owners) ? 'ok' : 'non_partage'))
     }
 
     try {
@@ -466,10 +538,10 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       else return finish(json({ error: 'not_allowed' }, 405))
 
       // B2 : membre actif obligatoire, avant tout appel Google.
-      const denied = await deps.authenticate(req)
-      if (denied) return finish(denied)
+      const auth = await deps.authenticate(req)
+      if (auth instanceof Response) return finish(auth)
 
-      return finish(route === 'thumbnail' ? await thumbnail(url) : await check(req))
+      return finish(route === 'thumbnail' ? await thumbnail(url, auth) : await check(req, auth))
     } catch (err) {
       // B7 : jamais le message (une erreur réseau peut citer le thumbnailLink).
       const name = err instanceof Error ? err.name : 'Error'
@@ -485,7 +557,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       }
     }
 
-    async function thumbnail(url: URL): Promise<Response> {
+    async function thumbnail(url: URL, caller: DriveMediaCaller): Promise<Response> {
       const files = url.searchParams.getAll('file')
       if (files.length !== 1 || !isSafeDriveFileId(files[0])) return json({ error: 'invalid_file_id' }, 400)
       const sizes = url.searchParams.getAll('size')
@@ -503,10 +575,15 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
           ? json({ error: 'not_shared' }, 404)
           : json({ error: 'unavailable' }, 503)
       }
+      // G16 : hors du périmètre du groupe → même réponse qu'un fichier non partagé,
+      // avant tout autre détail (corbeille, révision, miniature).
+      const [scope] = await scopeOf(caller, [await ancestorChain(meta.file, folderLookup(tokens, meta.token))])
+      if (scope === 'indisponible') return json({ error: 'unavailable' }, 503)
+      if (scope === 'non_partage') return json({ error: 'not_shared' }, 404)
       if (meta.file.trashed === true) return json({ error: 'not_found' }, 404)
       // BAR-224 : chaque affichage d'une miniature fait voir à la base une
       // éventuelle nouvelle révision. Au mieux : un échec n'empêche pas l'image.
-      await record([driveObservation(fileId, meta.file)])
+      await record(caller, [driveObservation(fileId, meta.file)])
       if (!meta.file.thumbnailLink) return json({ error: 'no_thumbnail' }, 404)
 
       const thumbUrl = buildThumbnailUrl(meta.file.thumbnailLink, size)
@@ -572,7 +649,7 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
       }
     }
 
-    async function check(request: Request): Promise<Response> {
+    async function check(request: Request, caller: DriveMediaCaller): Promise<Response> {
       const declared = Number(request.headers.get('Content-Length') ?? '')
       if (Number.isFinite(declared) && declared > MAX_CHECK_BODY_BYTES)
         return json({ error: 'invalid_body' }, 400)
@@ -596,22 +673,35 @@ export function createDriveMediaHandler(deps: DriveMediaDeps): (req: Request) =>
 
       const deadline = timeoutSignal(CHECK_DEADLINE_MS)
       try {
-        const observed = new Map<string, DriveRevisionRecord>()
-        const results = await mapWithConcurrency(
-          ids,
-          CHECK_CONCURRENCY,
-          async (id): Promise<DriveCheckResult> => {
-            if (deadline.signal.aborted) return { id, status: 'indisponible' }
-            const meta = await getFileMeta(deps.fetchImpl, tokens, token, id, deadline.signal)
-            if (!meta.ok) return { id, status: meta.state }
-            const result = toCheckResult(id, meta.file)
-            if (result.status === 'ok' || result.status === 'traitement_en_cours')
-              observed.set(id, driveObservation(id, meta.file))
-            return result
-          }
+        const lookup = folderLookup(tokens, token, deadline.signal)
+        type Read = { id: string; meta: MetaResult; chain: ScopeChain | null }
+        const reads = await mapWithConcurrency(ids, CHECK_CONCURRENCY, async (id): Promise<Read> => {
+          if (deadline.signal.aborted) return { id, meta: { ok: false, state: 'indisponible' }, chain: null }
+          const meta = await getFileMeta(deps.fetchImpl, tokens, token, id, deadline.signal)
+          if (!meta.ok) return { id, meta, chain: null }
+          return { id, meta, chain: await ancestorChain(meta.file, lookup) }
+        })
+        // G16 : un seul appel à la base pour le périmètre de tous les fichiers lus.
+        const withChain = reads.filter((r) => r.chain !== null)
+        const scopes = await scopeOf(
+          caller,
+          withChain.map((r) => r.chain as ScopeChain)
         )
+        const scopeById = new Map(withChain.map((r, i) => [r.id, scopes[i]]))
+
+        const observed = new Map<string, DriveRevisionRecord>()
+        const results = reads.map(({ id, meta }): DriveCheckResult => {
+          if (!meta.ok) return { id, status: meta.state }
+          const scope = scopeById.get(id) ?? 'indisponible'
+          // Hors périmètre : exactement la réponse d'un fichier non partagé.
+          if (scope !== 'ok') return { id, status: scope }
+          const result = toCheckResult(id, meta.file)
+          if (result.status === 'ok' || result.status === 'traitement_en_cours')
+            observed.set(id, driveObservation(id, meta.file))
+          return result
+        })
         // BAR-224 : un seul appel à la base pour tous les fichiers lus.
-        const recorded = await record([...observed.values()])
+        const recorded = await record(caller, [...observed.values()])
         for (const r of results) {
           const o = observed.get(r.id)
           if (!o) continue

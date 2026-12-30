@@ -13,6 +13,9 @@ const OTHER_EMAIL = 'autre@groupe.test'
 // BAR-858 : concert_id est un uuid ; subscribe n'accepte qu'un endpoint de service
 // push de navigateur et des clés de la bonne longueur (65 et 16 octets en base64url).
 const CONCERT_ID = '3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b'
+// BAR-1172 : chaque ligne porte son groupe (un seul groupe ici ; les cas à deux
+// groupes sont dans multi-groupe-edge.test.ts).
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
 const P256DH = `B${'Pq3_-x'.repeat(14)}Ab`
 const AUTH = 'kL9_-mN2pQ4rS6tU8vW0xY'
 
@@ -172,15 +175,17 @@ function snapshot() {
 beforeEach(() => {
   state.db = {
     app_users: [
-      { email: MEMBER_EMAIL, name: 'Membre', role: 'member', is_active: true, created_at: '1' },
-      { email: OTHER_EMAIL, name: 'Autre', role: 'member', is_active: true, created_at: '2' },
-      { email: 'ancien@groupe.test', name: 'Ancien', role: 'member', is_active: false, created_at: '3' },
+      { email: MEMBER_EMAIL, name: 'Membre', role: 'member', is_active: true, created_at: '1', band_id: BAND },
+      { email: OTHER_EMAIL, name: 'Autre', role: 'member', is_active: true, created_at: '2', band_id: BAND },
+      { email: 'ancien@groupe.test', name: 'Ancien', role: 'member', is_active: false, created_at: '3', band_id: BAND },
     ],
     push_subscriptions: [
-      { id: 'sub-1', app_user_email: MEMBER_EMAIL, endpoint: 'https://push.test/victime', p256dh: 'k', auth: 'a' },
+      { id: 'sub-1', app_user_email: MEMBER_EMAIL, endpoint: 'https://push.test/victime', p256dh: 'k', auth: 'a', band_id: BAND },
     ],
     concert_preparation_member_statuses: [],
-    concerts: [{ id: CONCERT_ID, date_start: '2026-12-31T20:00:00Z', venue_id: null, venues: { name: 'Salle' } }],
+    concerts: [
+      { id: CONCERT_ID, date_start: '2026-12-31T20:00:00Z', venue_id: null, venues: { name: 'Salle' }, band_id: BAND },
+    ],
   }
   state.users = {
     // Tiers inscrit avec l'adresse du membre, e-mail jamais confirmé.
@@ -318,6 +323,7 @@ describe('membres confirmés : fonctionnement normal, limité à leurs propres d
       endpoint: 'https://push.test/ancien',
       p256dh: 'k',
       auth: 'a',
+      band_id: BAND,
     })
     const res = await call('tok-membre', { action: 'concert-created', concertId: CONCERT_ID })
     expect(res.status).toBe(200)

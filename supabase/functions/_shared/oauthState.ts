@@ -7,13 +7,18 @@
 // `exchange` refuse tout code présenté sans state valide, émis pour un autre
 // utilisateur, ou expiré : un lien `/settings/gmail-callback?code=…` forgé par un
 // tiers ne peut plus connecter sa propre boîte Gmail via la session d'un admin.
+// BAR-1172 (G15) : la charge utile porte aussi le groupe de l'admin (`b`). Au
+// retour, `b` doit être le groupe ACTUEL de l'appelant : un state émis dans un
+// groupe ne range jamais un jeton dans un autre. Un state sans `b` (émis avant
+// le multi-groupe) est refusé. Même secret (OAUTH_STATE_SECRET), nouveau domaine
+// de signature : un ancien state ne se vérifie plus.
 import { timingSafeEqual } from './security.ts'
 
 export const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
-const DOMAIN = 'bandmanager.gmail-oauth-state.v1'
+const DOMAIN = 'bandmanager.gmail-oauth-state.v2'
 const MAX_STATE_LENGTH = 1024
 
-export type OAuthStateError = 'missing' | 'malformed' | 'bad_signature' | 'expired' | 'wrong_user'
+export type OAuthStateError = 'missing' | 'malformed' | 'bad_signature' | 'expired' | 'wrong_user' | 'wrong_band'
 export type OAuthStateCheck = { ok: true } | { ok: false; reason: OAuthStateError }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -45,25 +50,30 @@ function assertSecret(secret: string): void {
   if (!secret || secret.length < 16) throw new Error('OAuth state secret missing or too short')
 }
 
-/** Crée un state signé, lié à l'utilisateur Auth `authUid`. */
+/** Crée un state signé, lié à l'utilisateur Auth `authUid` et à son groupe `bandId`. */
 export async function createOAuthState(
   secret: string,
   authUid: string,
+  bandId: string,
   now: number = Date.now(),
   ttlMs: number = OAUTH_STATE_TTL_MS
 ): Promise<string> {
   assertSecret(secret)
   if (!authUid) throw new Error('authUid required')
+  if (!bandId) throw new Error('bandId required')
   const nonce = toBase64Url(crypto.getRandomValues(new Uint8Array(16)))
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify({ u: authUid, n: nonce, e: now + ttlMs })))
+  const payload = toBase64Url(
+    new TextEncoder().encode(JSON.stringify({ u: authUid, b: bandId, n: nonce, e: now + ttlMs }))
+  )
   return `${payload}.${await sign(secret, payload)}`
 }
 
-/** Vérifie un state reçu au callback : signature, expiration et utilisateur. */
+/** Vérifie un state reçu au callback : signature, expiration, utilisateur et groupe. */
 export async function verifyOAuthState(
   secret: string,
   state: unknown,
   authUid: string,
+  bandId: string,
   now: number = Date.now()
 ): Promise<OAuthStateCheck> {
   assertSecret(secret)
@@ -77,16 +87,22 @@ export async function verifyOAuthState(
 
   const raw = fromBase64Url(payload)
   if (!raw) return { ok: false, reason: 'malformed' }
-  let data: { u?: unknown; n?: unknown; e?: unknown }
+  let data: { u?: unknown; b?: unknown; n?: unknown; e?: unknown }
   try {
     data = JSON.parse(new TextDecoder().decode(raw))
   } catch {
     return { ok: false, reason: 'malformed' }
   }
-  if (typeof data?.u !== 'string' || typeof data.n !== 'string' || typeof data.e !== 'number') {
+  if (
+    typeof data?.u !== 'string' ||
+    typeof data.b !== 'string' ||
+    typeof data.n !== 'string' ||
+    typeof data.e !== 'number'
+  ) {
     return { ok: false, reason: 'malformed' }
   }
   if (now > data.e) return { ok: false, reason: 'expired' }
   if (!authUid || !timingSafeEqual(data.u, authUid)) return { ok: false, reason: 'wrong_user' }
+  if (!bandId || !timingSafeEqual(data.b, bandId)) return { ok: false, reason: 'wrong_band' }
   return { ok: true }
 }

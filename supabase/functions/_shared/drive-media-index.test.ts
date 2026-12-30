@@ -7,10 +7,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz012345'
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
 
 const state = vi.hoisted(() => ({
   users: {} as Record<string, { id: string; email: string; email_confirmed_at: string | null }>,
-  appUsers: [] as { email: string; role: string; is_active: boolean; name: string }[],
+  appUsers: [] as { email: string; role: string; is_active: boolean; name: string; band_id: string }[],
   rpc: [] as { fn: string; args: unknown }[],
 }))
 
@@ -87,8 +88,8 @@ beforeEach(() => {
     'tok-externe': { id: 'u4', email: 'externe@ailleurs.test', email_confirmed_at: '2026-01-01T00:00:00Z' },
   }
   state.appUsers = [
-    { email: 'membre@groupe.test', role: 'member', is_active: true, name: 'Membre' },
-    { email: 'ancien@groupe.test', role: 'member', is_active: false, name: 'Ancien' },
+    { email: 'membre@groupe.test', role: 'member', is_active: true, name: 'Membre', band_id: BAND },
+    { email: 'ancien@groupe.test', role: 'member', is_active: false, name: 'Ancien', band_id: BAND },
   ]
 })
 
@@ -140,11 +141,13 @@ describe('drive-media/index.ts', () => {
     expect(fetchSpy).not.toHaveBeenCalled()
   })
 
-  it('BAR-224 : enregistrement branché sur drive_media_record_revisions, jamais sans membre vérifié', async () => {
+  it('BAR-224 / BAR-1172 : base appelée par le client borné au groupe, jamais sans membre vérifié', async () => {
     const src = (await import('../drive-media/index.ts?raw')).default as string
-    expect(src).toMatch(/rpc\('drive_media_record_revisions', \{ p_items: items \}\)/)
-    expect(src).toMatch(/recordRevisions,\n\s*\}\)/)
-    // Le client service-role n'est créé qu'au premier enregistrement (après authenticate).
-    expect(src).not.toMatch(/^const service = createClient/m)
+    expect(src).toMatch(/db\.rpc\('drive_media_record_revisions', \{ p_items: items \}\)/)
+    expect(src).toMatch(/db\.rpc\('drive_media_root_owners', \{ p_folder_ids: folderIds \}\)/)
+    // G13 : ni client service-role ni p_band_id dans la fonction (posé par forBand).
+    const code = src.replace(/^\s*\/\/.*$/gm, '')
+    expect(code).not.toMatch(/createClient|SUPABASE_SERVICE_ROLE_KEY|p_band_id/)
+    expect(src).toMatch(/auth\.ok \? callerFor\(auth\.db\) : auth\.response/)
   })
 })

@@ -7,6 +7,9 @@
 // service push de navigateur, longueur des clés) et messages d'erreur fixes
 // (BAR-21) : ni détail Postgres ni endpoint dans la réponse ou les journaux.
 // Après BAR-916, cette fonction est le seul chemin d'écriture dans push_subscriptions.
+// BAR-1172 (G13) : client borné au groupe de l'appelant (requireMember → db) ;
+// chaque requête est filtrée par ce groupe ET par l'e-mail de l'appelant, et
+// l'abonnement est rangé sous ce groupe (upsert sur (app_user_email, endpoint, band_id)).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
 import { isJsonObject, validatePushSubscription } from "../_shared/validation.ts";
@@ -32,7 +35,7 @@ Deno.serve(async (req) => {
 
   const auth = await requireMember(req);
   if (!auth.ok) return auth.response;
-  const { caller, admin: supabase } = auth;
+  const { caller, db } = auth;
 
   // Corps vide : `status` (comportement historique). Sinon, un objet JSON obligatoire.
   let body: Record<string, unknown> = { action: "status" };
@@ -57,14 +60,14 @@ Deno.serve(async (req) => {
     }
     const { endpoint } = parsedEndpoint;
 
-    const memberRows = supabase
+    const memberRows = db
       .from("push_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("app_user_email", caller.email);
     // Client service-role : on filtre toujours par l'appelant, jamais par l'endpoint seul
     // (un même navigateur peut être abonné pour deux membres, clé unique (e-mail, endpoint)).
     const deviceRow = endpoint
-      ? supabase
+      ? db
         .from("push_subscriptions")
         .select("id", { count: "exact", head: true })
         .eq("app_user_email", caller.email)
@@ -91,7 +94,7 @@ Deno.serve(async (req) => {
     }
     const { endpoint, p256dh, auth, expirationTime } = checked.subscription;
 
-    const { error } = await supabase.from("push_subscriptions").upsert(
+    const { error } = await db.from("push_subscriptions").upsert(
       {
         app_user_email: caller.email,
         endpoint,
@@ -102,7 +105,7 @@ Deno.serve(async (req) => {
         last_failure_at: null,
         last_failure_reason: null,
       },
-      { onConflict: "app_user_email,endpoint" },
+      { onConflict: "app_user_email,endpoint,band_id" },
     );
 
     // Message fixe (BAR-21) : l'erreur Postgres peut citer l'endpoint ou l'e-mail.
@@ -120,7 +123,7 @@ Deno.serve(async (req) => {
     }
 
     // Toujours filtré par l'appelant ; sans endpoint, toutes ses lignes (comportement inchangé).
-    let query = supabase.from("push_subscriptions").delete().eq("app_user_email", caller.email);
+    let query = db.from("push_subscriptions").delete().eq("app_user_email", caller.email);
     if (parsedEndpoint.endpoint) {
       query = query.eq("endpoint", parsedEndpoint.endpoint);
     }

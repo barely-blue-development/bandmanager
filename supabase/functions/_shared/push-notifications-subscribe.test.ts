@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 type Row = Record<string, unknown>
 type Op = 'select' | 'upsert' | 'delete'
 
+// BAR-1172 : chaque ligne porte son groupe (un seul groupe ici).
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
 const ALICE = 'alice@groupe.test'
 const BOB = 'bob@groupe.test'
 const FCM = 'https://fcm.googleapis.com/fcm/send/alice-telephone:APA91bH-abc_DEF'
@@ -153,10 +155,12 @@ function silenceConsole() {
 beforeEach(async () => {
   state.db = {
     app_users: [
-      { email: ALICE, name: 'Alice', role: 'member', is_active: true },
-      { email: BOB, name: 'Bob', role: 'member', is_active: true },
+      { email: ALICE, name: 'Alice', role: 'member', is_active: true, band_id: BAND },
+      { email: BOB, name: 'Bob', role: 'member', is_active: true, band_id: BAND },
     ],
-    push_subscriptions: [{ id: 'sub-bob', app_user_email: BOB, endpoint: BOB_ENDPOINT, p256dh: P256DH, auth: AUTH }],
+    push_subscriptions: [
+      { id: 'sub-bob', app_user_email: BOB, endpoint: BOB_ENDPOINT, p256dh: P256DH, auth: AUTH, band_id: BAND },
+    ],
   }
   state.users = {
     'tok-alice': { id: 'uid-alice', email: ALICE, email_confirmed_at: '2026-01-01T00:00:00Z' },
@@ -224,7 +228,7 @@ describe('push-notifications subscribe : endpoint d’un service push de navigat
     expect(await res.json()).toEqual({ subscribed: true })
     const [write] = subscriptionQueries()
     expect(write.op).toBe('upsert')
-    expect(write.payload).toMatchObject({ app_user_email: ALICE, endpoint: FCM, p256dh: P256DH, auth: AUTH })
+    expect(write.payload).toMatchObject({ app_user_email: ALICE, endpoint: FCM, p256dh: P256DH, auth: AUTH, band_id: BAND })
     expect(state.db.push_subscriptions.filter((r) => r.app_user_email === ALICE)).toHaveLength(1)
   })
 
@@ -303,12 +307,16 @@ describe('push-notifications subscribe : endpoint d’un service push de navigat
 
 describe('push-notifications unsubscribe (BAR-858)', () => {
   it('endpoint de l’appelant → suppression filtrée par son e-mail et l’endpoint', async () => {
-    state.db.push_subscriptions.push({ id: 'sub-alice', app_user_email: ALICE, endpoint: FCM })
+    state.db.push_subscriptions.push({ id: 'sub-alice', app_user_email: ALICE, endpoint: FCM, band_id: BAND })
     const res = await call('tok-alice', { action: 'unsubscribe', endpoint: ` ${FCM} ` })
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ subscribed: false })
     expect(subscriptionQueries()).toEqual([
-      expect.objectContaining({ op: 'delete', filters: [['app_user_email', ALICE], ['endpoint', FCM]] }),
+      expect.objectContaining({
+        op: 'delete',
+        // BAR-1172 (G13) : groupe de l'appelant d'abord (client borné), puis son e-mail et l'endpoint.
+        filters: [['band_id', BAND], ['app_user_email', ALICE], ['endpoint', FCM]],
+      }),
     ])
     // La ligne de Bob reste intacte.
     expect(state.db.push_subscriptions.map((r) => r.id)).toEqual(['sub-bob'])

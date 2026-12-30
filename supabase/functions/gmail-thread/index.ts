@@ -8,6 +8,7 @@
 // - jeton Gmail lu dans integration_tokens via _shared/gmailToken.ts (plus
 //   de GMAIL_REFRESH_TOKEN) ;
 // - CORS limité aux origines autorisées ; threadId validé.
+// BAR-1172 (G14) : seul le jeton Gmail du groupe de l'appelant est utilisé.
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { corsHeadersFor, jsonResponse, requireMember } from '../_shared/auth.ts'
 import { GMAIL_NOT_CONNECTED, getGmailAccessToken, gmailOAuthEnv, type TokenStore } from '../_shared/gmailToken.ts'
@@ -157,7 +158,8 @@ Deno.serve(async (req: Request) => {
 
     // BAR-22 : jeton lu dans integration_tokens (source unique, écrite par
     // gmail-auth), avec le client service-role obtenu après requireMember().
-    const accessToken = await getGmailAccessToken(auth.admin as unknown as TokenStore, {
+    // BAR-1172 (G14) : jeton du groupe de l'appelant seulement (client borné au groupe).
+    const accessToken = await getGmailAccessToken(auth.db as unknown as TokenStore, {
       ...gmailOAuthEnv((k) => Deno.env.get(k)),
       timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS,
     })

@@ -167,20 +167,27 @@ const PROD_04_12 = {
 // BAR-1193 ; cff2e41c6cf9694e57c0fc95fe6dee21 sans lui). Appliquée sur la base
 // de test le 30/12/2026 à la même version (CLI) : md5 de pg_get_functiondef
 // identique au rejeu pour les quatre fonctions.
-// La base de test porte en plus 20261230180000_multi_groupe_drive_racines
-// (BAR-1172), pas encore dans dev : son empreinte relevée le 30/12/2026
-// (total e989341ba2345254078f638242613432) est exactement celle du rejeu de ce
-// dossier + 20261230180000.
+// Branche BAR-1172 (PR #182), relevée avant cette fusion : avec
+// 20261230180000_multi_groupe_drive_racines (table band_drive_roots, déclencheur
+// « un dossier, un seul groupe », drive_media_root_owners), tout change sauf
+// « types » ; total b2bac0e10f5f76c4a2a1df0d32b19336 (1421 objets) sur le rejeu
+// PGlite et sur la base de test, sans BAR-1193, BAR-921 ni BAR-1259 ; puis
+// e989341ba2345254078f638242613432 relevé sur la base de test par BAR-1193 avec
+// ses migrations et celles de BAR-921 et BAR-1259.
+// Fusion de dev (592cb5a) dans BAR-1172 le 30/12/2026 : rejeu PGlite du dossier
+// fusionné (20261230120000 à 20261230234500, dont 20261230180000) ; total
+// e989341ba2345254078f638242613432 (1425 objets), relevé identique composante par
+// composante sur la base de test le 30/12/2026 (mêmes versions appliquées).
 const BASE_TEST_08_12 = {
-  colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
-  contraintes: '9de857a480cf5a5ee611b1d0940fed99',
-  fonctions: '2dc10c08dc2cebd33d68996843f636a5',
-  index: 'cdbe3b086876bf9bce48e677fb1d2d37',
-  politiques: 'c597390c25fdeca22959058570dbfbab',
-  'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
-  triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
+  colonnes: '0c9789fcc0ba5079f4d753195e41c54e',
+  contraintes: '39fb2bd9a745a12e8b68c35c586aa591',
+  fonctions: 'af80d8a7cea62340cc14362da92a2650',
+  index: '1b1e4b6f0370771f901bdb21e208c4a3',
+  politiques: '97b50d1aee0e786b921f04008a3b7562',
+  'rls+droits tables': '8031bb3fbf465b033207cfa2c3ead926',
+  triggers: '24cad478b2a1d905d3d7cfc479347e24',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'f3860cf34c1b99937058450a2843d3e8',
+  total: 'e989341ba2345254078f638242613432',
 }
 
 async function baseVierge() {
