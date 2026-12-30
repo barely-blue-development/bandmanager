@@ -71,7 +71,8 @@ describe('src/fonts.css (BAR-1192)', () => {
 })
 
 describe('Google Fonts (BAR-1192)', () => {
-  const GOOGLE_FONTS = /fonts\.(googleapis|gstatic)\.com/i
+  // Points échappés acceptés : l'ancienne route de src/sw.ts était une regex (`fonts\.googleapis\.com`).
+  const GOOGLE_FONTS = /fonts\\?\.(googleapis|gstatic)\\?\.com/i
 
   function shippedFiles(dir: string): string[] {
     return readdirSync(join(ROOT, dir)).flatMap((name) => {
