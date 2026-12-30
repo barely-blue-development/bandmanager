@@ -632,11 +632,11 @@ npx playwright test e2e/profile.spec.ts --reporter=list
 
 - **Ne posez jamais `LD_LIBRARY_PATH` seul**, par exemple vers des bibliothèques extraites à la
   main dans `/tmp` par un autre run. Chromium démarre, mais sans aucune police. Il ignore alors
-  la saisie (`fill`, `type`, `press`) dans un champ tant que la police web Inter n'y est pas
-  appliquée : aucun événement `input`, la valeur ne change pas, et le test échoue 30 s plus tard,
-  par exemple sur un bouton « Enregistrer » resté désactivé. Les tests sans saisie passent : les
-  échecs ont l'air instables. C'est la cause de BAR-1019 (6 échecs sur `profile.spec.ts` en
-  local, alors que la CI était verte).
+  la saisie (`fill`, `type`, `press`) dans un champ, même avec les polices web de l'app (Inter et
+  Outfit, servies par l'app depuis BAR-1192) : aucun événement `input`, la valeur ne change pas, et
+  le test échoue 30 s plus tard, par exemple sur un bouton « Enregistrer » resté désactivé. Les
+  tests sans saisie passent : les échecs ont l'air instables. C'est la cause de BAR-1019 (6 échecs
+  sur `profile.spec.ts` en local, alors que la CI était verte).
 - `e2e/global-setup.ts` le vérifie avant les tests : sans police locale, le run s'arrête tout de
   suite avec ce rappel.
 - La CI n'est pas concernée : elle installe les dépendances système de Chromium, polices
