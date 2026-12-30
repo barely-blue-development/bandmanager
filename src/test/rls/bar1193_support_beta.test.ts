@@ -869,7 +869,7 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
       expect(await empreinte(db, TABLES, BAND.A)).toEqual(avant)
     })
 
-    it('appelée avec le JWT d’un membre (service_role ou postgres), elle n’écrit rien au journal du groupe et réussit', async () => {
+    it('appelée par postgres avec le JWT d’un membre, elle n’écrit rien au journal du groupe et réussit', async () => {
       await annulee(db, async () => {
         const r = await sous(db, { role: 'postgres', uid: U('A').admin }, `select * from public.supprimer_groupe('groupe-a')`)
         expect(r.ok, r.message ?? '').toBe(true)
