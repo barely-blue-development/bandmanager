@@ -465,8 +465,10 @@ describe('Anneau de focus du lot 6 : au clavier seulement (spec Susan §2.4 rév
     const user = userEvent.setup()
     render(<MentionsHarness />)
     await user.click(within(screen.getByRole('radiogroup', { name: 'Mention pour Le Ferrailleur' })).getByRole('radio', { name: 'Bien' }))
+    // Le passage à l'option suivante suit un délai, et le focus est posé dans un effet après le
+    // rendu : `findByRole` peut rendre la main avant cet effet sur un runner chargé (BAR-1307).
     const next = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
-    expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: false, preventScroll: true })
+    await waitFor(() => expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: false, preventScroll: true }))
   })
 
   it('Mentions : même parcours au clavier (Entrée), l’anneau est demandé', async () => {
@@ -475,7 +477,7 @@ describe('Anneau de focus du lot 6 : au clavier seulement (spec Susan §2.4 rév
     within(screen.getByRole('radiogroup', { name: 'Mention pour Le Ferrailleur' })).getByRole('radio', { name: 'Bien' }).focus()
     await user.keyboard('{Enter}')
     const next = await screen.findByRole('radiogroup', { name: 'Mention pour La Cave' })
-    expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: true, preventScroll: true })
+    await waitFor(() => expectScriptFocus(within(next).getByRole('radio', { name: 'Très bien' }), { focusVisible: true, preventScroll: true }))
   })
 
   it('Mentions : « Replier » puis la ligne repliée, au tap puis au clavier', async () => {
