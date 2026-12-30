@@ -1,7 +1,7 @@
 import { differenceInCalendarDays, parseISO } from 'date-fns'
 
 import { supabase } from '@/lib/supabase'
-import { e2eStorageGet, e2eStorageSet, e2eUuid, getE2EAppUser, isE2EMode } from '@/lib/e2e'
+import { E2E_BAND_ID, e2eStorageGet, e2eStorageSet, e2eUuid, getE2EAppUser, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type ConcertEquipment = Database['public']['Tables']['concert_equipment']['Row']
@@ -106,6 +106,7 @@ export async function upsertConcertEquipment(input: ConcertEquipmentInsert) {
 
     const nextItem: ConcertEquipment = {
       id: e2eUuid(),
+      band_id: E2E_BAND_ID,
       created_at: now,
       updated_at: now,
       status: (input.status ?? 'pending') as EquipmentCheckStatus,
@@ -200,6 +201,7 @@ export async function upsertConcertPreparation(input: ConcertPreparationInsert) 
 
     const nextItem: ConcertPreparation = {
       id: e2eUuid(),
+      band_id: E2E_BAND_ID,
       concert_id: input.concert_id,
       status: (input.status ?? 'not_started') as ConcertPreparationStatus,
       reminder_sent_3_days: input.reminder_sent_3_days ?? false,

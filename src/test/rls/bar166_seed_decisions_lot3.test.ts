@@ -12,6 +12,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 const SEED = read('supabase/tests/seed/decisions_lot3.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -36,6 +38,7 @@ beforeAll(async () => {
   db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
 }, 120_000)
 
 afterAll(async () => {

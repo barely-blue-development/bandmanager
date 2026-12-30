@@ -73,6 +73,7 @@ function element(
 ): PublicationElement {
   return {
     id: `e-${kind}`,
+    band_id: 'b1',
     decision_id: 'd1',
     version_id: 'v1',
     kind,

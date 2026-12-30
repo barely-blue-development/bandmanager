@@ -11,6 +11,7 @@ import type { PublicationElement } from '@/lib/publications'
 
 const caption: PublicationElement = {
   id: 'e-caption',
+  band_id: 'b1',
   decision_id: 'd1',
   version_id: 'v2',
   kind: 'caption',

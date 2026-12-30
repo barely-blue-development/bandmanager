@@ -6,7 +6,7 @@
  * empreinte, verdict figé à la publication.
  * Stocké avec les décisions E2E (même clé localStorage).
  */
-import { getE2EUser } from '@/lib/e2e'
+import { E2E_BAND_ID, getE2EUser } from '@/lib/e2e'
 import {
   e2eDecisionRow,
   e2eVersionRow,
@@ -84,6 +84,7 @@ function fingerprint(e: Partial<PublicationElement>): string {
 function row(decisionId: string, versionId: string, e: Partial<PublicationElement>): PublicationElement {
   const base: PublicationElement = {
     id: `${versionId}-${e.kind}-${e.position ?? 1}`,
+    band_id: E2E_BAND_ID,
     decision_id: decisionId,
     version_id: versionId,
     kind: 'caption',
@@ -157,6 +158,7 @@ function vote(
 ): ElementVote {
   return {
     id: `${el.id}-${member.uid}`,
+    band_id: E2E_BAND_ID,
     decision_id: el.decision_id,
     version_id: el.version_id,
     element_id: el.id,

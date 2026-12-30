@@ -42,6 +42,7 @@ export type Database = {
       activity_log: {
         Row: {
           actor_uid: string | null
+          band_id: string
           changed_fields: string[] | null
           entity_id: string | null
           entity_type: string | null
@@ -55,6 +56,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           actor_uid?: string | null
+          band_id?: string
           changed_fields?: string[] | null
           entity_id?: string | null
           entity_type?: string | null
@@ -67,6 +69,7 @@ export type Database = {
         }
         Update: {
           actor_uid?: string | null
+          band_id?: string
           changed_fields?: string[] | null
           entity_id?: string | null
           entity_type?: string | null
@@ -77,26 +80,45 @@ export type Database = {
           module?: string
           occurred_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "activity_log_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       app_settings: {
         Row: {
+          band_id: string
           key: string
           updated_at: string
           value: string
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           key: string
           updated_at?: string
           value: string
         }
         Update: {
+          band_id?: string
           key?: string
           updated_at?: string
           value?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "app_settings_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       app_user_identities: {
         Row: {
@@ -136,6 +158,7 @@ export type Database = {
       }
       app_users: {
         Row: {
+          band_id: string
           color: string | null
           created_at: string | null
           email: string
@@ -148,6 +171,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           color?: string | null
           created_at?: string | null
           email: string
@@ -159,6 +183,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           color?: string | null
           created_at?: string | null
           email?: string
@@ -169,11 +194,42 @@ export type Database = {
           role?: Database["public"]["Enums"]["user_role"] | null
           updated_at?: string | null
         }
+        Relationships: [
+          {
+            foreignKeyName: "app_users_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bands: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          slug: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          slug: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          slug?: string
+        }
         Relationships: []
       }
       concert_captation: {
         Row: {
           amount: number | null
+          band_id: string
           concert_id: string
           contact_email: string | null
           contact_id: string | null
@@ -191,6 +247,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount?: number | null
+          band_id?: string
           concert_id: string
           contact_email?: string | null
           contact_id?: string | null
@@ -207,6 +264,7 @@ export type Database = {
         }
         Update: {
           amount?: number | null
+          band_id?: string
           concert_id?: string
           contact_email?: string | null
           contact_id?: string | null
@@ -223,37 +281,45 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_captation_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_captation_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concert_captation_contact_id_fkey"
-            columns: ["contact_id"]
+            columns: ["contact_id", "band_id"]
             isOneToOne: false
             referencedRelation: "contacts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concert_captation_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "concert_captation_transaction_id_fkey"
-            columns: ["transaction_id"]
+            columns: ["transaction_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concert_transactions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_contacts: {
         Row: {
+          band_id: string
           concert_id: string
           contact_id: string
           created_at: string
@@ -262,6 +328,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           concert_id: string
           contact_id: string
           created_at?: string
@@ -269,6 +336,7 @@ export type Database = {
           is_primary?: boolean
         }
         Update: {
+          band_id?: string
           concert_id?: string
           contact_id?: string
           created_at?: string
@@ -277,23 +345,31 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "concert_contacts_concert_id_fkey"
-            columns: ["concert_id"]
+            foreignKeyName: "concert_contacts_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "concerts"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "concert_contacts_concert_id_fkey"
+            columns: ["concert_id", "band_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "concert_contacts_contact_id_fkey"
-            columns: ["contact_id"]
+            columns: ["contact_id", "band_id"]
             isOneToOne: false
             referencedRelation: "contacts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_equipment: {
         Row: {
+          band_id: string
           checked_at: string | null
           checked_by: string | null
           concert_id: string
@@ -307,6 +383,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           checked_at?: string | null
           checked_by?: string | null
           concert_id: string
@@ -319,6 +396,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           checked_at?: string | null
           checked_by?: string | null
           concert_id?: string
@@ -332,31 +410,39 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_equipment_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_equipment_checked_by_fkey"
-            columns: ["checked_by"]
+            columns: ["checked_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "concert_equipment_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concert_equipment_equipment_id_fkey"
-            columns: ["equipment_id"]
+            columns: ["equipment_id", "band_id"]
             isOneToOne: false
             referencedRelation: "equipment"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_incomes: {
         Row: {
           amount: number
+          band_id: string
           category: Database["public"]["Enums"]["concert_income_category"]
           collected_by: string | null
           concert_id: string
@@ -369,6 +455,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount?: number
+          band_id?: string
           category: Database["public"]["Enums"]["concert_income_category"]
           collected_by?: string | null
           concert_id: string
@@ -380,6 +467,7 @@ export type Database = {
         }
         Update: {
           amount?: number
+          band_id?: string
           category?: Database["public"]["Enums"]["concert_income_category"]
           collected_by?: string | null
           concert_id?: string
@@ -391,24 +479,32 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_incomes_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_incomes_collected_by_fkey"
-            columns: ["collected_by"]
+            columns: ["collected_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "concert_incomes_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_lineup: {
         Row: {
           artist_name: string
+          band_id: string
           concert_id: string
           created_at: string | null
           created_by: string | null
@@ -428,6 +524,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           artist_name: string
+          band_id?: string
           concert_id: string
           created_at?: string | null
           created_by?: string | null
@@ -446,6 +543,7 @@ export type Database = {
         }
         Update: {
           artist_name?: string
+          band_id?: string
           concert_id?: string
           created_at?: string | null
           created_by?: string | null
@@ -464,18 +562,25 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "concert_lineup_concert_id_fkey"
-            columns: ["concert_id"]
+            foreignKeyName: "concert_lineup_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "concerts"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "concert_lineup_concert_id_fkey"
+            columns: ["concert_id", "band_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "concert_lineup_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
@@ -483,6 +588,7 @@ export type Database = {
         Row: {
           access_code: string | null
           address: string | null
+          band_id: string
           concert_id: string
           created_at: string | null
           created_by: string | null
@@ -500,6 +606,7 @@ export type Database = {
         Insert: {
           access_code?: string | null
           address?: string | null
+          band_id?: string
           concert_id: string
           created_at?: string | null
           created_by?: string | null
@@ -516,6 +623,7 @@ export type Database = {
         Update: {
           access_code?: string | null
           address?: string | null
+          band_id?: string
           concert_id?: string
           created_at?: string | null
           created_by?: string | null
@@ -531,30 +639,38 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_parking_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_parking_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: true
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concert_parking_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "concert_parking_transaction_id_fkey"
-            columns: ["transaction_id"]
+            columns: ["transaction_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concert_transactions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_preparation: {
         Row: {
+          band_id: string
           completed_at: string | null
           concert_id: string
           created_at: string | null
@@ -566,6 +682,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           completed_at?: string | null
           concert_id: string
           created_at?: string | null
@@ -576,6 +693,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           completed_at?: string | null
           concert_id?: string
           created_at?: string | null
@@ -587,16 +705,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_preparation_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_preparation_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: true
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concert_preparation_member_statuses: {
         Row: {
+          band_id: string
           completed_at: string | null
           concert_id: string
           created_at: string
@@ -609,6 +735,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           completed_at?: string | null
           concert_id: string
           created_at?: string
@@ -620,6 +747,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          band_id?: string
           completed_at?: string | null
           concert_id?: string
           created_at?: string
@@ -632,24 +760,32 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "concert_preparation_member_statuses_concert_id_fkey"
-            columns: ["concert_id"]
+            foreignKeyName: "concert_preparation_member_statuses_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "concerts"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "concert_preparation_member_statuses_concert_id_fkey"
+            columns: ["concert_id", "band_id"]
+            isOneToOne: false
+            referencedRelation: "concerts"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "concert_preparation_member_statuses_member_email_fkey"
-            columns: ["member_email"]
+            columns: ["member_email", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       concert_transactions: {
         Row: {
           amount: number
+          band_id: string
           beneficiary: string
           beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
           concert_id: string
@@ -667,6 +803,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           amount?: number
+          band_id?: string
           beneficiary: string
           beneficiary_type: Database["public"]["Enums"]["transaction_party_type"]
           concert_id: string
@@ -683,6 +820,7 @@ export type Database = {
         }
         Update: {
           amount?: number
+          band_id?: string
           beneficiary?: string
           beneficiary_type?: Database["public"]["Enums"]["transaction_party_type"]
           concert_id?: string
@@ -699,16 +837,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concert_transactions_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concert_transactions_concert_id_fkey"
-            columns: ["concert_id"]
+            columns: ["concert_id", "band_id"]
             isOneToOne: false
             referencedRelation: "concerts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       concerts: {
         Row: {
+          band_id: string
           cachet: number | null
           concert_start_time: string | null
           contact_id: string | null
@@ -729,6 +875,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           cachet?: number | null
           concert_start_time?: string | null
           contact_id?: string | null
@@ -748,6 +895,7 @@ export type Database = {
           venue_id?: string | null
         }
         Update: {
+          band_id?: string
           cachet?: number | null
           concert_start_time?: string | null
           contact_id?: string | null
@@ -768,37 +916,45 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "concerts_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "concerts_contact_id_fkey"
-            columns: ["contact_id"]
+            columns: ["contact_id", "band_id"]
             isOneToOne: false
             referencedRelation: "contacts"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concerts_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "concerts_setlist_id_fkey"
-            columns: ["setlist_id"]
+            columns: ["setlist_id", "band_id"]
             isOneToOne: false
             referencedRelation: "setlists"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "concerts_venue_id_fkey"
-            columns: ["venue_id"]
+            columns: ["venue_id", "band_id"]
             isOneToOne: false
             referencedRelation: "venues"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       contact_roles: {
         Row: {
+          band_id: string
           created_at: string
           id: string
           label: string
@@ -806,21 +962,32 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string
           id?: string
           label: string
           sort_order?: number
         }
         Update: {
+          band_id?: string
           created_at?: string
           id?: string
           label?: string
           sort_order?: number
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "contact_roles_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       contacts: {
         Row: {
+          band_id: string
           created_at: string | null
           created_by: string | null
           email: string | null
@@ -835,6 +1002,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           email?: string | null
@@ -848,6 +1016,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           email?: string | null
@@ -862,16 +1031,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "contacts_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "contacts_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       custom_dictionary: {
         Row: {
+          band_id: string
           created_at: string | null
           updated_at: string | null
           user_id: string
@@ -879,12 +1056,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string | null
           updated_at?: string | null
           user_id: string
           word: string
         }
         Update: {
+          band_id?: string
           created_at?: string | null
           updated_at?: string | null
           user_id?: string
@@ -892,16 +1071,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "custom_dictionary_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "custom_dictionary_user_id_fkey"
-            columns: ["user_id"]
+            columns: ["user_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       decision_comments: {
         Row: {
+          band_id: string
           content: string
           created_at: string
           decision_id: string
@@ -913,6 +1100,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           content: string
           created_at?: string
           decision_id: string
@@ -923,6 +1111,7 @@ export type Database = {
           version_id?: string | null
         }
         Update: {
+          band_id?: string
           content?: string
           created_at?: string
           decision_id?: string
@@ -934,58 +1123,38 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_comments_decision_id_fkey"
-            columns: ["decision_id"]
+            foreignKeyName: "decision_comments_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_comments_decision_id_fkey"
-            columns: ["decision_id"]
+            columns: ["decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "decision_comments_element_fkey"
-            columns: ["element_id", "version_id", "decision_id"]
+            columns: ["element_id", "version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_elements"
-            referencedColumns: ["id", "version_id", "decision_id"]
+            referencedColumns: ["id", "version_id", "decision_id", "band_id"]
           },
           {
             foreignKeyName: "decision_comments_version_id_fkey"
-            columns: ["version_id"]
-            isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id"]
-          },
-          {
-            foreignKeyName: "decision_comments_version_id_fkey"
-            columns: ["version_id"]
-            isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["draft_version_id"]
-          },
-          {
-            foreignKeyName: "decision_comments_version_id_fkey"
-            columns: ["version_id"]
-            isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["version_id"]
-          },
-          {
-            foreignKeyName: "decision_comments_version_id_fkey"
-            columns: ["version_id"]
+            columns: ["version_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       decision_element_votes: {
         Row: {
+          band_id: string
           carried_from: string | null
           comment: string | null
           created_at: string
@@ -1000,6 +1169,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           carried_from?: string | null
           comment?: string | null
           created_at?: string
@@ -1013,6 +1183,7 @@ export type Database = {
           voter_email: string
         }
         Update: {
+          band_id?: string
           carried_from?: string | null
           comment?: string | null
           created_at?: string
@@ -1027,23 +1198,38 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_element_votes_carried_from_fkey"
-            columns: ["carried_from"]
+            foreignKeyName: "decision_element_votes_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_element_votes"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "decision_element_votes_carried_from_fkey"
+            columns: ["carried_from", "band_id"]
+            isOneToOne: false
+            referencedRelation: "decision_element_votes"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "decision_element_votes_element_fkey"
-            columns: ["element_id", "version_id", "decision_id"]
+            columns: ["element_id", "version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_elements"
-            referencedColumns: ["id", "version_id", "decision_id"]
+            referencedColumns: ["id", "version_id", "decision_id", "band_id"]
+          },
+          {
+            foreignKeyName: "decision_element_votes_voter_email_fkey"
+            columns: ["voter_email", "band_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       decision_elements: {
         Row: {
+          band_id: string
           caption: string | null
           created_at: string
           decision_id: string
@@ -1068,6 +1254,7 @@ export type Database = {
         }
         ComputedFields: "decision_element_fingerprint"
         Insert: {
+          band_id?: string
           caption?: string | null
           created_at?: string
           decision_id: string
@@ -1090,6 +1277,7 @@ export type Database = {
           version_id: string
         }
         Update: {
+          band_id?: string
           caption?: string | null
           created_at?: string
           decision_id?: string
@@ -1113,23 +1301,24 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_elements_version_fkey"
-            columns: ["version_id", "decision_id"]
+            foreignKeyName: "decision_elements_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id", "decision_id"]
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_elements_version_fkey"
-            columns: ["version_id", "decision_id"]
+            columns: ["version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id", "decision_id"]
+            referencedColumns: ["id", "decision_id", "band_id"]
           },
         ]
       }
       decision_options: {
         Row: {
+          band_id: string
           created_at: string
           date_at: string | null
           decision_id: string
@@ -1140,6 +1329,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string
           date_at?: string | null
           decision_id: string
@@ -1149,6 +1339,7 @@ export type Database = {
           version_id: string
         }
         Update: {
+          band_id?: string
           created_at?: string
           date_at?: string | null
           decision_id?: string
@@ -1159,52 +1350,62 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_options_version_fkey"
-            columns: ["version_id", "decision_id"]
+            foreignKeyName: "decision_options_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id", "decision_id"]
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_options_version_fkey"
-            columns: ["version_id", "decision_id"]
+            columns: ["version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id", "decision_id"]
+            referencedColumns: ["id", "decision_id", "band_id"]
           },
         ]
       }
       decision_participations: {
         Row: {
+          band_id: string
           created_at: string
           decision_id: string
           voter_email: string
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string
           decision_id: string
           voter_email: string
         }
         Update: {
+          band_id?: string
           created_at?: string
           decision_id?: string
           voter_email?: string
         }
         Relationships: [
           {
-            foreignKeyName: "decision_participations_decision_id_fkey"
-            columns: ["decision_id"]
+            foreignKeyName: "decision_participations_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_participations_decision_id_fkey"
-            columns: ["decision_id"]
+            columns: ["decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
+          },
+          {
+            foreignKeyName: "decision_participations_voter_email_fkey"
+            columns: ["voter_email", "band_id"]
+            isOneToOne: false
+            referencedRelation: "app_users"
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
@@ -1213,6 +1414,7 @@ export type Database = {
           action: string
           ballots_inserted: string[]
           ballots_updated: string[]
+          band_id: string
           decision_id: string
           latest_version_id: string | null
           migrated_at: string
@@ -1223,6 +1425,7 @@ export type Database = {
           action: string
           ballots_inserted?: string[]
           ballots_updated?: string[]
+          band_id?: string
           decision_id: string
           latest_version_id?: string | null
           migrated_at?: string
@@ -1232,6 +1435,7 @@ export type Database = {
           action?: string
           ballots_inserted?: string[]
           ballots_updated?: string[]
+          band_id?: string
           decision_id?: string
           latest_version_id?: string | null
           migrated_at?: string
@@ -1239,24 +1443,25 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_reprise_dates_lot3_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: true
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
+            foreignKeyName: "decision_reprise_dates_lot3_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_reprise_dates_lot3_decision_id_fkey"
-            columns: ["decision_id"]
+            columns: ["decision_id", "band_id"]
             isOneToOne: true
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       decision_reprise_publications_lot4: {
         Row: {
           action: string
+          band_id: string
           decision_id: string
           elements_created: string[]
           latest_version_id: string | null
@@ -1267,6 +1472,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           action: string
+          band_id?: string
           decision_id: string
           elements_created?: string[]
           latest_version_id?: string | null
@@ -1276,6 +1482,7 @@ export type Database = {
         }
         Update: {
           action?: string
+          band_id?: string
           decision_id?: string
           elements_created?: string[]
           latest_version_id?: string | null
@@ -1285,24 +1492,25 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_reprise_publications_lot4_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: true
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
+            foreignKeyName: "decision_reprise_publications_lot4_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_reprise_publications_lot4_decision_id_fkey"
-            columns: ["decision_id"]
+            columns: ["decision_id", "band_id"]
             isOneToOne: true
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       decision_results: {
         Row: {
           active_members_count: number
+          band_id: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by: string | null
@@ -1321,6 +1529,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           active_members_count: number
+          band_id?: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by?: string | null
@@ -1338,6 +1547,7 @@ export type Database = {
         }
         Update: {
           active_members_count?: number
+          band_id?: string
           close_reason?: Database["public"]["Enums"]["decision_close_reason"]
           closed_at?: string
           closed_by?: string | null
@@ -1355,37 +1565,31 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_results_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: true
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
-          },
-          {
-            foreignKeyName: "decision_results_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: true
-            referencedRelation: "decisions"
+            foreignKeyName: "decision_results_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "decision_results_version_fkey"
-            columns: ["version_id", "decision_id"]
-            isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id", "decision_id"]
+            foreignKeyName: "decision_results_decision_id_fkey"
+            columns: ["decision_id", "band_id"]
+            isOneToOne: true
+            referencedRelation: "decisions"
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "decision_results_version_fkey"
-            columns: ["version_id", "decision_id"]
+            columns: ["version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id", "decision_id"]
+            referencedColumns: ["id", "decision_id", "band_id"]
           },
         ]
       }
       decision_versions: {
         Row: {
+          band_id: string
           content_text: string | null
           content_urls: Json | null
           created_at: string
@@ -1409,6 +1613,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           content_text?: string | null
           content_urls?: Json | null
           created_at?: string
@@ -1431,6 +1636,7 @@ export type Database = {
           version_number: number
         }
         Update: {
+          band_id?: string
           content_text?: string | null
           content_urls?: Json | null
           created_at?: string
@@ -1454,23 +1660,24 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_versions_decision_id_fkey"
-            columns: ["decision_id"]
+            foreignKeyName: "decision_versions_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "decision_versions_decision_id_fkey"
-            columns: ["decision_id"]
+            columns: ["decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decisions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       decision_votes: {
         Row: {
+          band_id: string
           choice: Json | null
           created_at: string
           decision_id: string
@@ -1483,6 +1690,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           choice?: Json | null
           created_at?: string
           decision_id: string
@@ -1494,6 +1702,7 @@ export type Database = {
           voter_email?: string | null
         }
         Update: {
+          band_id?: string
           choice?: Json | null
           created_at?: string
           decision_id?: string
@@ -1506,32 +1715,25 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "decision_votes_decision_id_fkey"
-            columns: ["decision_id"]
+            foreignKeyName: "decision_votes_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
-          },
-          {
-            foreignKeyName: "decision_votes_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: false
-            referencedRelation: "decisions"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
-            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
-            columns: ["version_id", "decision_id"]
+            foreignKeyName: "decision_votes_decision_id_fkey"
+            columns: ["decision_id", "band_id"]
             isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id", "decision_id"]
+            referencedRelation: "decisions"
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "decision_votes_version_id_decision_id_fkey"
-            columns: ["version_id", "decision_id"]
+            columns: ["version_id", "decision_id", "band_id"]
             isOneToOne: false
             referencedRelation: "decision_versions"
-            referencedColumns: ["id", "decision_id"]
+            referencedColumns: ["id", "decision_id", "band_id"]
           },
         ]
       }
@@ -1539,6 +1741,7 @@ export type Database = {
         Row: {
           allow_multiple: boolean
           auto_close_when_all_voted: boolean
+          band_id: string
           client_request_id: string | null
           created_at: string
           created_by: string | null
@@ -1559,6 +1762,7 @@ export type Database = {
         Insert: {
           allow_multiple?: boolean
           auto_close_when_all_voted?: boolean
+          band_id?: string
           client_request_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1578,6 +1782,7 @@ export type Database = {
         Update: {
           allow_multiple?: boolean
           auto_close_when_all_voted?: boolean
+          band_id?: string
           client_request_id?: string | null
           created_at?: string
           created_by?: string | null
@@ -1594,10 +1799,19 @@ export type Database = {
           updated_at?: string
           vote_system?: Database["public"]["Enums"]["decision_vote_system"]
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "decisions_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       drive_file_revisions: {
         Row: {
+          band_id: string
           changed_at: string | null
           drive_file_id: string
           mime_type: string | null
@@ -1606,6 +1820,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           changed_at?: string | null
           drive_file_id: string
           mime_type?: string | null
@@ -1613,16 +1828,26 @@ export type Database = {
           revision?: string | null
         }
         Update: {
+          band_id?: string
           changed_at?: string | null
           drive_file_id?: string
           mime_type?: string | null
           observed_at?: string
           revision?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "drive_file_revisions_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       equipment: {
         Row: {
+          band_id: string
           category: Database["public"]["Enums"]["equipment_category"] | null
           created_at: string | null
           created_by: string | null
@@ -1641,6 +1866,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           category?: Database["public"]["Enums"]["equipment_category"] | null
           created_at?: string | null
           created_by?: string | null
@@ -1660,6 +1886,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           category?: Database["public"]["Enums"]["equipment_category"] | null
           created_at?: string | null
           created_by?: string | null
@@ -1680,30 +1907,38 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "equipment_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "equipment_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "equipment_owner_id_fkey"
-            columns: ["owner_id"]
+            columns: ["owner_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "equipment_stored_at_user_id_fkey"
-            columns: ["stored_at_user_id"]
+            columns: ["stored_at_user_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       gmail_threads: {
         Row: {
+          band_id: string
           contact_email: string | null
           created_at: string | null
           id: string
@@ -1717,6 +1952,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           contact_email?: string | null
           created_at?: string | null
           id?: string
@@ -1729,6 +1965,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           contact_email?: string | null
           created_at?: string | null
           id?: string
@@ -1740,11 +1977,20 @@ export type Database = {
           thread_id?: string
           updated_at?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "gmail_threads_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       integration_tokens: {
         Row: {
           access_token: string | null
+          band_id: string
           expires_at: number | null
           refresh_token: string | null
           service: string
@@ -1753,6 +1999,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           access_token?: string | null
+          band_id?: string
           expires_at?: number | null
           refresh_token?: string | null
           service: string
@@ -1760,15 +2007,25 @@ export type Database = {
         }
         Update: {
           access_token?: string | null
+          band_id?: string
           expires_at?: number | null
           refresh_token?: string | null
           service?: string
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "integration_tokens_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       publication_comments: {
         Row: {
+          band_id: string
           comment: string
           created_at: string | null
           element_id: string | null
@@ -1783,6 +2040,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           comment: string
           created_at?: string | null
           element_id?: string | null
@@ -1796,6 +2054,7 @@ export type Database = {
           version_id: string
         }
         Update: {
+          band_id?: string
           comment?: string
           created_at?: string | null
           element_id?: string | null
@@ -1810,30 +2069,38 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "publication_comments_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "publication_comments_parent_comment_id_fkey"
-            columns: ["parent_comment_id"]
+            columns: ["parent_comment_id", "band_id"]
             isOneToOne: false
             referencedRelation: "publication_comments"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "publication_comments_user_id_fkey"
-            columns: ["user_id"]
+            columns: ["user_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "publication_comments_version_id_fkey"
-            columns: ["version_id"]
+            columns: ["version_id", "band_id"]
             isOneToOne: false
             referencedRelation: "publication_versions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       publication_media: {
         Row: {
+          band_id: string
           created_at: string | null
           duration: number | null
           file_name: string | null
@@ -1849,6 +2116,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string | null
           duration?: number | null
           file_name?: string | null
@@ -1863,6 +2131,7 @@ export type Database = {
           version_id: string
         }
         Update: {
+          band_id?: string
           created_at?: string | null
           duration?: number | null
           file_name?: string | null
@@ -1878,16 +2147,24 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "publication_media_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "publication_media_version_id_fkey"
-            columns: ["version_id"]
+            columns: ["version_id", "band_id"]
             isOneToOne: false
             referencedRelation: "publication_versions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       publication_versions: {
         Row: {
+          band_id: string
           created_at: string | null
           created_by: string | null
           description: string | null
@@ -1901,6 +2178,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           description?: string | null
@@ -1913,6 +2191,7 @@ export type Database = {
           version_number: number
         }
         Update: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           description?: string | null
@@ -1926,30 +2205,38 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "publication_versions_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "publication_versions_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
           {
             foreignKeyName: "publication_versions_previous_version_id_fkey"
-            columns: ["previous_version_id"]
+            columns: ["previous_version_id", "band_id"]
             isOneToOne: false
             referencedRelation: "publication_versions"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
           {
             foreignKeyName: "publication_versions_publication_id_fkey"
-            columns: ["publication_id"]
+            columns: ["publication_id", "band_id"]
             isOneToOne: false
             referencedRelation: "publications"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       publication_votes: {
         Row: {
+          band_id: string
           card_id: string
           comment: string | null
           item_id: string
@@ -1959,6 +2246,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           card_id: string
           comment?: string | null
           item_id: string
@@ -1967,6 +2255,7 @@ export type Database = {
           vote?: number | null
         }
         Update: {
+          band_id?: string
           card_id?: string
           comment?: string | null
           item_id?: string
@@ -1976,17 +2265,25 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "publication_votes_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "publication_votes_user_id_fkey"
-            columns: ["user_id"]
+            columns: ["user_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       publications: {
         Row: {
           author_id: string | null
+          band_id: string
           created_at: string | null
           current_version: number | null
           id: string
@@ -2000,6 +2297,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           author_id?: string | null
+          band_id?: string
           created_at?: string | null
           current_version?: number | null
           id?: string
@@ -2012,6 +2310,7 @@ export type Database = {
         }
         Update: {
           author_id?: string | null
+          band_id?: string
           created_at?: string | null
           current_version?: number | null
           id?: string
@@ -2025,10 +2324,17 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "publications_author_id_fkey"
-            columns: ["author_id"]
+            columns: ["author_id", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
+          },
+          {
+            foreignKeyName: "publications_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -2036,6 +2342,7 @@ export type Database = {
         Row: {
           app_user_email: string
           auth: string
+          band_id: string
           created_at: string
           endpoint: string
           expiration_time: string | null
@@ -2051,6 +2358,7 @@ export type Database = {
         Insert: {
           app_user_email: string
           auth: string
+          band_id?: string
           created_at?: string
           endpoint: string
           expiration_time?: string | null
@@ -2065,6 +2373,7 @@ export type Database = {
         Update: {
           app_user_email?: string
           auth?: string
+          band_id?: string
           created_at?: string
           endpoint?: string
           expiration_time?: string | null
@@ -2079,15 +2388,23 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "push_subscriptions_app_user_email_fkey"
-            columns: ["app_user_email"]
+            columns: ["app_user_email", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
+          },
+          {
+            foreignKeyName: "push_subscriptions_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
           },
         ]
       }
       setlist_songs: {
         Row: {
+          band_id: string
           id: string
           order_index: number
           setlist_id: string
@@ -2095,12 +2412,14 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           id?: string
           order_index: number
           setlist_id: string
           song_id: string
         }
         Update: {
+          band_id?: string
           id?: string
           order_index?: number
           setlist_id?: string
@@ -2108,23 +2427,31 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "setlist_songs_setlist_id_fkey"
-            columns: ["setlist_id"]
+            foreignKeyName: "setlist_songs_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "setlists"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "setlist_songs_setlist_id_fkey"
+            columns: ["setlist_id", "band_id"]
+            isOneToOne: false
+            referencedRelation: "setlists"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "setlist_songs_song_id_fkey"
-            columns: ["song_id"]
+            columns: ["song_id", "band_id"]
             isOneToOne: false
             referencedRelation: "songs"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       setlists: {
         Row: {
+          band_id: string
           created_at: string | null
           created_by: string | null
           duration_minutes: number | null
@@ -2134,6 +2461,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           duration_minutes?: number | null
@@ -2142,6 +2470,7 @@ export type Database = {
           updated_at?: string | null
         }
         Update: {
+          band_id?: string
           created_at?: string | null
           created_by?: string | null
           duration_minutes?: number | null
@@ -2151,17 +2480,25 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "setlists_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "setlists_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
       songs: {
         Row: {
           artist: string | null
+          band_id: string
           created_at: string | null
           duration_minutes: number | null
           id: string
@@ -2170,6 +2507,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           artist?: string | null
+          band_id?: string
           created_at?: string | null
           duration_minutes?: number | null
           id?: string
@@ -2177,15 +2515,25 @@ export type Database = {
         }
         Update: {
           artist?: string | null
+          band_id?: string
           created_at?: string | null
           duration_minutes?: number | null
           id?: string
           title?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "songs_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       venue_contacts: {
         Row: {
+          band_id: string
           contact_id: string
           created_at: string | null
           id: string
@@ -2194,6 +2542,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          band_id?: string
           contact_id: string
           created_at?: string | null
           id?: string
@@ -2201,6 +2550,7 @@ export type Database = {
           venue_id: string
         }
         Update: {
+          band_id?: string
           contact_id?: string
           created_at?: string | null
           id?: string
@@ -2209,24 +2559,32 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "venue_contacts_contact_id_fkey"
-            columns: ["contact_id"]
+            foreignKeyName: "venue_contacts_band_id_fkey"
+            columns: ["band_id"]
             isOneToOne: false
-            referencedRelation: "contacts"
+            referencedRelation: "bands"
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "venue_contacts_contact_id_fkey"
+            columns: ["contact_id", "band_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id", "band_id"]
+          },
+          {
             foreignKeyName: "venue_contacts_venue_id_fkey"
-            columns: ["venue_id"]
+            columns: ["venue_id", "band_id"]
             isOneToOne: false
             referencedRelation: "venues"
-            referencedColumns: ["id"]
+            referencedColumns: ["id", "band_id"]
           },
         ]
       }
       venues: {
         Row: {
           address: string | null
+          band_id: string
           capacity: number | null
           city: string | null
           closing_time: string | null
@@ -2250,6 +2608,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           address?: string | null
+          band_id?: string
           capacity?: number | null
           city?: string | null
           closing_time?: string | null
@@ -2272,6 +2631,7 @@ export type Database = {
         }
         Update: {
           address?: string | null
+          band_id?: string
           capacity?: number | null
           city?: string | null
           closing_time?: string | null
@@ -2294,11 +2654,18 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "venues_band_id_fkey"
+            columns: ["band_id"]
+            isOneToOne: false
+            referencedRelation: "bands"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "venues_created_by_fkey"
-            columns: ["created_by"]
+            columns: ["created_by", "band_id"]
             isOneToOne: false
             referencedRelation: "app_users"
-            referencedColumns: ["email"]
+            referencedColumns: ["email", "band_id"]
           },
         ]
       }
@@ -2339,36 +2706,7 @@ export type Database = {
           vote?: Database["public"]["Enums"]["decision_vote_value"] | null
           voter_email?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "decision_votes_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
-          },
-          {
-            foreignKeyName: "decision_votes_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: false
-            referencedRelation: "decisions"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
-            columns: ["version_id", "decision_id"]
-            isOneToOne: false
-            referencedRelation: "decision_element_states"
-            referencedColumns: ["version_id", "decision_id"]
-          },
-          {
-            foreignKeyName: "decision_votes_version_id_decision_id_fkey"
-            columns: ["version_id", "decision_id"]
-            isOneToOne: false
-            referencedRelation: "decision_versions"
-            referencedColumns: ["id", "decision_id"]
-          },
-        ]
+        Relationships: []
       }
       decision_element_states: {
         Row: {
@@ -2389,22 +2727,7 @@ export type Database = {
           voters_expected: number | null
         }
         ComputedFields: never
-        Relationships: [
-          {
-            foreignKeyName: "decision_versions_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: false
-            referencedRelation: "decision_publication_states"
-            referencedColumns: ["decision_id"]
-          },
-          {
-            foreignKeyName: "decision_versions_decision_id_fkey"
-            columns: ["decision_id"]
-            isOneToOne: false
-            referencedRelation: "decisions"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       decision_publication_states: {
         Row: {
@@ -2449,6 +2772,7 @@ export type Database = {
         }
         Returns: {
           actor_uid: string | null
+          band_id: string
           changed_fields: string[] | null
           entity_id: string | null
           entity_type: string | null
@@ -2469,6 +2793,7 @@ export type Database = {
       add_decision_version: {
         Args: { p_decision_id: string; p_version?: Json }
         Returns: {
+          band_id: string
           content_text: string | null
           content_urls: Json | null
           created_at: string
@@ -2505,6 +2830,7 @@ export type Database = {
         Args: { p_decision_id: string; p_version_id: string }
         Returns: number
       }
+      band_public_name: { Args: { p_slug: string }; Returns: string }
       cast_anonymous_ballot: {
         Args: { p_ballot: Json; p_decision_id: string; p_version_id: string }
         Returns: undefined
@@ -2512,6 +2838,7 @@ export type Database = {
       cast_decision_ballot: {
         Args: { p_choice: Json; p_decision_id: string; p_version_id: string }
         Returns: {
+          band_id: string
           choice: Json | null
           created_at: string
           decision_id: string
@@ -2537,6 +2864,7 @@ export type Database = {
           p_vote: Database["public"]["Enums"]["decision_vote_value"]
         }
         Returns: {
+          band_id: string
           choice: Json | null
           created_at: string
           decision_id: string
@@ -2563,6 +2891,7 @@ export type Database = {
           p_version_id: string
         }
         Returns: {
+          band_id: string
           carried_from: string | null
           comment: string | null
           created_at: string
@@ -2586,6 +2915,7 @@ export type Database = {
         Args: { p_decision_id: string }
         Returns: {
           active_members_count: number
+          band_id: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by: string | null
@@ -2639,6 +2969,7 @@ export type Database = {
         Returns: {
           allow_multiple: boolean
           auto_close_when_all_voted: boolean
+          band_id: string
           client_request_id: string | null
           created_at: string
           created_by: string | null
@@ -2662,6 +2993,7 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      current_band_id: { Args: Record<PropertyKey, never>; Returns: string }
       decision_all_voted: { Args: { p_version_id: string }; Returns: boolean }
       decision_ballot_complete: {
         Args: {
@@ -2700,6 +3032,7 @@ export type Database = {
       }
       decision_element_content_changed: {
         Args: {
+          p_band_id: string
           p_created_at: string
           p_drive_file_id: string
           p_drive_revision: string
@@ -2717,6 +3050,7 @@ export type Database = {
       }
       decision_element_media_type_invalid: {
         Args: {
+          p_band_id: string
           p_drive_file_id: string
           p_media_type: Database["public"]["Enums"]["media_type"]
         }
@@ -2767,6 +3101,7 @@ export type Database = {
         }
         Returns: {
           active_members_count: number
+          band_id: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by: string | null
@@ -2799,6 +3134,7 @@ export type Database = {
         }
         Returns: {
           active_members_count: number
+          band_id: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by: string | null
@@ -2845,7 +3181,10 @@ export type Database = {
         }[]
       }
       decisions_close_due: { Args: Record<PropertyKey, never>; Returns: number }
-      drive_media_record_revisions: { Args: { p_items: Json }; Returns: number }
+      drive_media_record_revisions: {
+        Args: { p_band_id: string; p_items: Json }
+        Returns: number
+      }
       get_activity_log: {
         Args: {
           p_actor_emails?: string[]
@@ -2892,6 +3231,7 @@ export type Database = {
         }
         Returns: {
           active_members_count: number
+          band_id: string
           close_reason: Database["public"]["Enums"]["decision_close_reason"]
           closed_at: string
           closed_by: string | null

@@ -105,9 +105,11 @@ select is((select bool_or(has_schema_privilege(r, 'private', 'usage'))
           false, 'C2 : aucun USAGE sur private pour anon, authenticated, service_role');
 select is((select count(*)::int from pg_publication_tables where schemaname = 'private'), 0,
   'C2 : compteurs hors de toute publication');
-select is((select count(*)::int from pg_trigger
-            where tgrelid = 'private.decision_anonymous_tallies'::regclass and not tgisinternal), 0,
-  'C2 : aucun trigger sur les compteurs');
+-- BAR-1168 : seul band_id_immuable (G3), qui refuse un changement de groupe.
+select is((select string_agg(tgname::text, ',' order by tgname) from pg_trigger
+            where tgrelid = 'private.decision_anonymous_tallies'::regclass and not tgisinternal),
+          'band_id_immuable',
+  'C2 : aucun trigger sur les compteurs, hors band_id_immuable');
 select is((select count(*)::int from private.decision_anonymous_tallies where decision_id = pg_temp.d(1)
               and n = 0), 3,
   'C7 : compteurs Pour/Contre créés à zéro à la création');

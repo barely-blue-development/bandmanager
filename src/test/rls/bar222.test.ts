@@ -18,6 +18,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const MIGRATION = '20261212200150_decisions_lot4_brouillons_durcissement.sql'
 const RB = read('supabase/rollback/20261212200150_decisions_lot4_brouillons_durcissement_rollback.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
@@ -124,6 +129,7 @@ async function base() {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(MEMBRES)
   // BAR-224 : révision déjà lue par drive-media, pour que le report s'applique.
   await db.exec(
@@ -293,6 +299,7 @@ describe('BAR-222 : retour arrière', () => {
       const e2 = (await el(db, p.v2, 'caption'))!
       const c = (await commenter(db, U_AUTEUR, p.d, p.v2, e2))!
       expect(await lit(db, U_M1, c)).toBe(0)
+      await db.exec(ROLLBACK_MULTI_GROUPE)
       await db.exec(RB)
       expect(await lit(db, U_M1, c)).toBe(1) // comportement d'avant, restauré
       await db.exec(read(`supabase/migrations/${MIGRATION}`))
