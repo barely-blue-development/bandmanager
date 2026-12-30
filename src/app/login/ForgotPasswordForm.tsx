@@ -61,8 +61,10 @@ export function ForgotPasswordForm({ email, onEmailChange }: ForgotPasswordFormP
           className="mb-4 rounded-md bg-emerald-500/10 p-3 text-sm font-medium text-emerald-700 dark:text-emerald-400"
           data-testid="forgot-password-sent"
         >
-          Si un compte existe pour <span className="break-words font-semibold">{sentTo}</span>, un e-mail vient de partir
-          avec un lien pour choisir un nouveau mot de passe. Pensez à regarder dans les courriers indésirables.
+          {/* « e-mail » d'un seul tenant : sans nowrap, la ligne se coupait au trait d'union à 375 px. */}
+          Si un compte existe pour <span className="break-words font-semibold">{sentTo}</span>,{' '}
+          <span className="whitespace-nowrap">un e-mail</span> vient de partir avec un lien pour choisir un nouveau mot de
+          passe. Pensez à regarder dans les courriers indésirables.
         </div>
       )}
 
