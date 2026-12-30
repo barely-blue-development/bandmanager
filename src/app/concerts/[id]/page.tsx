@@ -29,7 +29,8 @@ import type { Contact } from '@/lib/contacts'
 import { listContacts } from '@/lib/contacts'
 import { summarizeTransactions, getTransactionDirection, getTransactionPartiesLabel } from '@/lib/finances'
 import { getBandDisplayName, getBandMemberNames } from '@/lib/group-settings'
-import { geocodeAddress } from '@/lib/google-maps'
+import { GEOCODE_FAILED_MESSAGE } from '@/lib/google-maps'
+import { saveConcertParking } from '@/lib/concert-parking'
 import {
   computePreparationStatus,
   getConcertPreparation,
@@ -59,7 +60,6 @@ import {
   updateConcert,
   updateTransaction,
   updateLineupItem,
-  upsertParkingWithExpense,
   type CaptationType,
   type Concert,
   type ConcertCaptation,
@@ -391,28 +391,9 @@ export default function ConcertDetailPage() {
     if (!id) return
     setIsSavingParking(true)
     try {
-      let lat: number | null = null
-      let lng: number | null = null
-      let google_maps_url: string | null = null
-
-      if (draft.address?.trim()) {
-        const geo = await geocodeAddress(draft.address)
-        lat = geo.lat
-        lng = geo.lng
-        google_maps_url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(draft.address)}`
-      }
-
-      await upsertParkingWithExpense(id, {
-        status: draft.status,
-        address: draft.address,
-        access_code: draft.access_code,
-        price: draft.price,
-        notes: draft.notes,
-        lat,
-        lng,
-        google_maps_url,
-      })
-      toast({ title: 'Parking mis à jour' })
+      // BAR-1247 : géocodage seulement si l'adresse a changé, et jamais bloquant.
+      const { geocodeFailed } = await saveConcertParking(id, draft, parking)
+      toast({ title: 'Parking mis à jour', ...(geocodeFailed ? { description: GEOCODE_FAILED_MESSAGE } : {}) })
       setIsParkingOpen(false)
       await load()
     } catch (e) {

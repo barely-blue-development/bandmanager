@@ -579,7 +579,11 @@ Toutes les tables doivent avoir RLS activé :
 1. **Gestion des Lieux**
    - CRUD complet sur les lieux
    - Recherche/filtrage par nom, ville, type
-   - Géolocalisation automatique via Google Maps Geocoding API
+   - Géolocalisation automatique via le géocodeur de l'API Maps JavaScript (`google.maps.Geocoder`),
+     seulement si l'adresse a changé ou si les coordonnées manquent ; un échec n'empêche pas
+     l'enregistrement : lieu sans coordonnées, avec un message (BAR-1247)
+   - Suggestions Google Places chargées à la première saisie (3 caractères), jamais à l'ouverture
+     du formulaire (RGPD, BAR-1246 / BAR-1247)
    - **Horaires d'ouverture/fermeture** de la salle (optionnel)
    - Affichage des contacts associés
 
@@ -740,6 +744,11 @@ Toutes les tables doivent avoir RLS activé :
    - Pin pour chaque concert (ayant lat/lng)
    - Clic sur pin → preview (nom lieu + date)
    - Clic sur preview → page concert détaillée
+   - Chargement à la demande (RGPD, BAR-1246 / BAR-1247) : aucun appel à Google à l'ouverture de
+     la page. Un encart explique que l'adresse IP de l'appareil est transmise à Google et propose
+     « Afficher la carte », avec l'option « Toujours afficher la carte sur cet appareil »
+     (localStorage, rien côté serveur), retirée par « Ne plus charger la carte automatiquement ».
+     Filtres et concerts sans coordonnées restent utilisables sans la carte.
 
 2. **Filtres**
    - Filtrer par statut de concert
