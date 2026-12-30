@@ -8,7 +8,7 @@ import { AccessDeniedPage } from './app/access-denied/AccessDeniedPage'
 import { Toaster } from './components/ui/toaster'
 import { PageLoader } from './components/features/PageLoader'
 import { lazyNamedPage, lazyPage } from './lib/lazy-page'
-import { RESET_PASSWORD_PATH } from './lib/auth-links'
+import { APP_HOME_PATH, RESET_PASSWORD_PATH } from './lib/auth-links'
 
 // Pages chargées à la demande : chaque section produit son propre chunk JS
 // (BAR-9). Login, Layout et ProtectedRoute restent dans le chunk initial.
@@ -116,7 +116,7 @@ export function App() {
                 </ProtectedRoute>
               }
             >
-              <Route index element={<Navigate to="/concerts" replace />} />
+              <Route index element={<Navigate to={APP_HOME_PATH} replace />} />
               <Route path="concerts/*" element={<ConcertsPage />} />
               <Route path="calendar" element={<CalendarPage />} />
               <Route path="map" element={<MapPage />} />

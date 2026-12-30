@@ -25,8 +25,8 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
-  // Lien « mot de passe oublié » revenu ailleurs que sur son écran (adresse de retour non autorisée :
-  // Supabase renvoie alors vers la Site URL) : le nouveau mot de passe d'abord (BAR-1182).
+  // Session ouverte par un lien d'e-mail (voir `isPasswordRecovery`) : elle ne mène qu'à l'écran
+  // du nouveau mot de passe, quel que soit l'onglet ou la page demandée (BAR-1182).
   if (isPasswordRecovery) {
     return <Navigate to={RESET_PASSWORD_PATH} replace />
   }

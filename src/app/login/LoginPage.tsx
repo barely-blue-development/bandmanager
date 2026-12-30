@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { Button } from '../../components/ui/button'
@@ -17,7 +17,13 @@ import {
 } from 'lucide-react'
 import { BuildStatusLine } from '@/components/pwa/OfflineStatusRow'
 import { messageErreurConnexion } from '@/lib/auth-errors'
-import { hasAuthLinkError, RESET_PASSWORD_PATH } from '@/lib/auth-links'
+import {
+  APP_HOME_PATH,
+  clearEmailConfirmed,
+  hasAuthLinkError,
+  readEmailConfirmed,
+  RESET_PASSWORD_PATH,
+} from '@/lib/auth-links'
 import { ForgotPasswordForm } from './ForgotPasswordForm'
 
 const features = [
@@ -77,10 +83,31 @@ const CARD_TEXT: Record<Mode, { title: string; description: string }> = {
 export const AUTH_LINK_INVALID_MESSAGE =
   'Ce lien n’est plus valide\u00a0: il a déjà servi ou il a expiré. Connectez-vous, ou passez par «\u00a0Mot de passe oublié\u00a0?\u00a0» pour en recevoir un nouveau.'
 
-interface LoginLocationState {
+/**
+ * Nouveau mot de passe enregistré depuis le lien « mot de passe oublié » (BAR-1182) : la session
+ * du lien est fermée, comme celles des autres appareils. On se reconnecte avec ce mot de passe.
+ */
+export const PASSWORD_RESET_NOTICE =
+  'Mot de passe enregistré, et tous vos appareils sont déconnectés. Connectez-vous avec le nouveau mot de passe.'
+
+/** Lien de confirmation d'inscription ouvert (BAR-1182) : la session qu'il ouvre n'est pas gardée. */
+export const EMAIL_CONFIRMED_NOTICE = 'Adresse e-mail confirmée. Connectez-vous avec votre mot de passe.'
+
+export interface LoginLocationState {
   from?: { pathname: string }
   /** `forgot` : ouvrir directement « Mot de passe oublié » (lien expiré, écran du nouveau mot de passe). */
   mode?: Mode
+  /** `password-reset` : nouveau mot de passe enregistré, dit au-dessus du formulaire (BAR-1182). */
+  notice?: 'password-reset'
+  /** Adresse remplie d'avance dans le formulaire. */
+  email?: string
+}
+
+/** Message de réussite et adresse à l'arrivée sur la page : nouveau mot de passe, adresse confirmée. */
+function arrivalNotice(state: LoginLocationState | null): { message: string; email: string } | null {
+  if (state?.notice === 'password-reset') return { message: PASSWORD_RESET_NOTICE, email: state.email ?? '' }
+  const confirmed = readEmailConfirmed()
+  return confirmed === null ? null : { message: EMAIL_CONFIRMED_NOTICE, email: confirmed }
 }
 
 export function LoginPage() {
@@ -100,15 +127,19 @@ export function LoginPage() {
 
   const [mode, setMode] = useState<Mode>(() => (locationState?.mode === 'forgot' ? 'forgot' : 'login'))
   const isLoginMode = mode === 'login'
-  const [email, setEmail] = useState('')
+  const [notice] = useState(() => arrivalNotice(locationState))
+  const [email, setEmail] = useState(() => notice?.email ?? '')
   const [password, setPassword] = useState('')
   
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(() => (hasAuthLinkError(location) ? AUTH_LINK_INVALID_MESSAGE : null))
-  const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  const [successMsg, setSuccessMsg] = useState<string | null>(() => notice?.message ?? null)
 
-  const from = locationState?.from?.pathname || '/concerts'
+  // Note du lien de confirmation lue une fois : elle ne revient pas à la prochaine visite.
+  useEffect(() => clearEmailConfirmed(), [])
+
+  const from = locationState?.from?.pathname || APP_HOME_PATH
 
   const switchMode = (next: Mode) => {
     setMode(next)
@@ -163,7 +194,7 @@ export function LoginPage() {
     )
   }
 
-  // Lien « mot de passe oublié » revenu sur cette page : le nouveau mot de passe d'abord (BAR-1182).
+  // Session ouverte par un lien d'e-mail : l'écran du nouveau mot de passe d'abord (BAR-1182).
   if (isAuthenticated && isPasswordRecovery) {
     return <Navigate to={RESET_PASSWORD_PATH} replace />
   }

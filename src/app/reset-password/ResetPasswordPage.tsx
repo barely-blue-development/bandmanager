@@ -1,28 +1,43 @@
 // Écran du nouveau mot de passe (BAR-1182), où revient le lien de l'e-mail « mot de passe oublié ».
 // Mêmes règles que « Changer mon mot de passe » du profil (BAR-843), sans le mot de passe actuel :
-// la session ouverte par le lien en dispense (voir `setNewPassword`, `src/lib/password-change.ts`). Après
-// l'enregistrement, on reste connecté et l'appli s'ouvre (ou « Accès refusé » hors `app_users`).
+// la session ouverte par le lien en dispense (voir `setNewPassword`, `src/lib/password-change.ts`).
+// Cette session ne sert qu'à choisir le mot de passe : une fois celui-ci enregistré, elle est fermée
+// et la page de connexion s'ouvre, adresse remplie. « Annuler » la ferme aussi.
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { KeyRound, Link2Off, Loader2, ShieldCheck } from 'lucide-react'
+import { CircleCheck, CloudOff, KeyRound, Link2Off, Loader2, ShieldCheck, WifiOff } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { PasswordInput } from '@/components/ui/password-input'
 import { useAuth } from '@/contexts/AuthContext'
-import {
-  classifyNewPasswordError,
-  PASSWORD_CHANGED_MESSAGE,
-  setNewPassword,
-  validateNewPassword,
-} from '@/lib/password-change'
+import { APP_HOME_PATH } from '@/lib/auth-links'
+import { isOfflineError } from '@/lib/network-errors'
+import { classifyNewPasswordError, setNewPassword, validateNewPassword } from '@/lib/password-change'
+import { SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { cn } from '@/lib/utils'
+import type { LoginLocationState } from '@/app/login/LoginPage'
 import { FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from '@/app/settings/profile/profile-ui'
-import { showSavedToast, useRetryToast } from '@/app/settings/profile/profile-toasts'
+import { useRetryToast } from '@/app/settings/profile/profile-toasts'
 
 const NBSP = '\u00a0'
-/** Page ouverte une fois le mot de passe enregistré (celle de l'appli après connexion). */
-const AFTER_RESET_PATH = '/concerts'
+
+/** Échec de la déconnexion : « Vérifiez votre connexion » seulement hors ligne avéré (textes du profil). */
+function signOutFailure(error: unknown) {
+  return isOfflineError(error)
+    ? { message: SIGN_OUT_FAILED_MESSAGE, icon: WifiOff }
+    : { message: SIGN_OUT_SERVER_FAILED_MESSAGE, icon: CloudOff }
+}
+
+/**
+ * Après l'enregistrement : `closing` pendant la fermeture de la session (le formulaire reste affiché
+ * jusqu'à la page de connexion) ; `failed` puis `retrying` si elle n'a pas pu être fermée.
+ */
+interface AfterSave {
+  phase: 'closing' | 'failed' | 'retrying'
+  email: string
+  message?: string
+}
 
 type Field = 'next' | 'confirm'
 type Values = Record<Field, string>
@@ -36,13 +51,14 @@ const FIELD_LABELS: Record<Field, string> = {
 const EMPTY: Values = { next: '', confirm: '' }
 
 export function ResetPasswordPage() {
-  const { isLoading, isAuthenticated, isPasswordRecovery, user, endPasswordRecovery } = useAuth()
+  const { isLoading, isAuthenticated, isPasswordRecovery, user, signOut } = useAuth()
   const navigate = useNavigate()
+  const { showRetryToast } = useRetryToast()
   // Le serveur a refusé l'enregistrement : la session ne permet plus de choisir un mot de passe.
   const [linkRejected, setLinkRejected] = useState(false)
-  // Mot de passe enregistré : le formulaire reste affiché jusqu'à l'ouverture de l'appli (la
-  // navigation passe après la fin du parcours, qui sinon afficherait « lien plus valide »).
-  const [saved, setSaved] = useState(false)
+  const [afterSave, setAfterSave] = useState<AfterSave | null>(null)
+  // « Annuler » : le formulaire reste affiché pendant la fermeture de la session.
+  const [cancelling, setCancelling] = useState(false)
 
   if (isLoading) {
     return (
@@ -52,31 +68,81 @@ export function ResetPasswordPage() {
     )
   }
 
-  // Le formulaire n'apparaît que dans l'onglet où le lien a ouvert la session (voir `isPasswordRecovery`).
-  const canChoose = saved || (isAuthenticated && isPasswordRecovery && !linkRejected)
+  // Session ouverte par un lien d'e-mail (voir `isPasswordRecovery`) : elle ne mène qu'ici.
+  const holdsLinkSession = isAuthenticated && isPasswordRecovery
+  const email = user?.email ?? ''
+
+  /** Mot de passe enregistré : la session du lien est fermée, puis la page de connexion s'ouvre. */
+  const closeAfterSave = async (savedFor: string, phase: 'closing' | 'retrying') => {
+    setAfterSave({ phase, email: savedFor })
+    try {
+      await signOut()
+    } catch (error) {
+      setAfterSave({ phase: 'failed', email: savedFor, message: signOutFailure(error).message })
+      return
+    }
+    const state: LoginLocationState = { notice: 'password-reset', email: savedFor }
+    navigate('/login', { replace: true, state })
+  }
+
+  /** Quitter l'écran pour la page de connexion : la session du lien, s'il y en a une, est d'abord fermée. */
+  const leaveToLogin = async (state?: LoginLocationState) => {
+    if (holdsLinkSession) {
+      try {
+        await signOut()
+      } catch (error) {
+        const { message, icon } = signOutFailure(error)
+        showRetryToast(message, () => void leaveToLogin(state), icon)
+        return false
+      }
+    }
+    navigate('/login', { replace: true, state })
+    return true
+  }
+
+  const cancel = async () => {
+    setCancelling(true)
+    if (!(await leaveToLogin())) setCancelling(false)
+  }
+
+  let content
+  if (afterSave && afterSave.phase !== 'closing') {
+    content = (
+      <SavedNotClosed
+        email={afterSave.email}
+        message={afterSave.message}
+        retrying={afterSave.phase === 'retrying'}
+        onRetry={() => void closeAfterSave(afterSave.email, 'retrying')}
+      />
+    )
+  } else if (afterSave || cancelling || (holdsLinkSession && !linkRejected)) {
+    content = (
+      <NewPasswordForm
+        email={email}
+        cancelling={cancelling}
+        onSaved={() => void closeAfterSave(email, 'closing')}
+        onCancel={() => void cancel()}
+        onLinkRejected={() => {
+          setLinkRejected(true)
+          // La session ne sert plus : fermée tout de suite. Si cela échoue (réseau), elle reste, et
+          // les boutons de « Ce lien n'est plus valide » la ferment avant d'ouvrir la connexion.
+          void signOut().catch(() => undefined)
+        }}
+      />
+    )
+  } else {
+    content = (
+      <InvalidLink
+        canContinue={isAuthenticated && !isPasswordRecovery}
+        onContinue={() => navigate(APP_HOME_PATH, { replace: true })}
+        onLeave={(state) => void leaveToLogin(state)}
+      />
+    )
+  }
 
   return (
     <div className="flex min-h-screen flex-col items-center bg-background px-4 pb-8 pt-10 sm:justify-center sm:pt-8">
-      <Card className="w-full max-w-md">
-        {canChoose ? (
-          <NewPasswordForm
-            email={user?.email ?? ''}
-            onSaved={() => {
-              // Fin du parcours avant d'ouvrir l'appli : sinon ProtectedRoute ramènerait ici.
-              setSaved(true)
-              endPasswordRecovery()
-              navigate(AFTER_RESET_PATH, { replace: true })
-              showSavedToast(PASSWORD_CHANGED_MESSAGE)
-            }}
-            onLinkRejected={() => {
-              endPasswordRecovery()
-              setLinkRejected(true)
-            }}
-          />
-        ) : (
-          <InvalidLink isAuthenticated={isAuthenticated} />
-        )}
-      </Card>
+      <Card className="w-full max-w-md">{content}</Card>
     </div>
   )
 }
@@ -94,9 +160,17 @@ function CardIcon({ icon: Icon, tone }: { icon: typeof KeyRound; tone: 'primary'
   )
 }
 
-/** Lien expiré, déjà utilisé, ouvert dans un autre onglet, ou page ouverte sans lien. */
-function InvalidLink({ isAuthenticated }: { isAuthenticated: boolean }) {
-  const navigate = useNavigate()
+/** Lien expiré, déjà utilisé ou refusé, ou page ouverte sans lien. */
+function InvalidLink({
+  canContinue,
+  onContinue,
+  onLeave,
+}: {
+  /** Session ordinaire : l'appli reste ouverte, on y retourne. */
+  canContinue: boolean
+  onContinue: () => void
+  onLeave: (state?: LoginLocationState) => void
+}) {
   return (
     <>
       <CardHeader className="text-center">
@@ -107,17 +181,12 @@ function InvalidLink({ isAuthenticated }: { isAuthenticated: boolean }) {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2" data-testid="reset-password-invalid">
-        {isAuthenticated ? (
+        {canContinue ? (
           <>
             <p className="pb-2 text-center text-sm text-muted-foreground">
               Vous êtes connecté{NBSP}: vous pouvez changer votre mot de passe depuis votre profil.
             </p>
-            <Button
-              size="lg"
-              className="w-full"
-              onClick={() => navigate(AFTER_RESET_PATH, { replace: true })}
-              data-testid="reset-password-continue"
-            >
+            <Button size="lg" className="w-full" onClick={onContinue} data-testid="reset-password-continue">
               Continuer
             </Button>
           </>
@@ -126,7 +195,7 @@ function InvalidLink({ isAuthenticated }: { isAuthenticated: boolean }) {
             <Button
               size="lg"
               className="w-full"
-              onClick={() => navigate('/login', { replace: true, state: { mode: 'forgot' } })}
+              onClick={() => onLeave({ mode: 'forgot' })}
               data-testid="reset-password-new-link"
             >
               Demander un nouveau lien
@@ -135,7 +204,7 @@ function InvalidLink({ isAuthenticated }: { isAuthenticated: boolean }) {
               variant="ghost"
               size="lg"
               className="w-full"
-              onClick={() => navigate('/login', { replace: true })}
+              onClick={() => onLeave()}
               data-testid="reset-password-back"
             >
               Retour à la connexion
@@ -147,13 +216,61 @@ function InvalidLink({ isAuthenticated }: { isAuthenticated: boolean }) {
   )
 }
 
+/**
+ * Mot de passe enregistré, mais la session du lien n'a pas pu être fermée (réseau) : ce qui est
+ * fait, puis ce qui reste à faire. Ne s'affiche qu'en cas d'échec.
+ */
+function SavedNotClosed({
+  email,
+  message,
+  retrying,
+  onRetry,
+}: {
+  email: string
+  message?: string
+  retrying: boolean
+  onRetry: () => void
+}) {
+  return (
+    <>
+      <CardHeader className="text-center">
+        <CardIcon icon={CircleCheck} tone="primary" />
+        <CardTitle className="text-2xl">Mot de passe enregistré</CardTitle>
+        <CardDescription>
+          Pour le compte <span className="break-words font-medium text-foreground">{email}</span>
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-5" data-testid="reset-password-saved">
+        {message && (
+          <FormAlert>
+            <span data-testid="reset-password-saved-alert">{message}</span>
+          </FormAlert>
+        )}
+        <Button size="lg" className="w-full" onClick={onRetry} disabled={retrying} data-testid="reset-password-saved-retry">
+          {retrying ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Déconnexion…
+            </>
+          ) : (
+            'Réessayer'
+          )}
+        </Button>
+      </CardContent>
+    </>
+  )
+}
+
 interface NewPasswordFormProps {
   email: string
+  /** « Annuler » en cours : la session se ferme. */
+  cancelling: boolean
   onSaved: () => void
+  onCancel: () => void
   onLinkRejected: () => void
 }
 
-function NewPasswordForm({ email, onSaved, onLinkRejected }: NewPasswordFormProps) {
+function NewPasswordForm({ email, cancelling, onSaved, onCancel, onLinkRejected }: NewPasswordFormProps) {
   const [values, setValues] = useState<Values>(EMPTY)
   // Saisie à jour pour « Réessayer », appelé depuis une notification après coup.
   const latest = useRef<Values>(EMPTY)
@@ -207,7 +324,7 @@ function NewPasswordForm({ email, onSaved, onLinkRejected }: NewPasswordFormProp
       }
       return
     }
-    // `pending` reste vrai : le bouton garde « Enregistrement… » jusqu'à l'ouverture de l'appli.
+    // `pending` reste vrai : le bouton garde « Enregistrement… » jusqu'à la page de connexion.
     onSaved()
   }
 
@@ -279,7 +396,7 @@ function NewPasswordForm({ email, onSaved, onLinkRejected }: NewPasswordFormProp
             type="submit"
             size="lg"
             className="mt-6 w-full"
-            disabled={pending}
+            disabled={pending || cancelling}
             data-testid="reset-password-save"
           >
             {pending ? (
@@ -289,6 +406,25 @@ function NewPasswordForm({ email, onSaved, onLinkRejected }: NewPasswordFormProp
               </>
             ) : (
               'Enregistrer le mot de passe'
+            )}
+          </Button>
+          {/* Garder son mot de passe : la session du lien est fermée, retour à la connexion. */}
+          <Button
+            type="button"
+            variant="ghost"
+            size="lg"
+            className="mt-2 w-full"
+            onClick={onCancel}
+            disabled={pending || cancelling}
+            data-testid="reset-password-cancel"
+          >
+            {cancelling ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                Déconnexion…
+              </>
+            ) : (
+              'Annuler'
             )}
           </Button>
         </form>

@@ -814,6 +814,16 @@ describe('AuthContext', () => {
 
   describe('mot de passe oublié et liens d’e-mail (BAR-1182)', () => {
     const recoveryUser = { id: 'user-1', email: 'artist@example.com' }
+    /** Jeton d'accès non signé : seul son contenu compte pour l'aiguillage. */
+    function accessToken(amr: unknown) {
+      const encode = (value: unknown) =>
+        btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+      return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode({ sub: 'user-1', email: 'artist@example.com', amr })}.signature`
+    }
+    const sessionWith = (method: string) => ({
+      user: recoveryUser,
+      access_token: accessToken([{ method, timestamp: 1767052800 }]),
+    })
     let auth: ReturnType<typeof useAuth> | undefined
     function Probe() {
       auth = useAuth()
@@ -880,15 +890,60 @@ describe('AuthContext', () => {
       expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
     })
 
-    it('nouveau mot de passe enregistré : fin du parcours', async () => {
+    it.each(['otp', 'recovery', 'magiclink'])(
+      'session ouverte par un lien d’e-mail (méthode %s) : écran du nouveau mot de passe, même sans l’indicateur de l’onglet',
+      async (method) => {
+        // Lien ouvert, onglet fermé sans enregistrer, appli rouverte : seule la session le dit.
+        mockState.getSessionMock.mockResolvedValue({ data: { session: sessionWith(method) } })
+        await renderProvider()
+        expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+        expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
+      }
+    )
+
+    it.each(['password', 'oauth'])('session ordinaire (méthode %s) : l’appli, même si l’onglet garde l’indicateur', async (method) => {
       window.sessionStorage.setItem('bm:password-recovery', '1')
-      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: recoveryUser } } })
+      mockState.getSessionMock.mockResolvedValue({ data: { session: sessionWith(method) } })
       await renderProvider()
-
-      act(() => auth?.endPasswordRecovery())
-
       expect(screen.getByTestId('recovery')).toHaveTextContent('false')
-      expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
+    })
+
+    it('session renouvelée (TOKEN_REFRESHED) : elle reste une session de lien d’e-mail', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: sessionWith('otp') } })
+      await renderProvider()
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('TOKEN_REFRESHED', sessionWith('otp'))
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+    })
+
+    it('jeton sans claim amr ou illisible : on s’en tient à l’indicateur de l’onglet', async () => {
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      mockState.getSessionMock.mockResolvedValue({
+        data: { session: { user: recoveryUser, access_token: accessToken(undefined) } },
+      })
+      await renderProvider()
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('TOKEN_REFRESHED', { user: recoveryUser, access_token: 'pas-un-jwt' })
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+    })
+
+    it('déconnexion d’une session de lien d’e-mail : fin du parcours', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: sessionWith('otp') } })
+      await renderProvider()
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+
+      await act(async () => {
+        await auth?.signOut()
+      })
+      expect(mockState.signOutMock).toHaveBeenCalledWith({ scope: 'local' })
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_OUT', null)
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
     })
 
     it('session fermée (SIGNED_OUT) ou déconnexion : fin du parcours', async () => {

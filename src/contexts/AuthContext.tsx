@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useCallback, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app-users'
@@ -10,6 +10,7 @@ import {
   clearPasswordRecovery,
   EMAIL_CONFIRMATION_PATH,
   hasPendingPasswordRecovery,
+  isEmailLinkSession,
   markPasswordRecovery,
 } from '@/lib/auth-links'
 
@@ -59,11 +60,12 @@ interface AuthState {
    */
   profileLoadOffline: boolean
   /**
-   * Un lien « mot de passe oublié » a ouvert la session (BAR-1182) : ProtectedRoute et la page de
-   * connexion mènent à l'écran du nouveau mot de passe tant qu'il n'est pas enregistré, même si
-   * Supabase a renvoyé le lien vers la Site URL (adresse de retour non autorisée). Noté dans
-   * l'onglet (`sessionStorage`) à l'ouverture du lien ou sur l'événement PASSWORD_RECOVERY,
-   * retiré à l'enregistrement ou à la fermeture de la session.
+   * La session a été ouverte par un lien d'e-mail, « mot de passe oublié » en tête (BAR-1182) :
+   * elle ne sert qu'à choisir un nouveau mot de passe. ProtectedRoute et la page de connexion
+   * mènent donc à cet écran, dans tous les onglets et même si Supabase a renvoyé le lien vers la
+   * Site URL. Lu dans le jeton d'accès (`isEmailLinkSession`) ; à défaut (harnais E2E), dans
+   * l'indicateur de l'onglet, posé à l'ouverture du lien ou sur l'événement PASSWORD_RECOVERY.
+   * Finit avec la session : l'écran la ferme une fois le mot de passe enregistré.
    */
   isPasswordRecovery: boolean
 }
@@ -80,8 +82,6 @@ interface AuthContextType extends AuthState {
    */
   signOutEverywhere: (options?: { skipLog?: boolean }) => Promise<void>
   refreshAppUser: () => Promise<void>
-  /** Nouveau mot de passe enregistré : fin du parcours « mot de passe oublié » (BAR-1182). */
-  endPasswordRecovery: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -94,7 +94,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileLoadFailure, setProfileLoadFailure] = useState<ProfileLoadFailure | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(hasPendingPasswordRecovery)
+  // Indicateur « mot de passe oublié » de l'onglet (voir `isPasswordRecovery`).
+  const [recoveryFlag, setRecoveryFlag] = useState(hasPendingPasswordRecovery)
   // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
   // SIGNED_IN à chaque retour au premier plan (onglet OAuth du sélecteur Drive,
   // changement d'appli) : pour ce même compte, on rafraîchit en arrière-plan sans
@@ -117,7 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const endPasswordRecovery = useCallback(() => {
     clearPasswordRecovery()
-    setIsPasswordRecovery(false)
+    setRecoveryFlag(false)
   }, [])
 
   const refreshAppUser = useCallback(async () => {
@@ -353,7 +354,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // Lien « mot de passe oublié » (BAR-1182) : l'écran du nouveau mot de passe d'abord.
         if (event === 'PASSWORD_RECOVERY') {
           markPasswordRecovery()
-          setIsPasswordRecovery(true)
+          setRecoveryFlag(true)
         }
 
         const shouldRefreshAppUser = event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED'
@@ -432,7 +433,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setAppUser(null)
       setProfileLoadFailure(null)
-      setIsPasswordRecovery(false)
+      setRecoveryFlag(false)
       return
     }
     // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
@@ -456,7 +457,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setAppUser(null)
       setProfileLoadFailure(null)
-      setIsPasswordRecovery(false)
+      setRecoveryFlag(false)
       return
     }
     // Import dynamique : le module (et celui des notifications push) reste hors du chunk
@@ -477,6 +478,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAdmin = appUser?.role === 'admin'
   const profileLoadFailed = profileLoadFailure !== null
   const profileLoadOffline = profileLoadFailure === 'offline'
+  // La session décide dès que son jeton se lit ; sinon (harnais E2E), l'indicateur de l'onglet.
+  const emailLinkSession = useMemo(() => isEmailLinkSession(session?.access_token), [session?.access_token])
+  const isPasswordRecovery = emailLinkSession ?? recoveryFlag
 
   return (
     <AuthContext.Provider
@@ -497,7 +501,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signOut,
         signOutEverywhere,
         refreshAppUser,
-        endPasswordRecovery,
       }}
     >
       {children}

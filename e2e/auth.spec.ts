@@ -24,8 +24,9 @@ test.describe('Authentication (E2E mode)', () => {
   })
 
   // BAR-1182 : session ouverte par un lien « mot de passe oublié ». Dans le harnais, le lien est
-  // simulé par la clé que pose l'appli à son ouverture (src/lib/auth-links.ts).
-  test('password recovery: new-password screen first, then the app (BAR-1182)', async ({ page }) => {
+  // simulé par la clé que pose l'appli à son ouverture (src/lib/auth-links.ts). Cette session ne sert
+  // qu'à choisir le mot de passe : elle est fermée ensuite, et on se reconnecte.
+  test('password recovery: new-password screen first, then sign in again (BAR-1182)', async ({ page }) => {
     await page.evaluate(() => window.sessionStorage.setItem('bm:password-recovery', '1'))
     // Lien renvoyé vers une page de l'appli (adresse de retour non autorisée) : écran du nouveau mot de passe.
     await page.goto('/concerts?__e2e')
@@ -42,13 +43,26 @@ test.describe('Authentication (E2E mode)', () => {
     await page.getByTestId('reset-password-next').fill('Scene-2027!')
     await page.getByTestId('reset-password-confirm').fill('Scene-2027!')
     await page.getByTestId('reset-password-save').click()
-    await expect(page).toHaveURL(/\/concerts$/)
-    await expect(page.getByRole('heading', { name: 'Concerts' })).toBeVisible()
-    await expect(page.getByTestId('toast').getByText('Mot de passe changé. Vos autres appareils sont déconnectés.')).toBeVisible()
+    // Session du lien fermée : page de connexion, message et adresse remplie.
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByText(/^Mot de passe enregistré, et tous vos appareils sont déconnectés\./)).toBeVisible()
+    await expect(page.getByLabel('Adresse email')).toHaveValue('e2e@example.com')
 
     // Parcours terminé : l'appli ne ramène plus à l'écran.
     await page.goto('/equipment?__e2e')
     await expect(page).toHaveURL(/\/equipment/)
+  })
+
+  test('password recovery: cancel closes the session and returns to sign-in (BAR-1182)', async ({ page }) => {
+    await page.evaluate(() => window.sessionStorage.setItem('bm:password-recovery', '1'))
+    // Par une page de l'appli, comme le premier test : la redirection retire `?__e2e` de l'URL, sinon
+    // le harnais se réactiverait au rendu suivant la déconnexion (src/lib/e2e.ts).
+    await page.goto('/concerts?__e2e')
+    await expect(page).toHaveURL(/\/reset-password$/)
+    await expect(page.getByRole('heading', { name: 'Nouveau mot de passe' })).toBeVisible()
+    await page.getByTestId('reset-password-cancel').click()
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible()
   })
 
   test('reset-password without a recovery link: no form, continue to the app (BAR-1182)', async ({ page }) => {
@@ -57,6 +71,17 @@ test.describe('Authentication (E2E mode)', () => {
     await expect(page.getByTestId('reset-password-form')).toHaveCount(0)
     await page.getByTestId('reset-password-continue').click()
     await expect(page).toHaveURL(/\/concerts$/)
+  })
+
+  // BAR-1182 : lien de confirmation d'inscription, hors harnais. Ses jetons sortent de l'URL avant le
+  // client Supabase (aucune session gardée) ; la page de connexion dit que l'adresse est confirmée.
+  test('signup confirmation link: address confirmed, sign in with the password (BAR-1182)', async ({ page }) => {
+    const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url')
+    const accessToken = `${encode({ alg: 'HS256' })}.${encode({ email: 'nouveau@example.com', amr: [{ method: 'otp', timestamp: 1 }] })}.sig`
+    await page.goto(`/login#access_token=${accessToken}&expires_in=3600&refresh_token=r&token_type=bearer&type=signup`)
+    await expect(page.getByText('Adresse e-mail confirmée. Connectez-vous avec votre mot de passe.')).toBeVisible()
+    await expect(page.getByLabel('Adresse email')).toHaveValue('nouveau@example.com')
+    await expect(page).toHaveURL(/\/login$/)
   })
 
   test('access denied page renders', async ({ page }) => {

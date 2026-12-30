@@ -21,7 +21,7 @@ const auth = vi.hoisted(() => ({
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => auth }))
 vi.mock('@/components/pwa/OfflineStatusRow', () => ({ BuildStatusLine: () => null }))
 
-import { AUTH_LINK_INVALID_MESSAGE, LoginPage } from '../LoginPage'
+import { AUTH_LINK_INVALID_MESSAGE, EMAIL_CONFIRMED_NOTICE, LoginPage, PASSWORD_RESET_NOTICE } from '../LoginPage'
 
 // Texte tel que le lit Testing Library : espaces insécables (« : », « ? ») ramenées à des espaces.
 const LINK_INVALID_TEXT = AUTH_LINK_INVALID_MESSAGE.replace(/\s+/g, ' ')
@@ -48,6 +48,7 @@ async function requestLink(address: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  window.sessionStorage.clear()
   mocks.resetPasswordForEmail.mockResolvedValue({ data: {}, error: null })
 })
 
@@ -105,7 +106,7 @@ describe('demande du lien', () => {
 
   it('message neutre identique que le compte existe ou non (aucune énumération)', async () => {
     // Supabase répond 200 pour une adresse inconnue ; pour un compte existant, il peut aussi
-    // répondre 429 (demande trop rapprochée) ou 500 (échec de l'envoi).
+    // répondre 429 (demande trop rapprochée), 400 ou 500 (envoi refusé ou en échec).
     const responses = [
       { label: 'compte existant', value: { data: {}, error: null } },
       { label: 'adresse inconnue', value: { data: {}, error: null } },
@@ -116,6 +117,14 @@ describe('demande du lien', () => {
       {
         label: 'compte existant, envoi en échec',
         value: { data: null, error: new AuthApiError('Error sending recovery email', 500, 'unexpected_failure') },
+      },
+      {
+        label: 'compte existant, adresse refusée à l’envoi (email_address_invalid)',
+        value: { data: null, error: new AuthApiError('Email address "qui@bandmanager.test" is invalid', 400, 'email_address_invalid') },
+      },
+      {
+        label: 'compte existant, adresse refusée par le SMTP (email_address_not_authorized)',
+        value: { data: null, error: new AuthApiError('Email address not authorized', 400, 'email_address_not_authorized') },
       },
     ]
     const shown: string[] = []
@@ -180,5 +189,40 @@ describe('lien d’e-mail refusé par Supabase et revenu sur /login', () => {
   it('sans erreur dans l’URL : aucun message', () => {
     renderLogin()
     expect(screen.queryByText(LINK_INVALID_TEXT)).not.toBeInTheDocument()
+  })
+})
+
+describe('arrivée sur /login après un lien d’e-mail', () => {
+  it('nouveau mot de passe enregistré : c’est dit, adresse remplie', () => {
+    renderLogin({ pathname: '/login', state: { notice: 'password-reset', email: 'membre@bandmanager.test' } })
+    expect(screen.getByText(PASSWORD_RESET_NOTICE)).toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('membre@bandmanager.test')
+    expect(screen.getByRole('button', { name: 'Se connecter' })).toBeInTheDocument()
+  })
+
+  it('lien de confirmation d’inscription ouvert : adresse confirmée, remplie, note lue une seule fois', () => {
+    window.sessionStorage.setItem('bm:email-confirmed', 'nouveau@bandmanager.test')
+    const { unmount } = renderLogin()
+    expect(screen.getByText(EMAIL_CONFIRMED_NOTICE)).toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('nouveau@bandmanager.test')
+    expect(window.sessionStorage.getItem('bm:email-confirmed')).toBeNull()
+
+    unmount()
+    renderLogin()
+    expect(screen.queryByText(EMAIL_CONFIRMED_NOTICE)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('')
+  })
+
+  it('adresse confirmée sans adresse lisible : le message seul', () => {
+    window.sessionStorage.setItem('bm:email-confirmed', '')
+    renderLogin()
+    expect(screen.getByText(EMAIL_CONFIRMED_NOTICE)).toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('')
+  })
+
+  it('arrivée ordinaire : aucun message', () => {
+    renderLogin()
+    expect(screen.queryByText(PASSWORD_RESET_NOTICE)).not.toBeInTheDocument()
+    expect(screen.queryByText(EMAIL_CONFIRMED_NOTICE)).not.toBeInTheDocument()
   })
 })

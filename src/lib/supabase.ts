@@ -1,6 +1,6 @@
 import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js'
 import { asyncMutexLock } from './supabase-lock'
-import { isRecoveryLink, markPasswordRecovery } from './auth-links'
+import { markEmailConfirmed, markPasswordRecovery, readAccessTokenClaims, readEmailLinkSession } from './auth-links'
 import type { Database } from '../types/supabase'
 
 // ─── Async mutex (per lock name) ─────────────────────────────────────────────
@@ -172,11 +172,24 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
 
-// Lien « mot de passe oublié » (BAR-1182) : noté avant la création du client, qui lit puis retire
-// les jetons de l'URL. L'événement PASSWORD_RECOVERY ne suffit pas : il n'est émis qu'une fois,
-// aux abonnés déjà inscrits, et AuthProvider peut s'abonner après lui sur un téléphone lent.
-if (typeof window !== 'undefined' && isRecoveryLink(window.location.href)) {
+// Liens d'e-mail (BAR-1182), lus avant la création du client, qui lit puis retire les jetons de l'URL.
+const landingEmailLink = typeof window !== 'undefined' ? readEmailLinkSession(window.location.href) : null
+
+// « Mot de passe oublié » : noté pour l'écran du nouveau mot de passe. L'événement PASSWORD_RECOVERY
+// ne suffit pas : il n'est émis qu'une fois, aux abonnés déjà inscrits, et AuthProvider peut
+// s'abonner après lui sur un téléphone lent.
+if (landingEmailLink?.type === 'recovery') {
   markPasswordRecovery()
+}
+
+// Confirmation d'inscription : l'adresse est confirmée dès l'ouverture du lien. La session qu'il
+// ouvre n'est pas gardée : ses jetons sortent de l'URL avant que le client ne les lise, et elle est
+// fermée côté serveur juste après la création du client. On se connecte ensuite avec son mot de
+// passe ; la page de connexion le dit, adresse remplie.
+const signupLinkToClose = landingEmailLink?.type === 'signup' ? landingEmailLink.accessToken : null
+if (signupLinkToClose) {
+  markEmailConfirmed(readAccessTokenClaims(signupLinkToClose)?.email ?? null)
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`)
 }
 
 const authOptions: SupabaseAuthOptionsWithLockTimeout = {
@@ -203,6 +216,13 @@ export const supabase: SupabaseClientType =
 // In dev/HMR, reuse the same client instance across hot reloads.
 if (import.meta.env.DEV) {
   globalThis.__bandmanager_supabase__ = supabase
+}
+
+// Session du lien de confirmation d'inscription (voir plus haut) : fermée côté serveur avec son
+// propre jeton, comme le fait `signOut({ scope: 'local' })`, sans passer par le stockage du client.
+// Sans réseau, elle reste ouverte côté serveur, mais ses jetons n'ont été gardés nulle part.
+if (signupLinkToClose) {
+  void supabase.auth.admin.signOut(signupLinkToClose, 'local').catch(() => undefined)
 }
 
 export type { Database }

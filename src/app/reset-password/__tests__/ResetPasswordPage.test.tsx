@@ -1,4 +1,5 @@
 // BAR-1182 : écran du nouveau mot de passe, ouvert par le lien de l'e-mail « mot de passe oublié ».
+// La session du lien ne sert qu'à cela : fermée une fois le mot de passe enregistré, ou par « Annuler ».
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -19,7 +20,7 @@ const auth = vi.hoisted(() => ({
   isAuthenticated: true,
   isPasswordRecovery: true,
   user: { email: 'membre@bandmanager.test' } as unknown,
-  endPasswordRecovery: vi.fn(),
+  signOut: vi.fn(),
 }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
 
@@ -29,13 +30,23 @@ vi.mock('@/app/settings/profile/profile-toasts', async (importOriginal) => ({
   useRetryToast: () => ({ showRetryToast: mocks.showRetryToast, showSaveFailedToast: mocks.showSaveFailedToast }),
 }))
 
-import { PASSWORD_CHANGED_MESSAGE, PASSWORD_MESSAGES } from '@/lib/password-change'
+import { PASSWORD_MESSAGES } from '@/lib/password-change'
+import { SIGN_OUT_FAILED_MESSAGE, SIGN_OUT_SERVER_FAILED_MESSAGE } from '@/lib/sign-out-messages'
 import { ResetPasswordPage } from '../ResetPasswordPage'
 
 function LoginProbe() {
   const location = useLocation()
-  const mode = (location.state as { mode?: string } | null)?.mode ?? 'login'
-  return <p>Page de connexion ({mode})</p>
+  const state = location.state as { mode?: string; notice?: string; email?: string } | null
+  return (
+    <p>
+      Page de connexion ({state?.mode ?? 'login'}){state?.notice ? ` — ${state.notice} pour ${state.email}` : ''}
+    </p>
+  )
+}
+
+/** Ce que fait la déconnexion du contexte : plus de session, plus de parcours. */
+function signedOut() {
+  Object.assign(auth, { isAuthenticated: false, isPasswordRecovery: false, user: null })
 }
 
 function renderPage() {
@@ -60,7 +71,8 @@ async function fillAndSave(user: ReturnType<typeof userEvent.setup>, next: strin
 
 beforeEach(() => {
   vi.clearAllMocks()
-  auth.endPasswordRecovery.mockReset()
+  auth.signOut.mockReset()
+  auth.signOut.mockImplementation(async () => signedOut())
   Object.assign(auth, {
     isLoading: false,
     isAuthenticated: true,
@@ -79,7 +91,7 @@ describe('accès à l’écran', () => {
   })
 
   it('sans session (lien expiré, déjà utilisé ou mal copié) : demander un nouveau lien', async () => {
-    Object.assign(auth, { isAuthenticated: false, isPasswordRecovery: false, user: null })
+    signedOut()
     const user = userEvent.setup()
     renderPage()
     expect(screen.getByRole('heading', { name: 'Ce lien n’est plus valide' })).toBeInTheDocument()
@@ -87,10 +99,11 @@ describe('accès à l’écran', () => {
 
     await user.click(screen.getByTestId('reset-password-new-link'))
     expect(screen.getByText('Page de connexion (forgot)')).toBeInTheDocument()
+    expect(auth.signOut).not.toHaveBeenCalled()
   })
 
   it('sans session : « Retour à la connexion »', async () => {
-    Object.assign(auth, { isAuthenticated: false, isPasswordRecovery: false, user: null })
+    signedOut()
     const user = userEvent.setup()
     renderPage()
     await user.click(screen.getByTestId('reset-password-back'))
@@ -112,6 +125,7 @@ describe('accès à l’écran', () => {
   it('lien de récupération : le formulaire, pour le compte du lien', () => {
     renderPage()
     expect(screen.getByRole('heading', { name: 'Nouveau mot de passe' })).toBeInTheDocument()
+    expect(screen.getByTestId('reset-password-cancel')).toHaveTextContent('Annuler')
     expect(screen.getByText('membre@bandmanager.test')).toBeInTheDocument()
     expect(field('next')).toHaveAttribute('autocomplete', 'new-password')
     expect(field('confirm')).toHaveAttribute('autocomplete', 'new-password')
@@ -142,22 +156,21 @@ describe('règles du mot de passe (celles du profil)', () => {
   })
 })
 
+const LOGIN_AFTER_RESET = 'Page de connexion (login) — password-reset pour membre@bandmanager.test'
+
 describe('enregistrement', () => {
-  it('succès : nouveau mot de passe sans l’actuel, fin du parcours, appli ouverte, notification', async () => {
+  it('succès : nouveau mot de passe sans l’actuel, session du lien fermée, connexion avec l’adresse remplie', async () => {
     const user = userEvent.setup()
     renderPage()
     await fillAndSave(user, 'Scene-2027!')
-    await waitFor(() => expect(screen.getByText('Page Concerts')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(LOGIN_AFTER_RESET)).toBeInTheDocument())
     expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'Scene-2027!' })
-    expect(auth.endPasswordRecovery).toHaveBeenCalledTimes(1)
-    expect(mocks.showSavedToast).toHaveBeenCalledWith(PASSWORD_CHANGED_MESSAGE)
+    expect(auth.signOut).toHaveBeenCalledTimes(1)
+    expect(mocks.updateUser.mock.invocationCallOrder[0]).toBeLessThan(auth.signOut.mock.invocationCallOrder[0])
+    expect(mocks.showSavedToast).not.toHaveBeenCalled()
   })
 
-  it('succès : « Ce lien n’est plus valide » ne s’affiche jamais entre l’enregistrement et l’appli', async () => {
-    // La fin du parcours retire `isPasswordRecovery` avant que la navigation ne s'affiche.
-    auth.endPasswordRecovery.mockImplementation(() => {
-      auth.isPasswordRecovery = false
-    })
+  it('succès : le formulaire reste jusqu’à la connexion, sans « Ce lien n’est plus valide »', async () => {
     let invalidShown = false
     const observer = new MutationObserver(() => {
       if (document.querySelector('[data-testid="reset-password-invalid"]')) invalidShown = true
@@ -166,9 +179,28 @@ describe('enregistrement', () => {
     const user = userEvent.setup()
     renderPage()
     await fillAndSave(user, 'Scene-2027!')
-    await waitFor(() => expect(screen.getByText('Page Concerts')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(LOGIN_AFTER_RESET)).toBeInTheDocument())
     observer.disconnect()
     expect(invalidShown).toBe(false)
+  })
+
+  it.each([
+    ['hors ligne avéré', new TypeError('Failed to fetch'), SIGN_OUT_FAILED_MESSAGE],
+    ['serveur', new Error('500'), SIGN_OUT_SERVER_FAILED_MESSAGE],
+  ])('session pas fermée après l’enregistrement (%s) : c’est dit, « Réessayer » la ferme', async (_label, error, message) => {
+    auth.signOut.mockRejectedValueOnce(error)
+    const user = userEvent.setup()
+    renderPage()
+    await fillAndSave(user, 'Scene-2027!')
+
+    expect(await screen.findByRole('heading', { name: 'Mot de passe enregistré' })).toBeInTheDocument()
+    expect(screen.getByTestId('reset-password-saved-alert')).toHaveTextContent(message)
+    expect(screen.queryByTestId('reset-password-form')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('reset-password-saved-retry'))
+    await waitFor(() => expect(screen.getByText(LOGIN_AFTER_RESET)).toBeInTheDocument())
+    expect(mocks.updateUser).toHaveBeenCalledTimes(1)
+    expect(auth.signOut).toHaveBeenCalledTimes(2)
   })
 
   it('mot de passe trop facile à deviner : sous « Nouveau », saisie gardée', async () => {
@@ -181,7 +213,7 @@ describe('enregistrement', () => {
     await fillAndSave(user, 'password123')
     await waitFor(() => expect(field('next')).toHaveAccessibleDescription(new RegExp(PASSWORD_MESSAGES.weak)))
     expect(field('next')).toHaveValue('password123')
-    expect(auth.endPasswordRecovery).not.toHaveBeenCalled()
+    expect(auth.signOut).not.toHaveBeenCalled()
   })
 
   it('trop de tentatives : message en tête du formulaire', async () => {
@@ -196,7 +228,7 @@ describe('enregistrement', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument()
   })
 
-  it('session refusée (ordinaire ou expirée) : lien plus valide, fin du parcours', async () => {
+  it('session refusée (ordinaire ou expirée) : lien plus valide, session fermée', async () => {
     mocks.updateUser.mockResolvedValue({
       data: { user: null },
       error: new AuthApiError('Current password required when setting new password.', 400, 'current_password_required'),
@@ -206,7 +238,24 @@ describe('enregistrement', () => {
     await fillAndSave(user, 'Scene-2027!')
     expect(await screen.findByTestId('reset-password-invalid')).toBeInTheDocument()
     expect(screen.queryByTestId('reset-password-form')).not.toBeInTheDocument()
-    expect(auth.endPasswordRecovery).toHaveBeenCalledTimes(1)
+    expect(auth.signOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('session refusée et pas fermée (réseau) : pas de « Continuer », la session est fermée avant la connexion', async () => {
+    mocks.updateUser.mockResolvedValue({
+      data: { user: null },
+      error: new AuthApiError('Session not found', 403, 'session_not_found'),
+    })
+    auth.signOut.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const user = userEvent.setup()
+    renderPage()
+    await fillAndSave(user, 'Scene-2027!')
+    expect(await screen.findByTestId('reset-password-invalid')).toBeInTheDocument()
+    expect(screen.queryByTestId('reset-password-continue')).not.toBeInTheDocument()
+
+    await user.click(screen.getByTestId('reset-password-new-link'))
+    await waitFor(() => expect(screen.getByText('Page de connexion (forgot)')).toBeInTheDocument())
+    expect(auth.signOut).toHaveBeenCalledTimes(2)
   })
 
   it('hors connexion : notification « Réessayer », qui relance avec la saisie gardée', async () => {
@@ -219,7 +268,49 @@ describe('enregistrement', () => {
 
     const retry = mocks.showSaveFailedToast.mock.calls[0][1] as () => void
     await act(async () => retry())
-    await waitFor(() => expect(screen.getByText('Page Concerts')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(LOGIN_AFTER_RESET)).toBeInTheDocument())
     expect(mocks.updateUser).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('« Annuler » : garder son mot de passe', () => {
+  it('la session du lien est fermée, retour à la connexion, rien n’est envoyé', async () => {
+    const user = userEvent.setup()
+    renderPage()
+    await user.type(field('next'), 'Scene-2027!')
+    await user.click(screen.getByTestId('reset-password-cancel'))
+    await waitFor(() => expect(screen.getByText('Page de connexion (login)')).toBeInTheDocument())
+    expect(auth.signOut).toHaveBeenCalledTimes(1)
+    expect(mocks.updateUser).not.toHaveBeenCalled()
+  })
+
+  it('pendant la fermeture : boutons désactivés, formulaire affiché', async () => {
+    let finish: () => void = () => undefined
+    auth.signOut.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByTestId('reset-password-cancel'))
+    expect(screen.getByTestId('reset-password-cancel')).toBeDisabled()
+    expect(screen.getByTestId('reset-password-cancel')).toHaveTextContent('Déconnexion…')
+    expect(screen.getByTestId('reset-password-save')).toBeDisabled()
+    await act(async () => finish())
+    await waitFor(() => expect(screen.getByText('Page de connexion (login)')).toBeInTheDocument())
+  })
+
+  it('déconnexion en échec : notification « Réessayer » (textes du profil), on reste sur l’écran', async () => {
+    auth.signOut.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    const user = userEvent.setup()
+    renderPage()
+    await user.click(screen.getByTestId('reset-password-cancel'))
+    await waitFor(() =>
+      expect(mocks.showRetryToast).toHaveBeenCalledWith(SIGN_OUT_FAILED_MESSAGE, expect.any(Function), expect.anything())
+    )
+    expect(screen.getByTestId('reset-password-cancel')).toBeEnabled()
+    expect(screen.getByTestId('reset-password-form')).toBeInTheDocument()
+
+    const retry = mocks.showRetryToast.mock.calls[0][1] as () => void
+    await act(async () => retry())
+    await waitFor(() => expect(screen.getByText('Page de connexion (login)')).toBeInTheDocument())
+    expect(auth.signOut).toHaveBeenCalledTimes(2)
   })
 })
