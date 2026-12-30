@@ -76,10 +76,17 @@ Laissez Ralph Loop configurer tout automatiquement en lançant directement le pr
    - Gmail API
    - Google Drive API
    - Google Maps JavaScript API
+   - Places API
    - Geocoding API
 4. Créez des credentials OAuth 2.0
 5. Configurez l'écran de consentement OAuth
-6. Créez une clé API pour Google Maps
+6. Créez une clé API pour Google Maps. L'appli n'appelle Google que depuis le navigateur, par l'API
+   JavaScript (carte, suggestions Places, géocodage par `google.maps.Geocoder`) : la clé peut être
+   restreinte à ces trois API et au site (référents HTTP).
+   **Chargement à la demande (BAR-1247, RGPD) :** aucun appel à Google avant un geste du membre :
+   « Afficher la carte » (ou l'option « Toujours afficher la carte sur cet appareil »), 3 caractères
+   saisis dans le nom d'un lieu, enregistrement d'une adresse. N'appelez jamais `loadGoogleMaps()` au
+   montage d'une page ou d'un formulaire.
 
 **Spotify :**
 1. Allez sur https://developer.spotify.com/dashboard

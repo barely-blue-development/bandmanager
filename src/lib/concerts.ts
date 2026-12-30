@@ -527,8 +527,10 @@ export async function upsertParkingWithExpense(concertId: string, patch: Omit<Co
     access_code: patch.access_code ?? current?.access_code ?? null,
     price: (patch.price as number | null | undefined) ?? current?.price ?? null,
     notes: patch.notes ?? current?.notes ?? null,
-    lat: (patch.lat as number | null | undefined) ?? current?.lat ?? null,
-    lng: (patch.lng as number | null | undefined) ?? current?.lng ?? null,
+    // `null` explicite = sans coordonnées (adresse modifiée mais pas géocodée, BAR-1247) ;
+    // seul un champ absent garde les coordonnées enregistrées.
+    lat: patch.lat !== undefined ? patch.lat : (current?.lat ?? null),
+    lng: patch.lng !== undefined ? patch.lng : (current?.lng ?? null),
     google_maps_url: patch.google_maps_url ?? current?.google_maps_url ?? null,
     transaction_id: current?.transaction_id ?? null,
   }

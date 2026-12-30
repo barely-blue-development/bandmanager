@@ -86,6 +86,26 @@ declare namespace google.maps {
         lng(): number;
     }
 
+    // Géocodage par l'API JavaScript (BAR-1247) : accepte une clé restreinte au site, contrairement à l'API REST.
+    class Geocoder {
+        constructor();
+        geocode(request: GeocoderRequest): Promise<GeocoderResponse>;
+    }
+
+    interface GeocoderRequest {
+        address?: string;
+    }
+
+    interface GeocoderResponse {
+        results: GeocoderResult[];
+    }
+
+    interface GeocoderResult {
+        geometry: { location: LatLng };
+        formatted_address?: string;
+        place_id?: string;
+    }
+
     class LatLngBounds {
         extend(latLng: LatLng | { lat: number; lng: number }): void;
     }

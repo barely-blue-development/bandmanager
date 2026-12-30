@@ -98,6 +98,29 @@ describe('concerts sync (E2E mode)', () => {
     expect(expensesAfter.find((e) => e.source_table === 'concert_parking')).toBeUndefined()
   })
 
+  it('parking : `lat`/`lng` à null effacent les coordonnées, absents les gardent (BAR-1247)', async () => {
+    const concert = await createConcert({
+      date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
+      date_end: null,
+      doors_time: null,
+      soundcheck_time: null,
+      concert_start_time: null,
+      status: 'accepted',
+      venue_id: null,
+      contact_id: null,
+      cachet: null,
+      notes: null,
+    })
+
+    await upsertParkingWithExpense(concert.id, { address: 'Parking A', lat: 45.1, lng: 4.2 })
+    await upsertParkingWithExpense(concert.id, { notes: 'Badge à l’accueil' })
+    expect(await getParking(concert.id)).toMatchObject({ address: 'Parking A', lat: 45.1, lng: 4.2 })
+
+    // Nouvelle adresse dont le géocodage a échoué : enregistrée sans coordonnées.
+    await upsertParkingWithExpense(concert.id, { address: 'Parking B', lat: null, lng: null })
+    expect(await getParking(concert.id)).toMatchObject({ address: 'Parking B', lat: null, lng: null })
+  })
+
   it('syncs paid captation with a transaction and removes it when unpaid', async () => {
     const concert = await createConcert({
       date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
