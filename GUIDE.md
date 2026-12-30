@@ -735,6 +735,15 @@ Aucune donnée de vote réelle ne quitte la prod (`vxjavwfqbtmaqayukaan`), quel 
 
 Cela vise notamment `supabase db dump` avec données (`--data-only`, `pg_dump` sans `--schema-only`), l'export CSV du tableau de bord, un seed construit à partir de la prod et le collage de résultats de requête dans une tâche ou une PR.
 
+**Seule exception admise** (décision de Hugo après l'avis de Charles, BAR-1180) : **un** export par `supabase/ops/sauvegarde/sauvegarde.sh`, chiffré à la volée pour le certificat **épinglé** de l'utilisateur, juste avant une migration à risque, sur décision écrite de Hugo. Conditions :
+- le script refuse d'exporter la prod en clair, et refuse un certificat dont l'empreinte SHA-256 ne correspond pas à celle que l'utilisateur a transmise par Tom (jamais une empreinte fournie par un agent) ;
+- la clé privée ne quitte jamais la machine de l'utilisateur, et aucun agent ne déchiffre l'export. En incident, c'est l'utilisateur qui déchiffre ; le confier à un agent demande une nouvelle décision écrite de Hugo et de Charles sur la tâche d'incident ;
+- le fichier chiffré ne va ni dans Paperclip, ni sur GitHub, ni dans le dépôt. Seules les lignes de synthèse du script (taille, SHA-256, empreinte du schéma, nombre de tables, total des lignes) vont dans la tâche ;
+- Tom est prévenu qu'une copie chiffrée de la prod existe chez l'utilisateur (document interne `acces-prod-vote-anonyme`) ;
+- après l'embarquement d'un groupe testeur, un nouvel export demande une nouvelle décision écrite de Hugo **et** la mise à jour préalable de la mention RGPD (BAR-1188).
+
+Toute autre copie de données de la prod hors de Supabase reste interdite. Procédure détaillée : `supabase/ops/sauvegarde/README.md`.
+
 Restent autorisées les lectures du **schéma** : `supabase migration list --linked`, `supabase db dump` sans `--data-only` (la commande ne sort que le schéma par défaut ; l'option `--schema-only` n'existe pas dans le CLI Supabase), la requête d'empreinte `supabase/tests/harness/schema_fingerprint.sql`, les conseillers (advisors). Les données de recette sont toujours synthétiques (`supabase/tests/seed/`, comptes `@bandmanager.test`).
 
 ### Règle 2 : personne ne lit les compteurs anonymes en prod
