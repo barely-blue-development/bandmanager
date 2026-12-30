@@ -16,11 +16,19 @@ const listDecisionVoteHistory = vi.fn()
 // Lot 6 (BAR-879) : qui a voté en nominatif ouvert (RPC decision_voters), membres actifs.
 const listDecisionVoters = vi.fn()
 const listActiveMembers = vi.fn()
+// BAR-1001 : publication d'une nouvelle version et texte du toast qui la confirme.
+const addDecisionVersion = vi.fn()
+const toast = vi.fn()
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
+vi.mock('@/hooks/use-toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/hooks/use-toast')>()),
+  toast: (...args: unknown[]) => toast(...args),
+}))
 vi.mock('@/lib/decisions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/decisions')>()),
   getDecision: (...args: unknown[]) => getDecision(...args),
+  addDecisionVersion: (...args: unknown[]) => addDecisionVersion(...args),
   upsertDecisionVote: (...args: unknown[]) => upsertDecisionVote(...args),
   listDecisionVersions: () => Promise.resolve(versions),
   listDecisionVotes: (...args: unknown[]) => listDecisionVotes(...args),
@@ -103,6 +111,8 @@ beforeEach(() => {
   castDecisionBallot.mockReset().mockResolvedValue(undefined)
   listDecisionVoters.mockReset().mockResolvedValue([])
   listActiveMembers.mockReset().mockResolvedValue({ members: [], identitiesComplete: true })
+  addDecisionVersion.mockReset().mockResolvedValue(version('v3', 3))
+  toast.mockReset()
 })
 
 const result = (patch: Partial<DecisionResult> = {}): DecisionResult => ({
@@ -722,6 +732,104 @@ describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879
       )
       expect(warning).not.toHaveTextContent(/membre qui a voté|\d+ membres/)
     })
+  })
+
+  // Suite 1 de Victor sur #151 : le toast confirme la remise à zéro sans affirmer plus que l'encart
+  // de la fenêtre (« Des votes ont peut-être déjà été enregistrés », BAR-941).
+  describe('toast après une nouvelle version (BAR-1001)', () => {
+    beforeEach(() => {
+      // Paul, créateur, publie la version 3 ; les options de la version 2 sont reprises.
+      auth.user = { id: 'uid-paul' }
+      getDecision.mockResolvedValue(ranking)
+      listDecisionOptions.mockResolvedValue(songs)
+      listActiveMembers.mockResolvedValue(members)
+    })
+
+    async function publishVersion3({ confirmReset }: { confirmReset: boolean }) {
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: /Ajouter une version/ }))
+      await user.click(await screen.findByRole('button', { name: 'Publier la version 3' }))
+      if (confirmReset) {
+        await user.click(await screen.findByRole('button', { name: 'Publier et remettre à zéro' }))
+      }
+      await waitFor(() => expect(addDecisionVersion).toHaveBeenCalledTimes(1))
+    }
+
+    it('participation inconnue : « Les votes éventuels ont été remis à zéro. », sans affirmer qu’il y en a eu', async () => {
+      listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
+      await renderPage()
+      await publishVersion3({ confirmReset: true })
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith({
+          title: 'Version 3 publiée',
+          description: 'Les votes éventuels ont été remis à zéro.',
+        })
+      )
+      expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ description: 'Votes remis à zéro.' }))
+    })
+
+    it('votes connus : « Votes remis à zéro. »', async () => {
+      listDecisionVoters.mockResolvedValue(['lea@groupe.fr', 'paul@groupe.fr'])
+      await renderPage()
+      await publishVersion3({ confirmReset: true })
+      await waitFor(() =>
+        expect(toast).toHaveBeenCalledWith({ title: 'Version 3 publiée', description: 'Votes remis à zéro.' })
+      )
+    })
+
+    it('aucun vote : ni confirmation ni remise à zéro annoncée', async () => {
+      listDecisionVoters.mockResolvedValue([])
+      await renderPage()
+      await publishVersion3({ confirmReset: false })
+      await waitFor(() => expect(toast).toHaveBeenCalledWith({ title: 'Version 3 publiée', description: undefined }))
+    })
+  })
+
+  // Suite 3 de Victor sur #151 : la relecture qui découvre la clôture lit encore decision_voters,
+  // car sa condition porte sur la décision d'avant (lectures lancées ensemble). Choix assumé
+  // (BAR-1001) : la liste n'est plus lue une fois la décision close, même si cette lecture échoue.
+  it('relecture qui découvre la clôture : sa lecture de decision_voters, même ratée, est sans effet (BAR-1001)', async () => {
+    const deadline = '2026-01-01T12:00:00Z'
+    const ballot = (who: string, order: string[]) =>
+      vote({ id: `v-${who}`, version_id: 'v2', user_id: `uid-${who}`, voter_email: `${who}@groupe.fr`, choice: { ranking: order } })
+    // Échéance passée, décision encore ouverte : la fiche relit jusqu'à la clôture (BAR-141).
+    getDecision
+      .mockResolvedValueOnce({ ...ranking, deadline })
+      .mockResolvedValue({ ...ranking, deadline, status: 'closed' })
+    listDecisionOptions.mockResolvedValue(songs)
+    listActiveMembers.mockResolvedValue(members)
+    // Décision close : la base laisse lire tous les bulletins (L6-9).
+    listDecisionVotes.mockResolvedValueOnce([]).mockResolvedValue([ballot('lea', ['a', 'b', 'c']), ballot('paul', ['a', 'c', 'b'])])
+    listDecisionVoters
+      .mockResolvedValueOnce(['lea@groupe.fr', 'paul@groupe.fr'])
+      .mockRejectedValue(new Error('rpc decision_voters: 500'))
+    getDecisionResult.mockResolvedValue(
+      result({
+        vote_system: 'ranking',
+        verdict: 'selected',
+        voters_count: 2,
+        active_members_count: 3,
+        non_voters_count: 1,
+        tally: {
+          system: 'ranking',
+          voters: 2,
+          max_points: 4,
+          top_option_ids: ['a'],
+          first_places_tiebreak: false,
+          options: [
+            { option_id: 'a', position: 1, label: 'Intro', date_at: null, rank: 1, points: 4, first_places: 2 },
+            { option_id: 'b', position: 2, label: 'Ballade', date_at: null, rank: 2, points: 1, first_places: 0 },
+            { option_id: 'c', position: 3, label: 'Rappel', date_at: null, rank: 2, points: 1, first_places: 0 },
+          ],
+        } as never,
+      })
+    )
+    await renderPage()
+    expect(await screen.findByTestId('verdict-headline')).toHaveTextContent('Retenu : Intro')
+    // 1re lecture au chargement, 2e par la relecture qui découvre la clôture (en échec ici).
+    expect(listDecisionVoters).toHaveBeenCalledTimes(2)
+    expect(screen.getByTestId('participation-count')).toHaveTextContent('2/3 ont voté')
+    expect(screen.queryByTestId('decision-participation-error')).toBeNull()
   })
 
   it('close en nominatif : verdict figé, « Classement du groupe », « Voir le vote de chacun » et ton vote', async () => {
