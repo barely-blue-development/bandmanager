@@ -1,5 +1,5 @@
 // BAR-406 : l'avatar de l'en-tête affichait « NR( » pour un nom avec une mention entre parenthèses.
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 let auth: {
@@ -77,6 +77,26 @@ describe('Header — menu Bêta', () => {
       'beta-menu-trigger',
       'Se déconnecter',
     ])
+  })
+})
+
+// BAR-1231 : la déconnexion forçait `h-8 w-8` (32 px) sur un bouton `size="icon"` de 44 px. Seul
+// le minimum de 44 px de Button (`touch-target`) gardait la cible : la surcharge est retirée.
+describe('Header — déconnexion', () => {
+  it('cible de 44 × 44 px, icône de 16 px, title et nom accessible « Se déconnecter »', () => {
+    render(<Header />)
+    const logout = screen.getByRole('button', { name: 'Se déconnecter' })
+    expect(logout).toHaveAttribute('title', 'Se déconnecter')
+    expect(logout).toHaveClass('h-11', 'w-11', 'touch-target')
+    expect(logout).not.toHaveClass('h-8')
+    expect(logout).not.toHaveClass('w-8')
+    expect(logout.querySelector('svg')).toHaveClass('h-4', 'w-4')
+  })
+
+  it('un toucher déconnecte', () => {
+    render(<Header />)
+    fireEvent.click(screen.getByRole('button', { name: 'Se déconnecter' }))
+    expect(auth.signOut).toHaveBeenCalledTimes(1)
   })
 })
 
