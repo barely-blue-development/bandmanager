@@ -6,6 +6,8 @@ import {
   isAllowedGmailRedirectUri,
   isAuthorizedSchedulerCall,
   isSafeGmailId,
+  isTestProjectUrl,
+  isVercelPreviewOrigin,
   parseAllowedOrigins,
   timingSafeEqual,
 } from './security'
@@ -29,6 +31,86 @@ describe('CORS', () => {
     expect(parseAllowedOrigins(' https://a.test/ , https://b.test ')).toEqual(['https://a.test', 'https://b.test'])
     expect(parseAllowedOrigins('')).toEqual(origins)
     expect(parseAllowedOrigins(undefined)).toEqual(origins)
+  })
+})
+
+describe('CORS : préversions Vercel sur la base de test uniquement (BAR-1176)', () => {
+  const testBase = { allowVercelPreviews: true }
+  const prod = { allowVercelPreviews: false }
+  const allowed = (origin: string | null, opts: { allowVercelPreviews?: boolean }) =>
+    buildCorsHeaders(origin, origins, undefined, opts)['Access-Control-Allow-Origin']
+
+  const previews = [
+    'https://bandmanager-i700enxlb-mathieusabs-projects.vercel.app',
+    'https://bandmanager-git-dev-mathieusabs-projects.vercel.app',
+    'https://bandmanager-git-jerome-bar-1176-cors-mathieusabs-projects.vercel.app',
+  ]
+
+  it.each(previews)('base de test : accepte %s', (origin) => {
+    expect(isVercelPreviewOrigin(origin)).toBe(true)
+    expect(allowed(origin, testBase)).toBe(origin)
+  })
+
+  it.each(previews)('prod (option absente ou false) : refuse %s', (origin) => {
+    expect(allowed(origin, prod)).toBeUndefined()
+    expect(allowed(origin, {})).toBeUndefined()
+    expect(buildCorsHeaders(origin, origins)['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+
+  it.each([
+    'http://bandmanager-i700enxlb-mathieusabs-projects.vercel.app',
+    'https://bandmanager-i700enxlb-mathieusabs-projects.vercel.app.evil.com',
+    'https://bandmanager-i700enxlb-mathieusabs-projects.vercel.app/',
+    'https://bandmanager-i700enxlb-mathieusabs-projects.vercel.app:8443',
+    'https://bandmanager-x-autre-projects.vercel.app',
+    'https://autre-x-mathieusabs-projects.vercel.app',
+    'https://evil.bandmanager-x-mathieusabs-projects.vercel.app',
+    'https://xbandmanager-x-mathieusabs-projects.vercel.app',
+    'https://bandmanager-mathieusabs-projects.vercel.app',
+    'https://bandmanager--x-mathieusabs-projects.vercel.app',
+    'https://bandmanager-X-mathieusabs-projects.vercel.app',
+    'https://user@bandmanager-x-mathieusabs-projects.vercel.app',
+    'null',
+    '',
+  ])('refuse %s dans tous les cas', (origin) => {
+    expect(isVercelPreviewOrigin(origin)).toBe(false)
+    expect(allowed(origin, testBase)).toBeUndefined()
+    expect(allowed(origin, prod)).toBeUndefined()
+  })
+
+  it('refuse une origine absente', () => {
+    expect(isVercelPreviewOrigin(null)).toBe(false)
+    expect(allowed(null, testBase)).toBeUndefined()
+  })
+
+  it('l’égalité stricte avec la liste ne change pas, option activée ou non', () => {
+    for (const opts of [testBase, prod, {}]) {
+      expect(allowed('https://band-manager.org', opts)).toBe('https://band-manager.org')
+      expect(allowed('http://localhost:5173', opts)).toBe('http://localhost:5173')
+      expect(allowed('https://evil.example', opts)).toBeUndefined()
+    }
+  })
+
+  it('ne renvoie jamais * pour une préversion', () => {
+    expect(Object.values(buildCorsHeaders(previews[0], origins, undefined, testBase))).not.toContain('*')
+  })
+
+  it('les préversions restent refusées pour le redirect_uri Gmail', () => {
+    expect(isAllowedGmailRedirectUri(`${previews[0]}/settings/gmail-callback`, origins)).toBe(false)
+  })
+
+  it('détecte la base de test à partir de SUPABASE_URL', () => {
+    expect(isTestProjectUrl('https://fjicharmrcxzngaacgke.supabase.co')).toBe(true)
+    expect(isTestProjectUrl('https://fjicharmrcxzngaacgke.supabase.co/')).toBe(true)
+    expect(isTestProjectUrl('https://vxjavwfqbtmaqayukaan.supabase.co')).toBe(false)
+    expect(isTestProjectUrl('http://fjicharmrcxzngaacgke.supabase.co')).toBe(false)
+    expect(isTestProjectUrl('https://fjicharmrcxzngaacgke.supabase.co.evil.com')).toBe(false)
+    expect(isTestProjectUrl('https://xfjicharmrcxzngaacgke.supabase.co')).toBe(false)
+    expect(isTestProjectUrl('https://fjicharmrcxzngaacgke.supabase.co:8443')).toBe(false)
+    expect(isTestProjectUrl('http://kong:8000')).toBe(false)
+    expect(isTestProjectUrl('pas une url')).toBe(false)
+    expect(isTestProjectUrl('')).toBe(false)
+    expect(isTestProjectUrl(undefined)).toBe(false)
   })
 })
 
