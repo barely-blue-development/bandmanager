@@ -5,6 +5,7 @@ import { fr } from 'date-fns/locale'
 import { MapPin } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
@@ -12,8 +13,7 @@ import { isE2EMode } from '@/lib/e2e'
 import { listConcerts, type Concert, type ConcertStatus } from '@/lib/concerts'
 import { listVenues, type Venue } from '@/lib/venues'
 import { loadGoogleMaps } from '@/lib/google-maps-loader'
-
-
+import { MAP_PROVIDER_NOTICE, readMapAutoload, storeMapAutoload } from '@/lib/map-autoload'
 
 const statusOptions: Array<{ value: 'all' | ConcertStatus; label: string }> = [
   { value: 'all', label: 'Tous' },
@@ -77,6 +77,11 @@ export default function MapPage() {
   const [mapReady, setMapReady] = useState(false)
   const [mapError, setMapError] = useState<string | null>(null)
   const [selectedE2E, setSelectedE2E] = useState<Concert | null>(null)
+  // BAR-1247 : Google n'est appelé qu'après « Afficher la carte », ou d'emblée si le membre l'a
+  // choisi sur cet appareil (« Toujours afficher la carte sur cet appareil »).
+  const [autoload, setAutoload] = useState(readMapAutoload)
+  const [mapRequested, setMapRequested] = useState(autoload)
+  const [rememberChoice, setRememberChoice] = useState(false)
 
   const mapRef = useRef<HTMLDivElement | null>(null)
   const mapInstance = useRef<google.maps.Map | null>(null)
@@ -149,8 +154,25 @@ export default function MapPage() {
     })
   }, [filteredConcerts, venueById])
 
+  const showMap = () => {
+    if (rememberChoice) {
+      storeMapAutoload(true)
+      setAutoload(true)
+    }
+    setMapError(null)
+    setMapRequested(true)
+  }
+
+  // La carte déjà affichée reste à l'écran ; c'est la prochaine ouverture qui attendra le geste.
+  const stopAutoload = () => {
+    storeMapAutoload(false)
+    setAutoload(false)
+    setRememberChoice(false)
+    toast({ title: 'La carte ne se chargera plus automatiquement' })
+  }
+
   useEffect(() => {
-    if (e2e) return
+    if (e2e || !mapRequested) return
 
     let cancelled = false
     loadGoogleMaps()
@@ -172,13 +194,16 @@ export default function MapPage() {
         setMapReady(true)
       })
       .catch((error: Error) => {
+        if (cancelled) return
+        // Retour à l'encart, qui affiche l'erreur et permet de réessayer.
         setMapError(error.message)
+        setMapRequested(false)
       })
 
     return () => {
       cancelled = true
     }
-  }, [e2e])
+  }, [e2e, mapRequested])
 
   useEffect(() => {
     if (e2e || !mapReady || !mapInstance.current) return
@@ -289,9 +314,31 @@ export default function MapPage() {
           </div>
 
           {isLoading ? <p className="text-sm text-muted-foreground">Chargement des concerts…</p> : null}
-          {mapError ? <p className="text-sm text-destructive">{mapError}</p> : null}
 
-          {e2e ? (
+          {!mapRequested ? (
+            <div className="space-y-3 rounded-lg border bg-muted/30 p-4" data-testid="map-consent">
+              <p className="text-sm text-muted-foreground">{MAP_PROVIDER_NOTICE}</p>
+              {mapError ? (
+                <p className="text-sm text-destructive" role="alert">
+                  {mapError}
+                </p>
+              ) : null}
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 rounded border-input accent-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:[color-scheme:dark]"
+                  checked={rememberChoice}
+                  onChange={(event) => setRememberChoice(event.target.checked)}
+                  data-testid="map-autoload-option"
+                />
+                Toujours afficher la carte sur cet appareil
+              </label>
+              <Button type="button" className="w-full sm:w-auto" onClick={showMap} data-testid="map-show">
+                <MapPin className="h-4 w-4" />
+                Afficher la carte
+              </Button>
+            </div>
+          ) : e2e ? (
             <div className="space-y-3" data-testid="map-placeholder">
               {concertsWithCoords.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Aucun concert géolocalisé pour l’instant.</p>
@@ -338,6 +385,18 @@ export default function MapPage() {
               style={{ touchAction: 'none' }}
             />
           )}
+
+          {mapRequested && autoload ? (
+            <Button
+              type="button"
+              variant="link"
+              className="h-auto min-h-11 px-0"
+              onClick={stopAutoload}
+              data-testid="map-autoload-stop"
+            >
+              Ne plus charger la carte automatiquement
+            </Button>
+          ) : null}
 
           {concertsWithoutCoords.length > 0 ? (
             <div className="rounded-md border bg-muted/30 p-3" data-testid="map-missing-venues">
