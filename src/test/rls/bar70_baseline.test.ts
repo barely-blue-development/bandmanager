@@ -136,6 +136,10 @@ const PROD_04_12 = {
 // 43 tables, unicités et clés par groupe, politiques restrictives, déclencheurs
 // band_id_immuable ; toutes les composantes changent sauf « types » ; total
 // 9ee6f327421c574ece50a5d0409cc14b (rejeu PGlite).
+// Puis 20261230140000_multi_groupe_conditions_t (BAR-1168, conditions T de
+// BAR-1190) : déclencheur aa_band_id_immutable (insert + update), politique de
+// app_users, current_band_id() pour service_role ; « fonctions », « politiques »
+// et « triggers » changent ; total 85e8a5a06f5a72f6316a72076485a529 (rejeu PGlite).
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
   contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',

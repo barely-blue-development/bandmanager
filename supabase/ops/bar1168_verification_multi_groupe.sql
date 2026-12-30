@@ -1,5 +1,6 @@
--- BAR-1168 : vérification avant / après la migration multi-groupe
--- (20261230120000_multi_groupe_base.sql), pour la base Test puis la prod.
+-- BAR-1168 : vérification avant / après les migrations multi-groupe
+-- (20261230120000_multi_groupe_base.sql et 20261230140000_multi_groupe_conditions_t.sql),
+-- pour la base Test puis la prod.
 --
 -- LECTURE SEULE : uniquement des SELECT (les comptages passent par
 -- query_to_xml). Se lance tel quel AVANT et APRÈS la migration ; on colle les
@@ -12,8 +13,10 @@
 --   2. « sans_groupe » = 0 partout, et toutes les lignes dans barely-blue ;
 --   3. un seul groupe, barely-blue ;
 --   4. chaque table à band_id porte band_isolation (restrictive) et
---      band_id_immuable, et aucune n'a d'unicité sans band_id (hors id et
---      app_users.email) ; la migration l'a déjà vérifié avant de valider.
+--      aa_band_id_immutable, et aucune n'a d'unicité sans band_id (hors clé
+--      primaire id et app_users.email) ; les migrations l'ont déjà vérifié
+--      avant de valider. Après la première migration seule, le déclencheur
+--      s'appelle encore band_id_immuable.
 
 -- 1. Lignes par table (public et private), avec la répartition par groupe
 --    quand la table porte band_id.
@@ -50,8 +53,9 @@ select format('%I.%I', n.nspname, c.relname) as tbl,
        c.relrowsecurity as rls,
        exists (select 1 from pg_policy p
                 where p.polrelid = c.oid and p.polname = 'band_isolation' and not p.polpermissive) as band_isolation,
-       exists (select 1 from pg_trigger g
-                where g.tgrelid = c.oid and g.tgname = 'band_id_immuable' and g.tgenabled = 'O') as band_id_immuable,
+       (select string_agg(g.tgname, ',' order by g.tgname) from pg_trigger g
+         where g.tgrelid = c.oid and g.tgname in ('aa_band_id_immutable', 'band_id_immuable')
+           and g.tgenabled = 'O') as declencheur_immuabilite,
        (select a.attnotnull from pg_attribute a
          where a.attrelid = c.oid and a.attname = 'band_id' and not a.attisdropped) as band_id_not_null,
        (select pg_get_expr(d.adbin, d.adrelid) from pg_attrdef d join pg_attribute a
@@ -67,7 +71,8 @@ select count(*) filter (where n.nspname in ('public', 'private')) as tables,
        count(*) filter (where exists (select 1 from pg_attribute a
                                        where a.attrelid = c.oid and a.attname = 'band_id' and not a.attisdropped)) as tables_a_band_id,
        (select count(*) from pg_policy p where p.polname = 'band_isolation') as politiques_band_isolation,
-       (select count(*) from pg_trigger g where g.tgname = 'band_id_immuable') as declencheurs_band_id_immuable,
+       (select count(*) from pg_trigger g where g.tgname = 'aa_band_id_immutable') as declencheurs_aa_band_id_immutable,
+       (select count(*) from pg_trigger g where g.tgname = 'band_id_immuable') as declencheurs_band_id_immuable_ancien,
        to_regprocedure('public.current_band_id()') is not null as current_band_id,
        to_regprocedure('public.band_public_name(text)') is not null as band_public_name
   from pg_class c join pg_namespace n on n.oid = c.relnamespace

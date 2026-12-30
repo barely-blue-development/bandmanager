@@ -1,9 +1,12 @@
--- Retour arrière de 20261230120000_multi_groupe_base (BAR-1168).
+-- Retour arrière de 20261230120000_multi_groupe_base et de
+-- 20261230140000_multi_groupe_conditions_t (BAR-1168).
 --
--- Remet le schéma d'avant la migration (empreinte identique) : fonctions dans
--- leur dernière définition antérieure, clés étrangères et unicités d'origine ;
--- politiques band_isolation, déclencheurs band_id_immuable, current_band_id(),
--- band_public_name(), colonnes band_id et table bands retirés.
+-- Remet le schéma d'avant le multi-groupe (empreinte identique), que la seconde
+-- migration ait été appliquée ou non : fonctions dans leur dernière définition
+-- antérieure, clés étrangères et unicités d'origine ; politiques band_isolation,
+-- déclencheurs d'immuabilité (aa_band_id_immutable, ou band_id_immuable de la
+-- première migration seule), current_band_id(), band_public_name(), colonnes
+-- band_id et table bands retirés.
 --
 -- Refus si un autre groupe que Barely Blue existe : ses lignes ne peuvent pas
 -- revenir dans un schéma à groupe unique. Supprimer d'abord ce groupe et ses
@@ -1767,12 +1770,14 @@ do $$
 declare
   r record;
 begin
-  for r in select g.tgrelid::regclass as tbl from pg_catalog.pg_trigger g where g.tgname = 'band_id_immuable' loop
-    execute format('drop trigger if exists band_id_immuable on %s', r.tbl);
+  for r in select g.tgrelid::regclass as tbl, g.tgname from pg_catalog.pg_trigger g
+            where g.tgname in ('band_id_immuable', 'aa_band_id_immutable') loop
+    execute format('drop trigger if exists %I on %s', r.tgname, r.tbl);
   end loop;
 end;
 $$;
 drop function if exists private.band_id_immuable();
+drop function if exists private.band_id_immutable();
 drop trigger if exists app_user_identities_set_band_id on public.app_user_identities;
 drop function if exists public.app_user_identities_set_band_id();
 
