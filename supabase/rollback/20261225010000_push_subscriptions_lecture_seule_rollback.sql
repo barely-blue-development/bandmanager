@@ -10,8 +10,14 @@
 -- client service-role, dont les droits ne changent ni dans un sens ni dans
 -- l'autre).
 --
--- Après exécution, supprimer la ligne d'historique correspondante :
---   delete from supabase_migrations.schema_migrations where version = '20261225010000';
+-- Mise en œuvre (BAR-1153) : ce script ne s'exécute pas tel quel et la ligne
+-- d'historique 20261225010000 n'est jamais supprimée. Pour revenir en arrière,
+-- recopier ce script dans une nouvelle migration
+--   supabase/migrations/<version postérieure à toutes les autres>_push_subscriptions_retour_arriere.sql
+-- puis lancer `supabase db push --linked --dry-run` (seule cette migration doit
+-- être listée) et `supabase db push --linked`. L'historique garde
+-- 20261225010000 et reçoit la nouvelle version. Empreinte de schéma attendue
+-- après : 8d4d71035b81e0a480f37f05d212184b (1133 objets).
 
 begin;
 
