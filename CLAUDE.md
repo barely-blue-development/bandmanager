@@ -139,7 +139,7 @@ supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `8d4d71035b81e0a480f37f05d212184b` (1133 objects, 24/12/2026, BAR-894): prod history ends at `20261224203000`, same value as the PGlite replay of `dev` and as `BASE_TEST_08_12`. Rollback target: `b3c5165def57a2227e037f18ceb56701` (1131 objects, prod schema after BAR-847 and BAR-842): reached with a **new migration** built from `supabase/rollback/20261224203000_fiche_membre_desactive_rollback.sql` and pushed with the CLI; the history keeps `20261224203000` and gains the new version (BAR-1153: no history row deletion).
+Last known prod fingerprint: `7f914bf0ccc1efd73594710c9a71d9fe` (1132 objects, 30/12/2026, BAR-916): prod history ends at `20261225010000`, same value as the PGlite replay of `dev` and as `BASE_TEST_08_12`. Rollback target: `8d4d71035b81e0a480f37f05d212184b` (1133 objects, prod schema after BAR-894): reached with a **new migration** built from `supabase/rollback/20261225010000_push_subscriptions_lecture_seule_rollback.sql` and pushed with the CLI; the history keeps `20261225010000` and gains the new version (BAR-1153: no history row deletion).
 
 Rules for a prod deploy (since 24/12/2026):
 - Covers: merging to `main`, `supabase db push` on prod, edge function deploys, Auth settings, non-secret Vercel variables.
