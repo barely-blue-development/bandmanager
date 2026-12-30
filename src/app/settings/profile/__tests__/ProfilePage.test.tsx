@@ -16,6 +16,8 @@ type TestAppUser = {
   phone: string | null
   created_at: string | null
   updated_at: string | null
+  /** Groupe du compte (multi-groupe, BAR-1173). */
+  band?: { id: string; slug: string; name: string } | null
 }
 
 const mocks = vi.hoisted(() => ({
@@ -174,6 +176,17 @@ describe('Page Profil (écrans 01 à 03)', () => {
     await waitFor(() => expect(row('previous-login')).toHaveTextContent(shown))
     expect(mocks.fetchPreviousLogin).toHaveBeenCalledWith(MAX.email)
     await waitFor(() => expect(row('notifications')).toHaveTextContent('Activées'))
+  })
+
+  // BAR-1173 : le groupe vient du compte (`app_users.band_id` → `bands`), plus de l'appareil.
+  it('ligne Groupe : le groupe du compte, avant le nom saisi sur l’appareil', () => {
+    localStorage.setItem('band_name', 'Nom saisi sur cet appareil')
+    auth.appUser = { ...MAX, band: { id: 'b2', slug: 'demo', name: 'Démo' } }
+
+    renderProfile()
+
+    expect(row('group')).toHaveTextContent('Démo')
+    expect(row('group')).not.toHaveTextContent('Nom saisi sur cet appareil')
   })
 
   it('état vide d’un compte Google : « Ajouter », pas de mot de passe (écran 02)', async () => {

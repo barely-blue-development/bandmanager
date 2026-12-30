@@ -6,31 +6,45 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { toast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/AuthContext'
 import { getGroupProfile, parseBandMembersInput, saveGroupProfile, stringifyBandMembers } from '@/lib/group-settings'
 
 export function SettingsGroupPage() {
+    // Multi-groupe (BAR-1173) : le nom vient du groupe du compte (`bands.name`). Il ne se modifie
+    // pas ici pendant la bêta (création et renommage d'un groupe en SQL). Sans groupe lisible, on
+    // garde le nom saisi sur cet appareil, comme avant.
+    // La liste des membres saisie sur l'appareil est rangée par groupe (G20) : un compte d'un autre
+    // groupe, dans le même navigateur, ne voit pas celle-ci.
+    const { band } = useAuth()
+    const accountBandName = band?.name ?? null
+    const bandId = band?.id ?? null
+    const bandSlug = band?.slug ?? null
     const [bandName, setBandName] = useState('')
     const [bandMembers, setBandMembers] = useState('')
     const [isSaving, setIsSaving] = useState(false)
 
+    // Relu quand le groupe change, pas à chaque relecture du profil (même groupe) : la saisie en
+    // cours n'est pas écrasée.
     useEffect(() => {
-        const profile = getGroupProfile()
+        const profile = getGroupProfile(bandId && bandSlug ? { id: bandId, slug: bandSlug } : null)
         setBandName(profile.bandName === 'Notre groupe' ? '' : profile.bandName)
         setBandMembers(stringifyBandMembers(profile.members))
-    }, [])
+    }, [bandId, bandSlug])
 
     const handleSave = async (e: React.FormEvent) => {
         e.preventDefault()
         setIsSaving(true)
 
         try {
-            saveGroupProfile({
-                bandName,
-                members: parseBandMembersInput(bandMembers),
-            })
+            saveGroupProfile(
+                { bandName: accountBandName ?? bandName, members: parseBandMembersInput(bandMembers) },
+                bandId && bandSlug ? { id: bandId, slug: bandSlug } : null
+            )
             toast({
                 title: 'Profil du groupe enregistré',
-                description: 'Le nom du groupe et la liste des membres ont été mis à jour avec succès.',
+                description: accountBandName
+                    ? 'La liste des membres a été mise à jour avec succès.'
+                    : 'Le nom du groupe et la liste des membres ont été mis à jour avec succès.',
             })
         } catch {
             toast({
@@ -66,12 +80,28 @@ export function SettingsGroupPage() {
                     <CardContent className="space-y-4">
                         <div className="space-y-2">
                             <Label htmlFor="band-name">Nom du groupe</Label>
-                            <Input
-                                id="band-name"
-                                placeholder="Entrez le nom de votre groupe"
-                                value={bandName}
-                                onChange={(e) => setBandName(e.target.value)}
-                            />
+                            {accountBandName ? (
+                                <>
+                                    <Input
+                                        id="band-name"
+                                        value={accountBandName}
+                                        readOnly
+                                        aria-describedby="band-name-help"
+                                        className="bg-muted/50"
+                                    />
+                                    <p id="band-name-help" className="text-sm text-muted-foreground">
+                                        C’est le groupe de votre compte. Son nom ne se modifie pas depuis l’application
+                                        pendant la bêta.
+                                    </p>
+                                </>
+                            ) : (
+                                <Input
+                                    id="band-name"
+                                    placeholder="Entrez le nom de votre groupe"
+                                    value={bandName}
+                                    onChange={(e) => setBandName(e.target.value)}
+                                />
+                            )}
                         </div>
                         <div className="space-y-2">
                             <Label htmlFor="band-members">Membres du groupe</Label>

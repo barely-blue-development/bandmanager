@@ -25,6 +25,8 @@ import {
   RESET_PASSWORD_PATH,
 } from '@/lib/auth-links'
 import { ForgotPasswordForm } from './ForgotPasswordForm'
+import { hasBandRedirectMarker } from '@/lib/bands'
+import { useHostBand, usePublicBandName } from '@/hooks/useHostBand'
 
 const features = [
   {
@@ -94,7 +96,8 @@ export const PASSWORD_RESET_NOTICE =
 export const EMAIL_CONFIRMED_NOTICE = 'Adresse e-mail confirmée. Connectez-vous avec votre mot de passe.'
 
 export interface LoginLocationState {
-  from?: { pathname: string }
+  /** Page demandée avant la connexion ; `search` porte la marque du renvoi d'adresse (BAR-1173). */
+  from?: { pathname: string; search?: string }
   /** `forgot` : ouvrir directement « Mot de passe oublié » (lien expiré, écran du nouveau mot de passe). */
   mode?: Mode
   /** `password-reset` : nouveau mot de passe enregistré, dit au-dessus du formulaire (BAR-1182). */
@@ -152,6 +155,14 @@ export function LoginPage() {
   }, [arrivedWithNotice, navigate, pathname, search, hash])
 
   const from = locationState?.from?.pathname || APP_HOME_PATH
+
+  // Multi-groupe (BAR-1173) : sur l'adresse d'un groupe (`<slug>.band-manager.org`, ou groupe
+  // choisi en préversion), la carte nomme ce groupe. `band-manager.org` et `www` : rien ne change.
+  const hostBand = useHostBand()
+  const hostBandName = usePublicBandName(hostBand)
+  // Arrivée depuis l'adresse d'un autre groupe, où ce compte s'était connecté : la session ne
+  // suit pas d'une adresse à l'autre, d'où une nouvelle connexion à expliquer.
+  const redirectedFromOtherBand = hasBandRedirectMarker(search) || hasBandRedirectMarker(locationState?.from?.search)
 
   const switchMode = (next: Mode) => {
     setMode(next)
@@ -275,7 +286,19 @@ export function LoginPage() {
                 <Card className="border-border/50 bg-card/60 shadow-2xl backdrop-blur-xl">
                   <CardHeader>
                     <CardTitle className="text-2xl">{CARD_TEXT[mode].title}</CardTitle>
-                    <CardDescription>{CARD_TEXT[mode].description}</CardDescription>
+                    <CardDescription>
+                      {isLoginMode && hostBandName ? (
+                        <>
+                          Connectez-vous à l’espace de{' '}
+                          <span className="font-semibold text-foreground" data-testid="login-band-name">
+                            {hostBandName}
+                          </span>
+                          .
+                        </>
+                      ) : (
+                        CARD_TEXT[mode].description
+                      )}
+                    </CardDescription>
                   </CardHeader>
                   {mode === 'forgot' ? (
                     <>
@@ -295,6 +318,17 @@ export function LoginPage() {
                   ) : (
                     <>
                       <CardContent>
+                        {redirectedFromOtherBand && isLoginMode && (
+                          <div
+                            className="mb-4 rounded-md bg-muted p-3 text-sm text-foreground"
+                            role="status"
+                            data-testid="login-band-redirect-notice"
+                          >
+                            {hostBandName
+                              ? `Votre compte appartient au groupe ${hostBandName}. Vous êtes maintenant sur son adresse : connectez-vous à nouveau.`
+                              : 'Votre compte appartient à un autre groupe. Vous êtes maintenant sur l’adresse de ce groupe : connectez-vous à nouveau.'}
+                          </div>
+                        )}
                         {error && (
                           <div className="mb-4 rounded-md bg-destructive/10 p-3 text-sm font-medium text-destructive">
                             {error}

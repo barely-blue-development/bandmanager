@@ -124,7 +124,9 @@ export async function upsertConcertEquipment(input: ConcertEquipmentInsert) {
 
   const { data, error } = await supabase
     .from('concert_equipment')
-    .upsert(input, { onConflict: 'concert_id,equipment_id' })
+    // Multi-groupe (BAR-1168, G6) : la clé unique inclut `band_id`. Le front ne l'envoie pas (G18) :
+    // la base prend son défaut, le groupe du compte connecté.
+    .upsert(input, { onConflict: 'concert_id,equipment_id,band_id' })
     .select('*')
     .single()
   if (error) throw error
@@ -217,7 +219,8 @@ export async function upsertConcertPreparation(input: ConcertPreparationInsert) 
 
   const { data, error } = await supabase
     .from('concert_preparation')
-    .upsert(input, { onConflict: 'concert_id' })
+    // Multi-groupe (BAR-1168, G6) : une préparation par concert et par groupe ; `band_id` par défaut.
+    .upsert(input, { onConflict: 'concert_id,band_id' })
     .select('*')
     .single()
   if (error) throw error

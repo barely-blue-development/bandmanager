@@ -1,24 +1,45 @@
+import { useEffect } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
 import { ProfileLoadError } from './ProfileLoadError'
 import { RESET_PASSWORD_PATH } from '@/lib/auth-links'
+import { useHostBand } from '@/hooks/useHostBand'
+import { bandRedirectUrl, replaceLocation } from '@/lib/bands'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
   requireAdmin?: boolean
 }
 
+function FullScreenSpinner({ label }: { label?: string }) {
+  return (
+    <div className="flex min-h-screen items-center justify-center" role={label ? 'status' : undefined}>
+      <Loader2 className="h-8 w-8 animate-spin text-primary" aria-hidden={label ? true : undefined} />
+      {label && <span className="sr-only">{label}</span>}
+    </div>
+  )
+}
+
 export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
-  const { isLoading, isAuthenticated, isActive, isAdmin, profileLoadFailed, isPasswordRecovery } = useAuth()
+  const { isLoading, isAuthenticated, isActive, isAdmin, profileLoadFailed, isPasswordRecovery, band } = useAuth()
   const location = useLocation()
+  const hostBand = useHostBand()
+
+  // Compte actif connecté sur l'adresse d'un autre groupe (BAR-1173) : renvoyé vers l'adresse du
+  // sien. Pur confort : la RLS borne déjà les données au groupe du compte, quelle que soit
+  // l'adresse ; sans groupe lisible, pas de redirection.
+  const bandRedirect =
+    !isLoading && isAuthenticated && isActive && !profileLoadFailed
+      ? bandRedirectUrl({ hostBand, accountBand: band, origin: window.location.origin, pathname: location.pathname })
+      : null
+
+  useEffect(() => {
+    if (bandRedirect) replaceLocation(bandRedirect)
+  }, [bandRedirect])
 
   if (isLoading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Loader2 className="h-8 w-8 animate-spin text-primary" />
-      </div>
-    )
+    return <FullScreenSpinner />
   }
 
   if (!isAuthenticated) {
@@ -40,6 +61,10 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
 
   if (!isActive) {
     return <Navigate to="/access-denied" replace />
+  }
+
+  if (bandRedirect) {
+    return <FullScreenSpinner label="Ouverture de l’adresse de votre groupe…" />
   }
 
   if (requireAdmin && !isAdmin) {

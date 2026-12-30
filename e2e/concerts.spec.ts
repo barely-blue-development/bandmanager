@@ -113,11 +113,11 @@ test.describe('Concerts (E2E mode)', () => {
     await page.getByTestId('lineup-submit').click()
     await expectToastAndClose(page, 'Passage ajouté')
 
-    // Move "Support" below "Notre groupe"
+    // Move "Support" below our band: "Barely Blue", the band of the harness account (BAR-1173)
     const firstRow = page.locator('[data-testid="lineup-row"]').nth(0)
     await firstRow.locator('[data-testid="lineup-down"]').click()
 
-    const ourBandRow = page.locator('[data-testid="lineup-row"]').filter({ hasText: 'Notre groupe' }).first()
+    const ourBandRow = page.locator('[data-testid="lineup-row"]').filter({ hasText: 'Barely Blue' }).first()
     await ourBandRow.getByRole('button', { name: 'Modifier' }).click()
     await page.getByTestId('lineup-start').fill('21:15')
     await page.getByTestId('lineup-end').fill('22:00')

@@ -15,10 +15,25 @@ const auth = vi.hoisted(() => ({
   profileLoadFailed: false,
   profileLoadOffline: false,
   isPasswordRecovery: false,
+  band: null as { id: string; slug: string; name: string } | null,
   refreshAppUser: vi.fn(),
   signOut: vi.fn(),
 }))
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }))
+
+// Multi-groupe (BAR-1173) : groupe de l'adresse simulé, et navigation vers une autre adresse espionnée.
+const hostBandState = vi.hoisted(() => ({
+  current: { kind: 'root', slug: 'barely-blue' } as
+    | { kind: 'root' | 'subdomain'; slug: string }
+    | { kind: 'unknown' }
+    | { kind: 'dev'; slug: string; chosen: boolean },
+}))
+vi.mock('@/hooks/useHostBand', () => ({ useHostBand: () => hostBandState.current }))
+const replaceLocation = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/bands', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/bands')>()),
+  replaceLocation,
+}))
 
 function renderAt(path: string, { requireAdmin = false } = {}) {
   // Un nouvel élément à chaque rendu : `rerender` avec le même objet ne relirait pas `useAuth`.
@@ -55,7 +70,9 @@ describe('ProtectedRoute', () => {
       profileLoadFailed: false,
       profileLoadOffline: false,
       isPasswordRecovery: false,
+      band: null,
     })
+    hostBandState.current = { kind: 'root', slug: 'barely-blue' }
     auth.refreshAppUser.mockResolvedValue(undefined)
     auth.signOut.mockResolvedValue(undefined)
   })
@@ -274,6 +291,78 @@ describe('ProtectedRoute', () => {
       expect(screen.getByRole('button', { name: 'Se déconnecter' })).toBeEnabled()
       onLine.mockRestore()
       consoleError.mockRestore()
+    })
+  })
+
+  // BAR-1173 : un compte connecté sur l'adresse d'un autre groupe est renvoyé vers la sienne.
+  // Confort seulement : la RLS borne déjà les données au groupe du compte.
+  describe('adresse d’un autre groupe (multi-groupe, BAR-1173)', () => {
+    const DEMO = { id: 'b2', slug: 'demo', name: 'Démo' }
+    const BARELY_BLUE = { id: 'b1', slug: 'barely-blue', name: 'Barely Blue' }
+
+    it('compte Démo sur band-manager.org : redirigé vers demo.band-manager.org, même chemin, sans afficher la page', () => {
+      auth.band = DEMO
+      renderAt('/settings/profile')
+
+      expect(replaceLocation).toHaveBeenCalledWith('https://demo.band-manager.org/settings/profile?autre-groupe=1')
+      expect(screen.queryByText('Page protégée')).not.toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent('Ouverture de l’adresse de votre groupe…')
+    })
+
+    it('compte Barely Blue sur demo.band-manager.org : redirigé vers band-manager.org', () => {
+      auth.band = BARELY_BLUE
+      hostBandState.current = { kind: 'subdomain', slug: 'demo' }
+      renderAt('/settings/profile')
+      expect(replaceLocation).toHaveBeenCalledWith('https://band-manager.org/settings/profile?autre-groupe=1')
+    })
+
+    it('compte sur l’adresse de son groupe : la page, sans redirection (Barely Blue : rien ne change)', () => {
+      auth.band = BARELY_BLUE
+      renderAt('/settings/profile')
+      expect(screen.getByText('Page protégée')).toBeInTheDocument()
+
+      auth.band = DEMO
+      hostBandState.current = { kind: 'subdomain', slug: 'demo' }
+      renderAt('/settings/profile')
+      expect(screen.getAllByText('Page protégée')).toHaveLength(2)
+      expect(replaceLocation).not.toHaveBeenCalled()
+    })
+
+    it('groupe du compte illisible : la page, sans redirection', () => {
+      hostBandState.current = { kind: 'subdomain', slug: 'demo' }
+      renderAt('/settings/profile')
+      expect(screen.getByText('Page protégée')).toBeInTheDocument()
+      expect(replaceLocation).not.toHaveBeenCalled()
+    })
+
+    it('préversion réglée sur Démo, compte Barely Blue : même origine, ?groupe=barely-blue', () => {
+      auth.band = BARELY_BLUE
+      hostBandState.current = { kind: 'dev', slug: 'demo', chosen: true }
+      renderAt('/settings/profile')
+      expect(replaceLocation).toHaveBeenCalledWith(`${window.location.origin}/settings/profile?groupe=barely-blue`)
+    })
+
+    it('ni redirection ni page tant que le compte n’est pas établi (chargement, inactif, profil illisible)', () => {
+      auth.band = DEMO
+      Object.assign(auth, { isActive: false })
+      renderAt('/settings/profile')
+      expect(screen.getByText('Accès refusé')).toBeInTheDocument()
+
+      Object.assign(auth, { isActive: true, isLoading: true })
+      renderAt('/settings/profile')
+
+      Object.assign(auth, { isLoading: false, profileLoadFailed: true })
+      renderAt('/settings/profile')
+      expect(screen.getByTestId('profile-load-error')).toBeInTheDocument()
+
+      expect(replaceLocation).not.toHaveBeenCalled()
+    })
+
+    it('la redirection passe avant le contrôle administrateur', () => {
+      auth.band = DEMO
+      renderAt('/settings/users', { requireAdmin: true })
+      expect(replaceLocation).toHaveBeenCalledWith('https://demo.band-manager.org/settings/users?autre-groupe=1')
+      expect(screen.queryByText('Accueil')).not.toBeInTheDocument()
     })
   })
 })

@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app-users'
+import { fetchAppUserByEmail, type AppUserLookup, type AppUserProfile } from '@/lib/app-users'
+import type { Band } from '@/lib/bands'
 import { getE2EAppUser, getE2EProfileLoadError, getE2EUser, isE2EMode } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
+import { purgeAccountDeviceData } from '@/lib/account-device-data'
 import { isOfflineError } from '@/lib/network-errors'
 import {
   authRedirectUrl,
@@ -41,7 +43,13 @@ function profileLoadFailureOf(error: unknown): ProfileLoadFailure {
 interface AuthState {
   session: Session | null
   user: User | null
-  appUser: AppUser | null
+  appUser: AppUserProfile | null
+  /**
+   * Groupe du compte connecté (`app_users.band_id` → `bands`, lu avec le profil, BAR-1173), ou
+   * `null` s'il n'est pas lisible. Sert à l'affichage et à la redirection vers l'adresse du
+   * groupe ; l'accès aux données ne dépend que de la RLS, jamais de cette valeur.
+   */
+  band: Band | null
   isLoading: boolean
   isAuthenticated: boolean
   isActive: boolean
@@ -89,7 +97,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
-  const [appUser, setAppUser] = useState<AppUser | null>(null)
+  const [appUser, setAppUser] = useState<AppUserProfile | null>(null)
   // `null` tant que le profil est lu (ou qu'il n'y a pas de session) ; sinon la cause du dernier échec.
   const [profileLoadFailure, setProfileLoadFailure] = useState<ProfileLoadFailure | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
@@ -341,6 +349,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setSession(session)
         setUser(session?.user ?? null)
 
+        // G20 (BAR-1170, BAR-1173) : à la déconnexion (ici, partout, ou session révoquée), les
+        // brouillons et données de ce compte quittent le navigateur avant tout autre compte.
+        if (event === 'SIGNED_OUT') purgeAccountDeviceData()
+
         if (!session?.user?.email) {
           invalidateProfileSync()
           resolvedUserIdRef.current = null
@@ -429,6 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (typeof window !== 'undefined' && isE2EMode()) {
       // Clear the e2e mode flag by wiping sessionStorage.
       window.sessionStorage.clear()
+      purgeAccountDeviceData()
       setSession(null)
       setUser(null)
       setAppUser(null)
@@ -453,6 +466,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOutEverywhere = async (options?: { skipLog?: boolean }) => {
     if (typeof window !== 'undefined' && isE2EMode()) {
       window.sessionStorage.clear()
+      purgeAccountDeviceData()
       setSession(null)
       setUser(null)
       setAppUser(null)
@@ -481,6 +495,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // La session décide dès que son jeton se lit ; sinon (harnais E2E), l'indicateur de l'onglet.
   const emailLinkSession = useMemo(() => isEmailLinkSession(session?.access_token), [session?.access_token])
   const isPasswordRecovery = emailLinkSession ?? recoveryFlag
+  const band = appUser?.band ?? null
 
   return (
     <AuthContext.Provider
@@ -488,6 +503,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         session,
         user,
         appUser,
+        band,
         isLoading,
         isAuthenticated,
         isActive,

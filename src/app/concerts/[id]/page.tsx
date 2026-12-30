@@ -28,7 +28,9 @@ import { listAppUsers, type AppUser } from '@/lib/app-users'
 import type { Contact } from '@/lib/contacts'
 import { listContacts } from '@/lib/contacts'
 import { summarizeTransactions, getTransactionDirection, getTransactionPartiesLabel } from '@/lib/finances'
-import { getBandDisplayName, getBandMemberNames } from '@/lib/group-settings'
+import { getBandMemberNames } from '@/lib/group-settings'
+import { useBandName } from '@/hooks/useBandName'
+import { useAuth } from '@/contexts/AuthContext'
 import { GEOCODE_FAILED_MESSAGE } from '@/lib/google-maps'
 import { saveConcertParking } from '@/lib/concert-parking'
 import {
@@ -167,7 +169,8 @@ export default function ConcertDetailPage() {
   const [isInfoExpanded, setIsInfoExpanded] = useState(false)
   const [isFinanceExpanded, setIsFinanceExpanded] = useState(false)
   const [isHorairesExpanded, setIsHorairesExpanded] = useState(false)
-  const bandName = useMemo(() => getBandDisplayName(), [])
+  const bandName = useBandName()
+  const { band } = useAuth()
 
   const load = async (silent = false) => {
     if (!id) return
@@ -256,7 +259,8 @@ export default function ConcertDetailPage() {
   const contact = useMemo(() => (concert?.contact_id ? contactById.get(concert.contact_id) ?? null : null), [concert?.contact_id, contactById])
 
   const financeSummary = useMemo(() => summarizeTransactions(transactions, bandName), [transactions, bandName])
-  const configuredBandMembers = useMemo(() => getBandMemberNames(), [])
+  // Membres saisis sur l'appareil pour le groupe du compte (page Groupe, rangés par groupe : G20).
+  const configuredBandMembers = useMemo(() => getBandMemberNames(band), [band])
   const memberSuggestions = useMemo(
     () => {
       const appUserMembers = members.filter((member) => member.is_active !== false).map((member) => member.name?.trim() || member.email).filter(Boolean)

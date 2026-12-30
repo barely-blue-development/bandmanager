@@ -1,8 +1,16 @@
 import { supabase } from '@/lib/supabase'
+import { toBand, type Band } from '@/lib/bands'
 import { E2E_OTHER_MEMBERS, getE2EAppUser, getE2EProfileLoadError, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type AppUser = Database['public']['Tables']['app_users']['Row']
+
+/**
+ * Profil du compte connecté : sa fiche `app_users` et son groupe (`band_id` → `bands`, BAR-1173).
+ * `band` vaut `null` (ou manque) quand le groupe n'est pas lisible : rien ne s'affiche alors, et
+ * rien ne redirige. L'accès aux données ne dépend que de la RLS.
+ */
+export type AppUserProfile = AppUser & { band?: Band | null }
 
 export interface AppUserWithAuthUid extends AppUser {
   auth_uid: string
@@ -45,12 +53,29 @@ export async function listAppUsersWithAuthUid(): Promise<AppUserWithAuthUid[]> {
  * - `error` : erreur réseau / serveur → on ne sait pas, on ne doit pas refuser l'accès.
  */
 export type AppUserLookup =
-  | { status: 'found'; appUser: AppUser }
+  | { status: 'found'; appUser: AppUserProfile }
   | { status: 'not_found' }
   | { status: 'error'; error: unknown }
 
 /** Code PostgREST de `.single()` quand la requête ne renvoie pas exactement une ligne. */
 const NO_SINGLE_ROW_CODE = 'PGRST116'
+/** Code PostgREST d'une relation inconnue : base pas encore multi-groupe (pas de `bands`). */
+const UNKNOWN_RELATIONSHIP_CODE = 'PGRST200'
+
+function errorCode(error: unknown): string | undefined {
+  return (error as { code?: string } | null)?.code
+}
+
+/**
+ * Fiche du compte et son groupe en une seule requête (BAR-1173). Si la base n'a pas encore la
+ * relation `app_users.band_id → bands` (mise en production dans le désordre), on relit la fiche
+ * seule : le groupe reste inconnu, mais l'accès ne change pas.
+ */
+async function selectProfile(email: string) {
+  const withBand = await supabase.from('app_users').select('*, band:bands(id, slug, name)').eq('email', email).single()
+  if (errorCode(withBand.error) !== UNKNOWN_RELATIONSHIP_CODE) return withBand
+  return supabase.from('app_users').select('*').eq('email', email).single()
+}
 
 export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup> {
   // Harnais E2E : `refreshAppUser()` relit le profil modifié dans le stockage local, ou échoue
@@ -61,13 +86,14 @@ export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup>
     return { status: 'found', appUser: getE2EAppUser() }
   }
   try {
-    const { data, error } = await supabase.from('app_users').select('*').eq('email', email).single()
+    const { data, error } = await selectProfile(email)
     if (error) {
-      if ((error as { code?: string }).code === NO_SINGLE_ROW_CODE) return { status: 'not_found' }
+      if (errorCode(error) === NO_SINGLE_ROW_CODE) return { status: 'not_found' }
       return { status: 'error', error }
     }
     if (!data) return { status: 'not_found' }
-    return { status: 'found', appUser: data as AppUser }
+    const { band, ...row } = data as unknown as AppUser & { band?: unknown }
+    return { status: 'found', appUser: { ...row, band: toBand(band) } }
   } catch (error) {
     return { status: 'error', error }
   }
