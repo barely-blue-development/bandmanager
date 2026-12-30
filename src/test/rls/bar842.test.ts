@@ -20,6 +20,9 @@ const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 // BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
 // réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
 const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const FICHIER = '20261224180000_profil_lot1.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -507,6 +510,7 @@ describe('BAR-842 : profil lot 1 (migration 20261224180000)', () => {
     it('retour arrière : colonnes, contraintes, déclencheur et fonctions retirés, puis la migration se rejoue', async () => {
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_BAR921)
         await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         const { rows } = await db.query<{ cols: number; fn: number; trg: number; cons: number; nn: boolean }>(

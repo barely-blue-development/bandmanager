@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useLocation } from 'react-router-dom'
+import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { Button } from '../../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from '../../components/ui/card'
@@ -123,6 +123,7 @@ export function LoginPage() {
   } = useAuth()
 
   const location = useLocation()
+  const navigate = useNavigate()
   const locationState = location.state as LoginLocationState | null
 
   const [mode, setMode] = useState<Mode>(() => (locationState?.mode === 'forgot' ? 'forgot' : 'login'))
@@ -130,14 +131,25 @@ export function LoginPage() {
   const [notice] = useState(() => arrivalNotice(locationState))
   const [email, setEmail] = useState(() => notice?.email ?? '')
   const [password, setPassword] = useState('')
-  
+
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(() => (hasAuthLinkError(location) ? AUTH_LINK_INVALID_MESSAGE : null))
   const [successMsg, setSuccessMsg] = useState<string | null>(() => notice?.message ?? null)
 
-  // Note du lien de confirmation lue une fois : elle ne revient pas à la prochaine visite.
-  useEffect(() => clearEmailConfirmed(), [])
+  // Messages d'arrivée lus une seule fois (gardés dans `notice`) : ils ne reviennent ni à la prochaine
+  // visite ni au rechargement de la page. La note du lien de confirmation quitte le stockage de l'onglet.
+  useEffect(() => {
+    clearEmailConfirmed()
+  }, [])
+
+  // « Mot de passe enregistré » quitte l'historique, que le navigateur rend tel quel au rechargement.
+  // Cet état d'arrivée ne porte que le message et l'adresse : rien d'autre à garder.
+  const { pathname, search, hash } = location
+  const arrivedWithNotice = locationState?.notice !== undefined
+  useEffect(() => {
+    if (arrivedWithNotice) navigate({ pathname, search, hash }, { replace: true, state: null })
+  }, [arrivedWithNotice, navigate, pathname, search, hash])
 
   const from = locationState?.from?.pathname || APP_HOME_PATH
 

@@ -9,7 +9,7 @@ import {
   type DecisionResult,
   type DecisionVoteValue,
 } from '@/lib/decisions'
-import { isOptionSystem } from '@/lib/decision-systems'
+import { isBallotSystem } from '@/lib/decision-systems'
 import { cn } from '@/lib/utils'
 import { cardVerdict } from './decision-results-ui'
 import { ANONYMOUS_LABELS, decisionKindBadge, formatDeadline, VERDICT_STYLES } from './decision-ui'
@@ -25,7 +25,8 @@ interface DecisionCardProps {
   hasVoted: boolean
   /** Pour / Contre / Abstention de son bulletin, pour le seul libellé « Ton vote : … » ; `null` sinon. */
   myVote: DecisionVoteValue | null
-  voted: number
+  /** `null` : participation inconnue (liste des votants du lot 6 illisible) — pas de compteur (BAR-940). */
+  voted: number | null
   total: number
   /** Carte de la section « À toi de voter » : liseré primaire. */
   highlight?: boolean
@@ -52,12 +53,14 @@ export function DecisionCard({
   const isClosed = decision.status === 'closed'
   const anonymous = decision.privacy === 'anonymous'
   // Vote anonyme où tous ont voté : la base clôt dans la minute (BAR-410 §5.3), comme à l'échéance.
-  const allVoted = anonymous && decision.auto_close_when_all_voted && total > 0 && voted >= total
+  const allVoted = anonymous && decision.auto_close_when_all_voted && total > 0 && voted !== null && voted >= total
   const closing = !isClosed && (isDecisionDeadlineReached(decision.deadline, now) || allVoted)
   const deadline = formatDeadline(decision.deadline, 'dayMonthTime')
   const verdict = result ? cardVerdict(result) : null
-  const optionSystem = isOptionSystem(decision.vote_system)
+  const optionSystem = isBallotSystem(decision.vote_system)
   const VerdictIcon = verdict ? VERDICT_STYLES[verdict.outcome].icon : Lock
+  // Participation inconnue : ni « 1/5 » tiré de ton seul bulletin, ni message d'erreur sur la carte (BAR-940).
+  const meta = [deadline && `Échéance ${deadline}`, voted !== null && `${voted}/${total} ont voté`].filter(Boolean).join(' · ')
 
   return (
     <Link
@@ -116,9 +119,7 @@ export function DecisionCard({
         )}
       </div>
       <p className="mt-2 line-clamp-2 text-base font-medium">{decision.title}</p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {[deadline && `Échéance ${deadline}`, `${voted}/${total} ont voté`].filter(Boolean).join(' · ')}
-      </p>
+      {meta && <p className="mt-1 text-xs text-muted-foreground">{meta}</p>}
     </Link>
   )
 }

@@ -9,8 +9,8 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import { geocodeAddress } from '@/lib/google-maps'
-import { createVenue, listVenues, type Venue, type VenueType } from '@/lib/venues'
+import { GEOCODE_FAILED_MESSAGE } from '@/lib/google-maps'
+import { createVenue, listVenues, resolveVenueCoordinates, type Venue, type VenueType } from '@/lib/venues'
 import { listContacts, type Contact } from '@/lib/contacts'
 import { addVenueContact } from '@/lib/venue-contacts'
 import { VenueFormDialog, type VenueDraft } from './VenueFormDialog'
@@ -89,34 +89,19 @@ export function VenuesPage() {
   const submitVenue = async (draft: VenueDraft) => {
     setIsSaving(true)
     try {
-      const shouldGeocode = Boolean(
-        (draft.address && draft.address.trim()) || (draft.city && draft.city.trim()) || (draft.country && draft.country.trim())
-      )
-
-      let latLng: { lat: number; lng: number } | null = null
-      if (shouldGeocode) {
-        const parts = [draft.address, draft.postal_code, draft.city, draft.country]
-          .map((p) => (p ?? '').toString().trim())
-          .filter(Boolean)
-        const fullAddress = parts.join(', ')
-        if (fullAddress) {
-          latLng = await geocodeAddress(fullAddress)
-        }
-      }
+      // BAR-1247 : pas de géocodage si la suggestion choisie a fourni les coordonnées ; un échec
+      // n'empêche pas la création (lieu sans coordonnées, absent de la carte).
+      const { lat, lng, geocodeFailed } = await resolveVenueCoordinates(draft)
 
       const { contactIds, ...venueData } = draft
       const newContactIds = contactIds ?? []
 
-      const created = await createVenue({
-        ...venueData,
-        lat: latLng ? latLng.lat : (draft.lat ?? null),
-        lng: latLng ? latLng.lng : (draft.lng ?? null),
-      })
+      const created = await createVenue({ ...venueData, lat, lng })
 
       // Associate contacts
       await Promise.all(newContactIds.map((cid) => addVenueContact({ venue_id: created.id, contact_id: cid, is_primary: false })))
 
-      toast({ title: 'Lieu créé' })
+      toast({ title: 'Lieu créé', ...(geocodeFailed ? { description: GEOCODE_FAILED_MESSAGE } : {}) })
       setIsCreateOpen(false)
 
       await load()

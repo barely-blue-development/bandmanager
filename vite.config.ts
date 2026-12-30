@@ -67,6 +67,11 @@ export default defineConfig({
       },
       injectManifest: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        // Polices latin-ext (BAR-1192, src/fonts.css) : téléchargées seulement si une page affiche
+        // un de leurs caractères, puis gardées hors ligne par src/sw.ts. Les précacher ferait
+        // télécharger environ 290 Ko à chaque téléphone pour des caractères rares.
+        // `**/node_modules/**/*` : valeur par défaut de Workbox, remplacée par cette option.
+        globIgnores: ['**/node_modules/**/*', '**/*-latin-ext-*.woff2'],
       },
     }),
   ],

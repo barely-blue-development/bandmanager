@@ -147,21 +147,47 @@ const PROD_04_12 = {
 // decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
 // seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
 // PGlite).
-// Puis 20261230180000_multi_groupe_drive_racines (BAR-1172) : table
-// band_drive_roots, déclencheur « un dossier, un seul groupe »,
-// drive_media_root_owners ; tout change sauf « types » ; total
-// b2bac0e10f5f76c4a2a1df0d32b19336 (1421 objets), identique sur le rejeu PGlite
-// et sur la base de test le 30/12/2026 après la migration (CLI, db push).
+// Puis 20261230200000_multi_groupe_fonctions_support (BAR-1193) : creer_groupe,
+// releve_beta et supprimer_groupe (postgres et service_role seulement) ; seules
+// « fonctions » changent ; total 1d9b846141fd34669aa5273b867f1b18 (rejeu PGlite).
+// Puis 20261230220000_fiche_inactive_sans_telephone (BAR-921, d'abord numérotée
+// 20261225030000) : déclencheur app_users_clear_phone_on_deactivation élargi
+// (INSERT, UPDATE OF is_active, phone) et contrainte app_users_phone_inactive_check ;
+// seules « contraintes » et « triggers » changent ; total
+// 52275194a6a9fb15425230e38e45e3f0 (rejeu PGlite, après BAR-1193 ;
+// c37dbe2ea923ea90c87dcc79825c77b2 sans lui).
+// Puis 20261230230000_creer_groupe_refus_sans_erreur (BAR-1193, revue Charles
+// BAR-1251) : creer_groupe renvoie (resultat, band_id) sans erreur pour un
+// refus ; service_role ne garde que releve_beta ; seules « fonctions »
+// changent ; total 546ff823d1f8f2e560631cbd30b9217c (rejeu PGlite).
+// Puis 20261230234500_decisions_vote_inactif_refus (BAR-1259) : contrôle du
+// membre actif en tête de cast_decision_vote, cast_decision_ballot,
+// cast_element_vote et approve_remaining_elements ; seules « fonctions »
+// changent ; total f3860cf34c1b99937058450a2843d3e8 (rejeu PGlite, après
+// BAR-1193 ; cff2e41c6cf9694e57c0fc95fe6dee21 sans lui). Appliquée sur la base
+// de test le 30/12/2026 à la même version (CLI) : md5 de pg_get_functiondef
+// identique au rejeu pour les quatre fonctions.
+// Branche BAR-1172 (PR #182), relevée avant cette fusion : avec
+// 20261230180000_multi_groupe_drive_racines (table band_drive_roots, déclencheur
+// « un dossier, un seul groupe », drive_media_root_owners), tout change sauf
+// « types » ; total b2bac0e10f5f76c4a2a1df0d32b19336 (1421 objets) sur le rejeu
+// PGlite et sur la base de test, sans BAR-1193, BAR-921 ni BAR-1259 ; puis
+// e989341ba2345254078f638242613432 relevé sur la base de test par BAR-1193 avec
+// ses migrations et celles de BAR-921 et BAR-1259.
+// Fusion de dev (592cb5a) dans BAR-1172 le 30/12/2026 : rejeu PGlite du dossier
+// fusionné (20261230120000 à 20261230234500, dont 20261230180000) ; total
+// e989341ba2345254078f638242613432 (1425 objets), relevé identique composante par
+// composante sur la base de test le 30/12/2026 (mêmes versions appliquées).
 const BASE_TEST_08_12 = {
   colonnes: '0c9789fcc0ba5079f4d753195e41c54e',
-  contraintes: 'b7bffe41152c6effb9f84447bce35356',
-  fonctions: '9b7421c57aad9c2b208f945c78a1f5e3',
+  contraintes: '39fb2bd9a745a12e8b68c35c586aa591',
+  fonctions: 'af80d8a7cea62340cc14362da92a2650',
   index: '1b1e4b6f0370771f901bdb21e208c4a3',
   politiques: '97b50d1aee0e786b921f04008a3b7562',
   'rls+droits tables': '8031bb3fbf465b033207cfa2c3ead926',
-  triggers: '04f0e53ae580a6e0188f884c76a441d4',
+  triggers: '24cad478b2a1d905d3d7cfc479347e24',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'b2bac0e10f5f76c4a2a1df0d32b19336',
+  total: 'e989341ba2345254078f638242613432',
 }
 
 async function baseVierge() {

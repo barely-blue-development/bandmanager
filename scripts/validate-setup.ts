@@ -547,6 +547,14 @@ async function validateMcpConnectivity(): Promise<void> {
           status: "pass",
           message: "API Google Maps accessible et clé valide",
         });
+      } else if (data.status === "REQUEST_DENIED" && /referer/i.test(data.error_message ?? "")) {
+        // BAR-1247 : l'appli géocode dans le navigateur (google.maps.Geocoder), ce qui permet de
+        // restreindre la clé au site. L'API REST appelée ici refuse alors la clé : c'est attendu.
+        logResult({
+          name: "Google Maps API Connectivité",
+          status: "warning",
+          message: "Clé restreinte au site : non vérifiable hors navigateur (attendu, BAR-1247)",
+        });
       } else if (data.status === "REQUEST_DENIED") {
         logResult({
           name: "Google Maps API Connectivité",

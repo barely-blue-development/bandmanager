@@ -21,6 +21,9 @@ const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 // BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
 // réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
 const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 const FICHIER = '20261224203000_fiche_membre_desactive.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
@@ -307,7 +310,10 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
           where tgname = 'app_users_clear_phone_on_deactivation' and tgrelid = 'public.app_users'::regclass`
       )
       expect(trg.rows).toHaveLength(1)
-      expect(trg.rows[0].def).toMatch(/BEFORE UPDATE OF is_active ON public\.app_users FOR EACH ROW WHEN/)
+      // Portée élargie par BAR-921 (20261230220000) : INSERT, et UPDATE OF phone.
+      expect(trg.rows[0].def).toMatch(
+        /BEFORE INSERT OR UPDATE OF is_active, phone ON public\.app_users FOR EACH ROW WHEN/
+      )
     })
 
     it('un membre ne peut pas appeler la fonction directement', async () => {
@@ -392,6 +398,7 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
       const sans = await nouvelleBase({ migrer: false })
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_BAR921)
         await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         expect(await empreinte(db)).toEqual(await empreinte(sans))

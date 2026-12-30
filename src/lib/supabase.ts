@@ -185,7 +185,9 @@ if (landingEmailLink?.type === 'recovery') {
 // Confirmation d'inscription : l'adresse est confirmée dès l'ouverture du lien. La session qu'il
 // ouvre n'est pas gardée : ses jetons sortent de l'URL avant que le client ne les lise, et elle est
 // fermée côté serveur juste après la création du client. On se connecte ensuite avec son mot de
-// passe ; la page de connexion le dit, adresse remplie.
+// passe ; la page de connexion le dit, adresse remplie. Si un compte est déjà connecté sur
+// l'appareil, sa session reste ouverte : l'adresse est confirmée, et la note est lue sans être
+// affichée (la page de connexion renvoie aussitôt vers l'appli).
 const signupLinkToClose = landingEmailLink?.type === 'signup' ? landingEmailLink.accessToken : null
 if (signupLinkToClose) {
   markEmailConfirmed(readAccessTokenClaims(signupLinkToClose)?.email ?? null)

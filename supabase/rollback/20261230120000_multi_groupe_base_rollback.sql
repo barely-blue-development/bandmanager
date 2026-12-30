@@ -10,6 +10,8 @@
 -- unicités d'origine ; politiques band_isolation, déclencheurs d'immuabilité
 -- (aa_band_id_immutable, ou band_id_immuable de la première migration seule),
 -- current_band_id(), band_public_name(), colonnes band_id et table bands retirés.
+-- Les fonctions de support de la bêta (20261230200000, BAR-1193 : creer_groupe,
+-- releve_beta, supprimer_groupe) sont retirées aussi, si elles existent.
 --
 -- Refus si un autre groupe que Barely Blue existe : ses lignes ne peuvent pas
 -- revenir dans un schéma à groupe unique. Supprimer d'abord ce groupe et ses
@@ -2048,6 +2050,10 @@ drop function if exists public.decision_element_media_type_invalid(uuid, text, p
 drop function if exists public.drive_media_record_revisions(uuid, jsonb);
 drop function if exists public.band_public_name(text);
 drop function if exists public.band_by_slug(text);
+-- BAR-1193 : fonctions de support de la bêta (20261230200000), s'il y a lieu.
+drop function if exists public.creer_groupe(text, text, text, text);
+drop function if exists public.releve_beta(text);
+drop function if exists public.supprimer_groupe(text);
 
 -- 2. Déclencheurs band_id_immuable, et trigger d'identité d'une version de travail.
 do $$

@@ -3023,6 +3023,18 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      creer_groupe: {
+        Args: {
+          p_admin_email: string
+          p_admin_nom: string
+          p_nom: string
+          p_slug: string
+        }
+        Returns: {
+          band_id: string
+          resultat: string
+        }[]
+      }
       current_band_id: { Args: Record<PropertyKey, never>; Returns: string }
       decision_all_voted: { Args: { p_version_id: string }; Returns: boolean }
       decision_ballot_complete: {
@@ -3302,6 +3314,13 @@ export type Database = {
         Returns: string
       }
       purge_activity_log: { Args: { p_older_than?: string }; Returns: number }
+      releve_beta: {
+        Args: { p_slug: string }
+        Returns: {
+          indicateur: string
+          valeur: number
+        }[]
+      }
       retract_decision_vote: {
         Args: { p_decision_id: string; p_version_id?: string }
         Returns: boolean
@@ -3322,6 +3341,13 @@ export type Database = {
           p_version_id: string
         }
         Returns: Json
+      }
+      supprimer_groupe: {
+        Args: { p_slug: string }
+        Returns: {
+          lignes: number
+          nom_table: string
+        }[]
       }
     }
     Enums: {

@@ -35,17 +35,37 @@ const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 // Toutes les migrations du multi-groupe, rejouées ensemble : la première, les
-// conditions T1 à T6 de Charles (BAR-1190) et les fonctions du lot 6 bornées au groupe.
-const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= FICHIER)
+// conditions T1 à T6 de Charles (BAR-1190), les fonctions du lot 6 bornées au groupe,
+// et les fonctions de support de la bêta (BAR-1193 : 20261230200000, puis
+// 20261230230000_creer_groupe_refus_sans_erreur qui remplace creer_groupe ; sans
+// elle, rejouer 20261230200000 remettrait l'ancienne creer_groupe).
+// Les migrations postérieures qui n'en font pas partie (BAR-921, 20261230220000)
+// ne sont pas rejouées par « se rejoue sans rien changer » : elles ne sont pas
+// prévues pour un second passage, et leur retour arrière passe avant celui du
+// multi-groupe.
+const MULTI_GROUPE = MIGRATIONS.filter(
+  (f) => f >= FICHIER && (f.includes('_multi_groupe_') || f.includes('_creer_groupe_')),
+)
 const LOT6 = '20261230160000_multi_groupe_lot6.sql'
-// Les trois migrations de BAR-1168 seules. La reprise des données se rejoue sur
-// elles : une table à band_id créée par une migration plus récente (ex.
-// band_drive_roots, BAR-1172) est hors de la liste du contrôle final de
-// 20261230120000, qui ne se rejoue donc plus après elle (sur Test, elle est
-// déjà appliquée et ne se rejoue pas).
-const BAR1168 = MULTI_GROUPE.filter((f) => f <= LOT6)
-const APRES_BAR1168 = APRES.filter((f) => f <= LOT6)
+// BAR-1172 : 20261230180000_multi_groupe_drive_racines crée band_drive_roots, une
+// table à band_id plus récente que la liste du contrôle final de 20261230120000,
+// qui ne se rejoue donc plus après elle (sur Test, elle est déjà appliquée et ne
+// se rejoue pas). La reprise des données et « se rejoue sans rien changer » se
+// font sans elle ; le retour arrière l'annule si elle existe, et la dernière
+// étape la rejoue avec le reste du multi-groupe (MULTI_GROUPE).
+const DRIVE_RACINES = '20261230180000_multi_groupe_drive_racines.sql'
+const APRES_SANS_DRIVE = APRES.filter((f) => f !== DRIVE_RACINES)
+const MULTI_GROUPE_SANS_DRIVE = MULTI_GROUPE.filter((f) => f !== DRIVE_RACINES)
 const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
+// BAR-1259 (20261230234500) redéfinit quatre fonctions de vote du multi-groupe
+// (create or replace, rejouable) : « se rejoue sans rien changer » la rejoue après
+// lui, sinon le contrôle du membre actif disparaît ; son retour arrière passe
+// avant celui de BAR-921 et du multi-groupe (ordre inverse des migrations).
+const BAR1259 = '20261230234500_decisions_vote_inactif_refus.sql'
+const ROLLBACK_BAR1259 = read('supabase/rollback/20261230234500_decisions_vote_inactif_refus_rollback.sql')
 const ROLLBACK_LOT6 = read('supabase/rollback/20261230160000_multi_groupe_lot6_rollback.sql')
 
 const BB_SLUG = 'barely-blue'
@@ -204,7 +224,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
       union all select 'app_users', updated_at::text from public.app_users order by 1, 2`)).rows
     journalAvant = (await db.query<{ n: number }>('select count(*)::int as n from public.activity_log')).rows[0].n
     await db.exec(MIGRATION)
-    for (const f of APRES_BAR1168) await db.exec(read(`supabase/migrations/${f}`))
+    for (const f of APRES_SANS_DRIVE) await db.exec(read(`supabase/migrations/${f}`))
     tables = await tablesAGroupe(db)
     avant = await comptages(db, tables)
   }, 180_000)
@@ -263,7 +283,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
   it('se rejoue sans rien changer (base Test)', async () => {
     const e1 = await empreinte(db)
     const n1 = await comptages(db, tables)
-    for (const f of BAR1168) await db.exec(read(`supabase/migrations/${f}`))
+    for (const f of [...MULTI_GROUPE_SANS_DRIVE, BAR1259]) await db.exec(read(`supabase/migrations/${f}`))
     expect(await empreinte(db)).toBe(e1)
     expect(await comptages(db, tables)).toEqual(n1)
   })
@@ -279,6 +299,8 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
 
   it('retour arrière : empreinte d’avant la migration, données conservées, puis la migration se rejoue', async () => {
     const n1 = await comptages(db, tables)
+    await db.exec(ROLLBACK_BAR1259)
+    await db.exec(ROLLBACK_BAR921)
     await db.exec(ROLLBACK)
     expect(await empreinte(db)).toBe(empreinteAvant)
     const n2 = await comptages(db, tables)

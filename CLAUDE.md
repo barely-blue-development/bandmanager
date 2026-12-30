@@ -109,6 +109,7 @@ Never edit `src/types/supabase.ts` manually — regenerate with `npm run supabas
 - `components/ui/` contains shadcn/ui wrappers — extend there if primitives need customisation.
 - `cn()` from `src/lib/utils.ts` (clsx + tailwind-merge) for conditional class names.
 - Form dialogs follow the `*FormDialog.tsx` naming convention and are colocated with their feature page in `src/app/`.
+- Fonts: Inter (text) and Outfit (headings) are self-hosted from the `@fontsource-variable/*` packages, declared in `src/fonts.css` (latin + latin-ext subsets only; latin-ext is not precached). Never load fonts or other assets from a third-party CDN such as Google Fonts: every page load would send the member's IP address to that third party (GDPR, BAR-1192).
 
 ### Database
 

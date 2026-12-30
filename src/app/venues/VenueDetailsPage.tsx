@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { toast } from '@/hooks/use-toast'
-import { deleteVenue, getVenue, updateVenue, type Venue } from '@/lib/venues'
+import { deleteVenue, getVenue, resolveVenueCoordinates, updateVenue, type Venue } from '@/lib/venues'
 import { listContacts, type Contact } from '@/lib/contacts'
 import {
   addVenueContact,
@@ -14,7 +14,7 @@ import {
   removeVenueContact,
   type VenueContact,
 } from '@/lib/venue-contacts'
-import { geocodeAddress } from '@/lib/google-maps'
+import { GEOCODE_FAILED_MESSAGE } from '@/lib/google-maps'
 import { VenueFormDialog, type VenueDraft } from './VenueFormDialog'
 
 export function VenueDetailsPage() {
@@ -138,29 +138,14 @@ export function VenueDetailsPage() {
     if (!venue) return
     setIsEditSaving(true)
     try {
-      // Geocode if address changed
-      const shouldGeocode = Boolean(
-        (draft.address && draft.address.trim()) || (draft.city && draft.city.trim()) || (draft.country && draft.country.trim())
-      )
-      let latLng: { lat: number; lng: number } | null = null
-      if (shouldGeocode) {
-        const parts = [draft.address, draft.postal_code, draft.city, draft.country]
-          .map((p) => (p ?? '').toString().trim())
-          .filter(Boolean)
-        const fullAddress = parts.join(', ')
-        if (fullAddress) {
-          latLng = await geocodeAddress(fullAddress)
-        }
-      }
+      // BAR-1247 : l'adresse ne repart chez Google que si elle a changé ou si les coordonnées
+      // manquent ; un échec n'empêche pas l'enregistrement (lieu sans coordonnées).
+      const { lat, lng, geocodeFailed } = await resolveVenueCoordinates(draft, venue)
 
       const { contactIds, ...venueData } = draft
       const newContactIds = contactIds ?? []
 
-      await updateVenue(venue.id, {
-        ...venueData,
-        lat: latLng ? latLng.lat : (draft.lat ?? null),
-        lng: latLng ? latLng.lng : (draft.lng ?? null),
-      })
+      await updateVenue(venue.id, { ...venueData, lat, lng })
 
       // Sync contacts: remove old, add new
       const previousIds = new Set(currentContactIds)
@@ -174,7 +159,7 @@ export function VenueDetailsPage() {
         ...toAdd.map((cid) => addVenueContact({ venue_id: venue.id, contact_id: cid, is_primary: false })),
       ])
 
-      toast({ title: 'Lieu modifié' })
+      toast({ title: 'Lieu modifié', ...(geocodeFailed ? { description: GEOCODE_FAILED_MESSAGE } : {}) })
       setIsEditOpen(false)
       await load()
     } catch (e) {

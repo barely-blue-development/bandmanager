@@ -14,7 +14,9 @@ import {
   loadDraft,
   parseDraft,
   saveDraft,
+  suggestedSystem,
 } from '@/lib/decision-draft'
+import { ANONYMOUS_SYSTEMS, type VoteSystem } from '@/lib/decision-systems'
 
 const NOW = new Date('2026-12-11T10:00:00Z') // 11h00 à Paris
 
@@ -256,5 +258,98 @@ describe('lot 5 : Nominatif / Anonyme dans le brouillon (BAR-413)', () => {
 
   it('base sans le lot 3 (donc sans le lot 5) : jamais anonyme', () => {
     expect(draftToCreateInput({ ...filled(), privacy: 'anonymous' }, false).decision).not.toHaveProperty('privacy')
+  })
+})
+
+describe('lot 6 : Mentions, Classer, Élimination dans le brouillon (BAR-879)', () => {
+  const LOT6 = ['majority_judgment', 'ranking', 'elimination'] as const
+
+  it('garde le système du lot 6 à l’aller-retour ; un système inconnu est ignoré', () => {
+    for (const system of LOT6) {
+      expect(parseDraft(JSON.stringify({ ...filled(), system }))?.system).toBe(system)
+    }
+    expect(parseDraft(JSON.stringify({ ...filled(), system: 'borda' }))?.system).toBeNull()
+  })
+
+  it('un titre qui parle d’ordre propose Classer (mot entier), jamais Mentions ni Élimination', () => {
+    for (const title of ['Ordre de la setlist', "L'ordre de passage", 'Setlist du 12', 'Classer les morceaux', 'Classement final']) {
+      expect(suggestedSystem('binary', title, true)).toBe('ranking')
+    }
+    for (const title of ['Désordre au local', 'On ordonne ?', 'Nouveau nom']) {
+      expect(suggestedSystem('binary', title, true)).toBe('approve_reject')
+    }
+    // Le sujet Date garde la priorité ; sans les systèmes du lot 6, aucune suggestion de Classer.
+    expect(suggestedSystem('date', 'Ordre des dates', true)).toBe('availability')
+    expect(suggestedSystem('binary', 'Ordre de la setlist', false)).toBe('approve_reject')
+    expect(suggestedSystem('binary', 'Ordre de la setlist')).toBe('approve_reject')
+  })
+
+  it('draftSystem : suggestion par le titre, et repli sur une base sans le lot 6 ou sans le lot 3', () => {
+    expect(draftSystem({ system: null, template: 'binary', title: 'Setlist de Nantes' })).toBe('ranking')
+    expect(draftSystem({ system: 'rating', template: 'binary', title: 'Setlist de Nantes' })).toBe('rating')
+    expect(draftSystem({ system: 'elimination', template: 'date' })).toBe('elimination')
+    expect(draftSystem({ system: 'elimination', template: 'date' }, true, false)).toBe('availability')
+    expect(draftSystem({ system: 'majority_judgment', template: 'binary' }, true, false)).toBe('approve_reject')
+    expect(draftSystem({ system: null, template: 'binary', title: 'Setlist de Nantes' }, true, false)).toBe('approve_reject')
+    expect(draftSystem({ system: 'ranking', template: 'binary' }, false)).toBe('approve_reject')
+  })
+
+  it('bloque la publication sous 3 options, avec le texte du parcours', () => {
+    for (const system of LOT6) {
+      const d = { ...filled(), system, options: ['Le Ferrailleur', 'La Cave', ' '] }
+      expect(draftBlocker(d, NOW)).toBe('Ajoute au moins 3 options pour ce système.')
+      expect(draftBlocker({ ...d, options: ['Le Ferrailleur', 'La Cave', 'Le Petit Bain'] }, NOW)).toBeNull()
+      expect(draftBlocker({ ...d, options: ['A', 'B', ' a '] }, NOW)).toBe('Deux options sont identiques : corrige-les pour publier')
+      const eleven = Array.from({ length: 11 }, (_, i) => `Option ${i + 1}`)
+      expect(draftBlocker({ ...d, options: eleven }, NOW)).toBe('10 options au plus pour ce système.')
+    }
+    // Lot 3 inchangé : 2 options suffisent.
+    expect(draftBlocker({ ...filled(), system: 'choice', options: ['A', 'B'] }, NOW)).toBeNull()
+  })
+
+  it('draftToCreateInput : système du lot 6, libellés nettoyés, jamais « Plusieurs réponses »', () => {
+    for (const system of LOT6) {
+      const input = draftToCreateInput({ ...filled(), system, allowMultiple: true, options: [' A ', '', 'B', 'C'] })
+      expect(input.decision).toMatchObject({ vote_system: system, allow_multiple: false })
+      expect(input.version.options).toEqual([{ label: 'A' }, { label: 'B' }, { label: 'C' }])
+    }
+  })
+
+  it('base sans le lot 6 : rien du lot 6 n’est envoyé', () => {
+    const input = draftToCreateInput({ ...filled(), system: 'ranking', options: ['A', 'B', 'C'] }, true, false)
+    expect(input.decision).not.toHaveProperty('vote_system')
+    expect(input.version).not.toHaveProperty('options')
+  })
+
+  it('anonyme accepté pour les trois systèmes du lot 6', () => {
+    for (const system of LOT6) {
+      const input = draftToCreateInput({ ...filled(), system, options: ['A', 'B', 'C'], privacy: 'anonymous' })
+      expect(input.decision).toMatchObject({ vote_system: system, privacy: 'anonymous' })
+    }
+  })
+
+  it('n’envoie jamais `anonymous` avec un système absent de ANONYMOUS_SYSTEMS (plan de test BAR-880 §5.6, point 5)', () => {
+    const forged = ['element_review', 'borda', 'condorcet', '']
+    const systems = [...ANONYMOUS_SYSTEMS, ...forged] as VoteSystem[]
+    for (const system of systems) {
+      for (const [optionSystems, preferenceSystems] of [
+        [true, true],
+        [true, false],
+        [false, false],
+      ]) {
+        const draft = { ...filled(), system, options: ['A', 'B', 'C'], privacy: 'anonymous' as const }
+        const { decision } = draftToCreateInput(draft, optionSystems, preferenceSystems)
+        if (!('privacy' in decision)) continue
+        expect(decision.privacy).toBe('anonymous')
+        const sent = ('vote_system' in decision ? decision.vote_system : undefined) ?? 'approve_reject'
+        expect(ANONYMOUS_SYSTEMS).toContain(sent)
+        // Le système envoyé est bien celui du brouillon, ou Pour / Contre par défaut.
+        expect([system, 'approve_reject']).toContain(sent)
+      }
+    }
+    // Un système forgé ne part jamais en anonyme.
+    for (const system of forged) {
+      expect(draftToCreateInput({ ...filled(), system: system as VoteSystem, privacy: 'anonymous' }).decision).not.toHaveProperty('privacy')
+    }
   })
 })

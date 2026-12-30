@@ -217,7 +217,9 @@ export function OptionBallotCard({ system, allowMultiple, options, state, isClos
           </p>
           <Button
             size="lg"
-            className={cn('h-12 w-full md:w-auto', incomplete && 'opacity-50')}
+            // Incomplet : variante secondaire plutôt qu'une opacité, libellé lisible en sombre (BAR-941).
+            variant={incomplete ? 'secondary' : 'default'}
+            className="h-12 w-full md:w-auto"
             // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes §3).
             aria-disabled={incomplete || sending || undefined}
             aria-describedby="ballot-progress"

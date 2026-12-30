@@ -276,6 +276,18 @@ describe('Choisir une option', () => {
     expect(castDecisionBallot).not.toHaveBeenCalled()
   })
 
+  it('« Valider mon vote » incomplet : variante secondaire, sans opacité sur le libellé ; complet : principale (BAR-941)', async () => {
+    const user = userEvent.setup()
+    render(<Harness system="choice" options={COLORS} />)
+    const submit = screen.getByTestId('ballot-submit')
+    expect(submit).toHaveAttribute('aria-disabled', 'true')
+    expect(submit.className.split(/\s+/).filter((c) => c.startsWith('opacity-'))).toEqual([])
+    expect(submit).toHaveClass('bg-secondary', 'text-secondary-foreground')
+    await user.click(screen.getByRole('radio', { name: /Noir/ }))
+    expect(submit).not.toHaveAttribute('aria-disabled')
+    expect(submit).toHaveClass('bg-primary', 'text-primary-foreground')
+  })
+
   // Non-régression BAR-203 : Choisir garde « Valider », « Modifier » et « Annuler la modification ».
   it('envoi en cours, puis « ✓ Ton vote … · Modifier »', async () => {
     const user = userEvent.setup()
