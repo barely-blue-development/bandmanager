@@ -147,30 +147,40 @@ const PROD_04_12 = {
 // decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
 // seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
 // PGlite).
+// Puis 20261230200000_multi_groupe_fonctions_support (BAR-1193) : creer_groupe,
+// releve_beta et supprimer_groupe (postgres et service_role seulement) ; seules
+// « fonctions » changent ; total 1d9b846141fd34669aa5273b867f1b18 (rejeu PGlite).
 // Puis 20261230220000_fiche_inactive_sans_telephone (BAR-921, d'abord numérotée
 // 20261225030000) : déclencheur app_users_clear_phone_on_deactivation élargi
 // (INSERT, UPDATE OF is_active, phone) et contrainte app_users_phone_inactive_check ;
 // seules « contraintes » et « triggers » changent ; total
-// c37dbe2ea923ea90c87dcc79825c77b2 (rejeu PGlite, après le multi-groupe).
+// 52275194a6a9fb15425230e38e45e3f0 (rejeu PGlite, après BAR-1193 ;
+// c37dbe2ea923ea90c87dcc79825c77b2 sans lui).
+// Puis 20261230230000_creer_groupe_refus_sans_erreur (BAR-1193, revue Charles
+// BAR-1251) : creer_groupe renvoie (resultat, band_id) sans erreur pour un
+// refus ; service_role ne garde que releve_beta ; seules « fonctions »
+// changent ; total 546ff823d1f8f2e560631cbd30b9217c (rejeu PGlite).
 // Puis 20261230234500_decisions_vote_inactif_refus (BAR-1259) : contrôle du
 // membre actif en tête de cast_decision_vote, cast_decision_ballot,
 // cast_element_vote et approve_remaining_elements ; seules « fonctions »
-// changent ; total cff2e41c6cf9694e57c0fc95fe6dee21 (rejeu PGlite, après
-// BAR-921). Appliquée sur la base de test le 30/12/2026 à la même version
-// (CLI) : md5 de pg_get_functiondef identique au rejeu pour les quatre
-// fonctions. Empreinte complète non comparable ce jour-là : la base de test
-// porte aussi 20261230180000, 20261230200000 et 20261230230000 (PR pas encore
-// dans dev).
+// changent ; total f3860cf34c1b99937058450a2843d3e8 (rejeu PGlite, après
+// BAR-1193 ; cff2e41c6cf9694e57c0fc95fe6dee21 sans lui). Appliquée sur la base
+// de test le 30/12/2026 à la même version (CLI) : md5 de pg_get_functiondef
+// identique au rejeu pour les quatre fonctions.
+// La base de test porte en plus 20261230180000_multi_groupe_drive_racines
+// (BAR-1172), pas encore dans dev : son empreinte relevée le 30/12/2026
+// (total e989341ba2345254078f638242613432) est exactement celle du rejeu de ce
+// dossier + 20261230180000.
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
   contraintes: '9de857a480cf5a5ee611b1d0940fed99',
-  fonctions: '58265e1f00d93f68e9a5770131b607b7',
+  fonctions: '2dc10c08dc2cebd33d68996843f636a5',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
   triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'cff2e41c6cf9694e57c0fc95fe6dee21',
+  total: 'f3860cf34c1b99937058450a2843d3e8',
 }
 
 async function baseVierge() {

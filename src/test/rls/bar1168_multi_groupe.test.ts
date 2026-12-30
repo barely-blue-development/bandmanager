@@ -35,12 +35,17 @@ const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 // Toutes les migrations du multi-groupe, rejouées ensemble : la première, les
-// conditions T1 à T6 de Charles (BAR-1190) et les fonctions du lot 6 bornées au groupe.
+// conditions T1 à T6 de Charles (BAR-1190), les fonctions du lot 6 bornées au groupe,
+// et les fonctions de support de la bêta (BAR-1193 : 20261230200000, puis
+// 20261230230000_creer_groupe_refus_sans_erreur qui remplace creer_groupe ; sans
+// elle, rejouer 20261230200000 remettrait l'ancienne creer_groupe).
 // Les migrations postérieures qui n'en font pas partie (BAR-921, 20261230220000)
 // ne sont pas rejouées par « se rejoue sans rien changer » : elles ne sont pas
 // prévues pour un second passage, et leur retour arrière passe avant celui du
 // multi-groupe.
-const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= FICHIER && f.includes('_multi_groupe_'))
+const MULTI_GROUPE = MIGRATIONS.filter(
+  (f) => f >= FICHIER && (f.includes('_multi_groupe_') || f.includes('_creer_groupe_')),
+)
 const LOT6 = '20261230160000_multi_groupe_lot6.sql'
 const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 // BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
