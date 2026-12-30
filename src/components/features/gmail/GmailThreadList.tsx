@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { listThreads, ThreadSummary } from '@/lib/gmail';
+import { GMAIL_NOT_CONNECTED_MESSAGE, GMAIL_THREADS_LOAD_FAILED_MESSAGE, GmailNotConnectedError, listThreads, ThreadSummary } from '@/lib/gmail';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Loader2 } from 'lucide-react';
+import { Loader2, MailX } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { fr } from 'date-fns/locale';
 
@@ -18,6 +18,7 @@ export function GmailThreadList({ onSelectThread, selectedThreadId, query, onlyU
     const [threads, setThreads] = useState<ThreadSummary[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [notConnected, setNotConnected] = useState(false);
 
     useEffect(() => {
         loadThreads();
@@ -29,6 +30,7 @@ export function GmailThreadList({ onSelectThread, selectedThreadId, query, onlyU
         try {
             setLoading(true);
             setError(null);
+            setNotConnected(false);
             const { threads: gmailThreads } = await listThreads(onlyUnprocessed ? 50 : 20, undefined, query);
 
             if (gmailThreads.length > 0) {
@@ -52,8 +54,13 @@ export function GmailThreadList({ onSelectThread, selectedThreadId, query, onlyU
                 setThreads([]);
             }
         } catch (err) {
+            // Pas de boîte Gmail connectée (409) : un état normal du groupe, pas une erreur.
+            if (err instanceof GmailNotConnectedError) {
+                setNotConnected(true);
+                return;
+            }
             console.error('Error loading threads:', err);
-            setError(err instanceof Error ? err.message : 'Failed to load emails');
+            setError(GMAIL_THREADS_LOAD_FAILED_MESSAGE);
         } finally {
             setLoading(false);
         }
@@ -63,6 +70,15 @@ export function GmailThreadList({ onSelectThread, selectedThreadId, query, onlyU
         return (
             <div className="flex justify-center p-8">
                 <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+        );
+    }
+
+    if (notConnected) {
+        return (
+            <div className="flex flex-col items-center gap-3 p-8 text-center text-muted-foreground" data-testid="gmail-not-connected">
+                <MailX className="h-8 w-8" aria-hidden="true" />
+                <p>{GMAIL_NOT_CONNECTED_MESSAGE}</p>
             </div>
         );
     }

@@ -1,18 +1,20 @@
 import { useEffect, useId, useState } from 'react'
-import { supabase } from '@/lib/supabase'
 import { useAuth } from '../../../contexts/AuthContext'
+import { Button } from '../../../components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '../../../components/ui/card'
 import { Switch } from '../../../components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../components/ui/select'
 import { Avatar, AvatarFallback } from '../../../components/ui/avatar'
 import { Popover, PopoverContent, PopoverTrigger } from '../../../components/ui/popover'
-import { Loader2, Shield, ShieldCheck, User, Palette } from 'lucide-react'
+import { Loader2, Shield, ShieldCheck, User, Palette, UserPlus } from 'lucide-react'
 import { toast } from '@/hooks/use-toast'
-import type { AppUser } from '@/lib/app-users'
+import { listAppUsers, memberDisplayName, type AppUser } from '@/lib/app-users'
+import { setMemberActive, setMemberColor, setMemberRole, type MemberRole } from '@/lib/members'
 import { MEMBER_COLOR_PRESETS, normalizeMemberColor } from '@/lib/member-colors'
 import { cn, nameInitials } from '@/lib/utils'
+import { AddMemberFormDialog } from './AddMemberFormDialog'
 
-type UserRole = 'admin' | 'member'
+type UserRole = MemberRole
 
 /** Cible tactile de 44 px autour d'une pastille plus petite (BAR-891). */
 const COLOR_TARGET =
@@ -106,22 +108,17 @@ export function UsersPage() {
   const [users, setUsers] = useState<AppUser[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [updatingUser, setUpdatingUser] = useState<string | null>(null)
+  const [isAddOpen, setIsAddOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     const fetchUsers = async () => {
       if (!cancelled) setIsLoading(true)
-      const { data, error } = await supabase
-        .from('app_users')
-        .select('*')
-        .order('created_at', { ascending: true })
-
-      if (cancelled) return
-
-      if (error) {
-        console.error('Error fetching users:', error)
-      } else {
-        setUsers((data as AppUser[]) || [])
+      try {
+        const list = await listAppUsers()
+        if (!cancelled) setUsers(list)
+      } catch (error) {
+        if (!cancelled) console.error('Error fetching users:', error)
       }
       if (!cancelled) setIsLoading(false)
     }
@@ -134,45 +131,32 @@ export function UsersPage() {
 
   const fetchUsersWithoutCancel = async () => {
     setIsLoading(true)
-    const { data, error } = await supabase
-      .from('app_users')
-      .select('*')
-      .order('created_at', { ascending: true })
-
-    if (error) {
+    try {
+      setUsers(await listAppUsers())
+    } catch (error) {
       console.error('Error fetching users:', error)
-    } else {
-      setUsers((data as AppUser[]) || [])
     }
     setIsLoading(false)
   }
 
   const updateUserActive = async (email: string, isActive: boolean) => {
     setUpdatingUser(email)
-    const { error } = await supabase
-      .from('app_users')
-      .update({ is_active: isActive, updated_at: new Date().toISOString() })
-      .eq('email', email)
-
-    if (error) {
-      console.error('Error updating user:', error)
-    } else {
+    try {
+      await setMemberActive(email, isActive)
       await fetchUsersWithoutCancel()
+    } catch (error) {
+      console.error('Error updating user:', error)
     }
     setUpdatingUser(null)
   }
 
   const updateUserRole = async (email: string, role: UserRole) => {
     setUpdatingUser(email)
-    const { error } = await supabase
-      .from('app_users')
-      .update({ role, updated_at: new Date().toISOString() })
-      .eq('email', email)
-
-    if (error) {
+    try {
+      await setMemberRole(email, role)
+      setUsers((prev) => prev.map((u) => (u.email === email ? { ...u, role } : u)))
+    } catch (error) {
       console.error('Error updating user role:', error)
-    } else {
-      setUsers(users.map(u => u.email === email ? { ...u, role } : u))
     }
     setUpdatingUser(null)
   }
@@ -181,12 +165,13 @@ export function UsersPage() {
     // Optimistic update
     setUsers((prev) => prev.map(u => u.email === email ? { ...u, color } : u))
 
-    const { error } = await supabase
-      .from('app_users')
-      .update({ color, updated_at: new Date().toISOString() })
-      .eq('email', email)
-
-    if (error) {
+    try {
+      await setMemberColor(email, color)
+      toast({
+        title: 'Couleur mise à jour',
+        description: 'La couleur du membre a été enregistrée.',
+      })
+    } catch (error) {
       console.error('Error updating user color:', error)
       toast({
         title: 'Erreur',
@@ -195,12 +180,17 @@ export function UsersPage() {
       })
       // Rollback
       await fetchUsersWithoutCancel()
-    } else {
-      toast({
-        title: 'Couleur mise à jour',
-        description: 'La couleur du membre a été enregistrée.',
-      })
     }
+  }
+
+  // « Ajouter un membre » (BAR-1191) : la fiche créée rejoint la liste, triée par date d'ajout.
+  const onMemberAdded = (member: AppUser) => {
+    setUsers((prev) => [...prev.filter((u) => u.email !== member.email), member])
+    setIsAddOpen(false)
+    toast({
+      title: 'Membre ajouté',
+      description: `${memberDisplayName(member)} peut se connecter avec ${member.email}, par Google ou par e-mail.`,
+    })
   }
 
   const getRoleIcon = (role: UserRole) => {
@@ -226,9 +216,18 @@ export function UsersPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-semibold">Utilisateurs</h2>
-        <p className="text-sm text-muted-foreground">Gérez les accès, les rôles et les couleurs des membres du groupe.</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <h2 className="text-xl font-semibold">Utilisateurs</h2>
+          <p className="text-sm text-muted-foreground">Gérez les accès, les rôles et les couleurs des membres du groupe.</p>
+        </div>
+        {/* Réservé aux admins : la base refuse de toute façon l'ajout à un membre (RLS). */}
+        {isAdmin && (
+          <Button className="w-full shrink-0 sm:w-auto" onClick={() => setIsAddOpen(true)} data-testid="users-add-member">
+            <UserPlus className="h-4 w-4" aria-hidden="true" />
+            Ajouter un membre
+          </Button>
+        )}
       </div>
 
       <div className="space-y-4">
@@ -306,11 +305,13 @@ export function UsersPage() {
           <CardHeader className="text-center">
             <CardTitle>Aucun utilisateur</CardTitle>
             <CardDescription>
-              Les utilisateurs apparaîtront ici après leur première connexion.
+              Les membres ajoutés au groupe apparaîtront ici.
             </CardDescription>
           </CardHeader>
         </Card>
       )}
+
+      {isAdmin && <AddMemberFormDialog open={isAddOpen} onOpenChange={setIsAddOpen} onAdded={onMemberAdded} />}
     </div>
   )
 }

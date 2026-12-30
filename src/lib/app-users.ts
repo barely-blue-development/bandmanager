@@ -1,6 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import { toBand, type Band } from '@/lib/bands'
-import { E2E_OTHER_MEMBERS, getE2EAppUser, getE2EProfileLoadError, isE2EMode } from '@/lib/e2e'
+import { E2E_OTHER_MEMBERS, getE2EAppUser, getE2EMembers, getE2EProfileLoadError, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type AppUser = Database['public']['Tables']['app_users']['Row']
@@ -18,7 +18,8 @@ export interface AppUserWithAuthUid extends AppUser {
 
 export async function listAppUsers() {
   if (isE2EMode()) {
-    return [getE2EAppUser() as unknown as AppUser]
+    // Le compte du harnais, puis les fiches ajoutées depuis Paramètres › Utilisateurs (BAR-1191).
+    return [getE2EAppUser() as unknown as AppUser, ...getE2EMembers()]
   }
 
   const { data, error } = await supabase.from('app_users').select('*').order('created_at', { ascending: true })
@@ -106,6 +107,27 @@ export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup>
     return { status: 'found', appUser: { ...row, band: toBand(band) } }
   } catch (error) {
     return { status: 'error', error }
+  }
+}
+
+/**
+ * Rattache le compte Auth connecté à sa fiche (`app_user_identities`) : la RLS retrouve l'e-mail
+ * du compte par cette ligne (`get_user_email()`, `current_band_id()`). Fait à chaque connexion,
+ * et par « Réessayer » sur « Accès refusé » (BAR-1191) : tant que la fiche n'existe pas, la clé
+ * étrangère vers `app_users` refuse la ligne. Un compte connecté avant d'être ajouté n'a donc
+ * pas d'identité, et sans elle la RLS ne lui montre pas sa fiche, même une fois ajoutée.
+ * Renvoie l'erreur sans la lever : la lecture de la fiche suit dans tous les cas.
+ */
+export async function upsertOwnIdentity(authUid: string, email: string): Promise<{ error: unknown }> {
+  if (isE2EMode()) return { error: null }
+  try {
+    const now = new Date().toISOString()
+    const { error } = await supabase
+      .from('app_user_identities')
+      .upsert({ auth_uid: authUid, email, last_login_at: now, updated_at: now }, { onConflict: 'auth_uid' })
+    return { error: error ?? null }
+  } catch (error) {
+    return { error }
   }
 }
 

@@ -130,8 +130,11 @@ export interface ProfilePatch {
 /** Champ enregistré par un formulaire du profil : un seul par envoi. */
 export type ProfileField = keyof ProfilePatch
 
-/** Valeurs modifiées en mode E2E (harnais `?__e2e`), relues par `getE2EAppUser()`. */
-export type E2EProfileOverrides = ProfilePatch & Partial<Pick<AppUser, 'color' | 'role'>>
+/**
+ * Valeurs modifiées en mode E2E (harnais `?__e2e`), relues par `getE2EAppUser()`. `is_active`
+ * à `false` simule un compte refusé (« Accès refusé » et son « Réessayer », BAR-1191).
+ */
+export type E2EProfileOverrides = ProfilePatch & Partial<Pick<AppUser, 'color' | 'role' | 'is_active'>>
 
 /** Code de l'erreur levée quand la mise à jour ne touche aucune ligne (droits de la base). */
 export const PROFILE_NOT_UPDATED = 'profile_not_updated'
