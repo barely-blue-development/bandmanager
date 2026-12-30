@@ -53,6 +53,7 @@ import ConcertPreparationPage from '@/app/concerts/[id]/preparation/page'
 
 const concert: Concert = {
   id: 'c1',
+  band_id: 'b1',
   date_start: '2030-06-21T20:30:00+02:00',
   date_end: null,
   doors_time: null,

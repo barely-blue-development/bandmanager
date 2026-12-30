@@ -7,6 +7,7 @@ import {
   groupDecisionsForUser,
   isAutoCloseOverdue,
   isOwnVote,
+  needsVoterList,
   type Decision,
 } from '@/lib/decisions'
 
@@ -246,5 +247,24 @@ describe('isAutoCloseOverdue (BAR-410 §5.4, BAR-478)', () => {
     expect(isAutoCloseOverdue(anonyme({ status: 'closed' }), null, late)).toBe(false)
     expect(isAutoCloseOverdue(anonyme({ deadline: null }), null, late)).toBe(false)
     expect(isAutoCloseOverdue(anonyme({ deadline: 'pas une date' }), null, late)).toBe(false)
+  })
+})
+
+describe('needsVoterList (lot 6, L6-9 ; BAR-940)', () => {
+  const lot6 = (patch: Partial<Decision>) =>
+    ({ ...decision('d'), privacy: 'nominative', vote_system: 'ranking', ...patch }) as Decision
+
+  it('Mentions, Classer, Élimination en nominatif, pas encore close : participation par la liste des votants', () => {
+    expect(needsVoterList(lot6({ vote_system: 'majority_judgment' }))).toBe(true)
+    expect(needsVoterList(lot6({ vote_system: 'ranking' }))).toBe(true)
+    expect(needsVoterList(lot6({ vote_system: 'elimination' }))).toBe(true)
+  })
+
+  it('close, anonyme ou autre système : les bulletins (ou les participations) suffisent', () => {
+    expect(needsVoterList(lot6({ status: 'closed' }))).toBe(false)
+    expect(needsVoterList(lot6({ privacy: 'anonymous' }))).toBe(false)
+    expect(needsVoterList(lot6({ vote_system: 'approve_reject' }))).toBe(false)
+    expect(needsVoterList(lot6({ vote_system: 'availability' }))).toBe(false)
+    expect(needsVoterList(null)).toBe(false)
   })
 })

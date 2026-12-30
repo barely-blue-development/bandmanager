@@ -19,6 +19,12 @@ export function isE2EMode() {
 }
 
 /** Champs du profil modifiés dans le harnais (Paramètres > Profil, BAR-843). */
+/**
+ * Groupe des données du harnais E2E (multi-groupe, BAR-1168) : toutes les lignes
+ * simulées appartiennent à ce groupe (Barely Blue côté front, BAR-1173).
+ */
+export const E2E_BAND_ID = '00000000-0000-0000-0000-0000000000b1'
+
 export const E2E_PROFILE_KEY = 'bm_e2e_profile'
 /** Connexion précédente du harnais (ISO), absente par défaut (« Aucune »). */
 export const E2E_PREVIOUS_LOGIN_KEY = 'bm_e2e_previous_login'
@@ -61,6 +67,7 @@ export function getE2EUser(): User {
 
 export function getE2EAppUser(): AppUser {
   return {
+    band_id: E2E_BAND_ID,
     email: 'e2e@example.com',
     name: 'E2E User',
     role: 'admin',

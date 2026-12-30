@@ -14,6 +14,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 const REPRISE = '20261211180200_decisions_lot3_reprise_dates.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -82,6 +84,7 @@ async function base(opts: { seed?: string; reprise?: boolean } = {}) {
   if (opts.reprise !== false) {
     await db.exec(read(`supabase/migrations/${REPRISE}`))
     for (const f of APRES_REPRISE) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
   }
   return db
 }

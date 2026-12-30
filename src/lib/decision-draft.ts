@@ -11,8 +11,12 @@ import type { DecisionPrivacy, DecisionTemplateType } from '@/lib/decisions'
 import {
   isAnonymousSystem,
   isOptionSystem,
+  isPreferenceSystem,
+  MAX_OPTIONS,
   MIN_OPTIONS,
+  minOptions,
   parisDateToIso,
+  type BallotSystem,
   type DecisionOptionDraft,
   type VoteSystem,
 } from '@/lib/decision-systems'
@@ -69,7 +73,7 @@ export interface DecisionDraft {
   system: VoteSystem | null
   /** Choisir une option : plusieurs réponses possibles. */
   allowMultiple: boolean
-  /** Choisir une option / Noter : libellés saisis. */
+  /** Choisir une option / Noter / Mentions / Classer / Élimination : libellés saisis. */
   options: string[]
   /** Disponibilités : dates saisies. */
   dates: DraftDateOption[]
@@ -82,7 +86,16 @@ export interface DecisionDraft {
   updatedAt: string
 }
 
-const SYSTEMS: readonly VoteSystem[] = ['approve_reject', 'availability', 'choice', 'rating']
+/** Systèmes relus d'un brouillon : ceux des lots 1 à 3, puis ceux du lot 6 (BAR-879). */
+const SYSTEMS: readonly VoteSystem[] = [
+  'approve_reject',
+  'availability',
+  'choice',
+  'rating',
+  'majority_judgment',
+  'ranking',
+  'elimination',
+]
 
 function draftOptions(x: unknown): string[] {
   const list = Array.isArray(x) ? x.map(str) : []
@@ -280,24 +293,52 @@ export function suggestedDeadlineInput(now: Date = new Date()): string {
   return `${tomorrow}T${today.slice(11, 13)}:00`
 }
 
-/** Système proposé d'après le sujet (maquettes BAR-167 §1) : Date → Disponibilités. */
-export function suggestedSystem(template: DecisionTemplateType | null): VoteSystem {
-  return template === 'date' ? 'availability' : 'approve_reject'
+/**
+ * Lot 6 (parcours de Zoé BAR-875 §1.1, point 4) : un titre qui parle d'ordre propose Classer.
+ * Mot entier seulement (« désordre » ne compte pas), majuscules ou non.
+ */
+const RANKING_TITLE = /(?:^|[^\p{L}\p{N}])(?:ordres?|classer|classements?|set[- ]?lists?)(?![\p{L}\p{N}])/iu
+
+/**
+ * Système proposé (maquettes BAR-167 §1) : sujet Date → Disponibilités ; sinon, avec les
+ * systèmes du lot 6, un titre qui contient « ordre », « classer », « classement » ou
+ * « setlist » → Classer (Mentions et Élimination ne sont jamais proposés par le titre) ;
+ * sinon Pour / Contre.
+ */
+export function suggestedSystem(template: DecisionTemplateType | null, title = '', preferenceSystems = false): VoteSystem {
+  if (template === 'date') return 'availability'
+  if (preferenceSystems && RANKING_TITLE.test(title)) return 'ranking'
+  return 'approve_reject'
 }
 
 /**
  * Système retenu pour le brouillon : celui de la carte touchée, sinon celui proposé.
- * `optionSystems = false` (base sans la migration du lot 3) ramène à Pour / Contre.
+ * `optionSystems = false` (base sans la migration du lot 3) ramène à Pour / Contre ;
+ * `preferenceSystems = false` (base sans la migration du lot 6) écarte Mentions, Classer et
+ * Élimination au profit du système proposé par le sujet.
  */
-export function draftSystem(draft: Pick<DecisionDraft, 'system' | 'template'>, optionSystems = true): VoteSystem {
-  const system = draft.system ?? suggestedSystem(draft.template)
-  return !optionSystems && isOptionSystem(system) ? 'approve_reject' : system
+export function draftSystem(
+  draft: Pick<DecisionDraft, 'system' | 'template'> & { title?: string },
+  optionSystems = true,
+  preferenceSystems = true
+): VoteSystem {
+  const lot6 = optionSystems && preferenceSystems
+  const system = draft.system ?? suggestedSystem(draft.template, draft.title ?? '', lot6)
+  if (!optionSystems && (isOptionSystem(system) || isPreferenceSystem(system))) return 'approve_reject'
+  if (!lot6 && isPreferenceSystem(system)) return suggestedSystem(draft.template)
+  return system
+}
+
+/** Système à options (lots 3 et 6) : les options voyagent avec la version. */
+function hasOptions(system: VoteSystem): system is BallotSystem {
+  return isOptionSystem(system) || isPreferenceSystem(system)
 }
 
 /**
  * Mode de vote envoyé à la création (lot 5) : anonyme seulement pour un système qui l'accepte
- * (Pour / Contre, Disponibilités, Choisir une option, Noter), jamais sinon (parcours de Zoé
- * §1.1). La base le refuse aussi (`decision_privacy_system_unavailable`).
+ * (`ANONYMOUS_SYSTEMS` : Pour / Contre, Disponibilités, Choisir une option, Noter, et depuis le
+ * lot 6 Mentions, Classer, Élimination), jamais sinon (parcours de Zoé §1.1, plan de test
+ * BAR-880 §5.6 point 5). La base le refuse aussi (`decision_privacy_system_unavailable`).
  */
 export function draftPrivacy(draft: Pick<DecisionDraft, 'privacy'>, system: VoteSystem): DecisionPrivacy {
   return draft.privacy === 'anonymous' && isAnonymousSystem(system) ? 'anonymous' : 'nominative'
@@ -312,22 +353,34 @@ export function draftOptionInputs(draft: DecisionDraft, system: VoteSystem): Dec
       .filter((iso): iso is string => iso !== null)
       .map((date_at) => ({ date_at }))
   }
-  if (system === 'choice' || system === 'rating') {
+  // Choisir, Noter et le lot 6 : des libellés (le lot 6 n'accepte pas de date seule, BAR-877 §1).
+  if (system === 'choice' || system === 'rating' || isPreferenceSystem(system)) {
     return draft.options.map((o) => o.trim()).filter(Boolean).map((label) => ({ label }))
   }
   return []
 }
 
-/** Le seul champ obligatoire est le titre ; le sujet (modèle) doit aussi être choisi. */
-export function draftBlocker(draft: DecisionDraft, now: Date = new Date(), optionSystems = true): string | null {
+/**
+ * Le seul champ obligatoire est le titre ; le sujet (modèle) doit aussi être choisi. Systèmes à
+ * options : 2 options (ou dates) distinctes, 3 à 10 pour Mentions, Classer et Élimination (B4,
+ * textes du parcours de Zoé BAR-875 §1.1).
+ */
+export function draftBlocker(
+  draft: DecisionDraft,
+  now: Date = new Date(),
+  optionSystems = true,
+  preferenceSystems = true
+): string | null {
   if (!draft.template) return 'Choisis un sujet pour publier'
   if (!draft.title.trim()) return 'Ajoute un titre pour publier'
-  const system = draftSystem(draft, optionSystems)
-  if (isOptionSystem(system)) {
+  const system = draftSystem(draft, optionSystems, preferenceSystems)
+  if (hasOptions(system)) {
     const filled = draftOptionInputs(draft, system)
-    if (filled.length < MIN_OPTIONS) {
+    if (filled.length < minOptions(system)) {
+      if (isPreferenceSystem(system)) return 'Ajoute au moins 3 options pour ce système.'
       return system === 'availability' ? 'Ajoute au moins 2 dates pour publier' : 'Ajoute au moins 2 options pour publier'
     }
+    if (isPreferenceSystem(system) && filled.length > MAX_OPTIONS) return '10 options au plus pour ce système.'
     const keys = filled.map((o) => ('label' in o ? o.label.toLocaleLowerCase('fr') : o.date_at))
     if (new Set(keys).size !== keys.length) {
       return system === 'availability' ? 'Deux dates sont identiques : corrige-les pour publier' : 'Deux options sont identiques : corrige-les pour publier'
@@ -338,12 +391,13 @@ export function draftBlocker(draft: DecisionDraft, now: Date = new Date(), optio
 }
 
 /** Brouillon → arguments de `createDecision` (heure de Paris → instant UTC, BAR-35). */
-export function draftToCreateInput(draft: DecisionDraft, optionSystems = true) {
+export function draftToCreateInput(draft: DecisionDraft, optionSystems = true, preferenceSystems = true) {
   if (!draft.template) throw new Error('decision_template_required')
   const v = draft.version
-  const system = draftSystem(draft, optionSystems)
-  const withOptions = isOptionSystem(system)
+  const system = draftSystem(draft, optionSystems, preferenceSystems)
+  const withOptions = hasOptions(system)
   // Pour / Contre : rien de nouveau n'est envoyé (base avec ou sans la migration du lot 3).
+  // « Plusieurs réponses » ne vaut que pour Choisir (contrainte decisions_allow_multiple_choice).
   const lot3 = withOptions ? { vote_system: system, allow_multiple: system === 'choice' && draft.allowMultiple } : {}
   // Nominatif : rien de nouveau n'est envoyé, la base applique son défaut (comme avant le lot 5).
   // Base sans le lot 3 : elle n'a pas non plus le lot 5, le choix n'est pas proposé.

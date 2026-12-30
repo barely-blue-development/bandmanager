@@ -13,6 +13,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const MIGRATION = '20261212120000_decisions_bulletin_par_membre.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -69,6 +74,7 @@ async function base(opts: { avantSeed?: string } = {}) {
   if (opts.avantSeed) await d.exec(opts.avantSeed)
   await d.exec(read(`supabase/migrations/${MIGRATION}`))
   for (const f of APRES) await d.exec(read(`supabase/migrations/${f}`))
+  await d.exec(UN_GROUPE)
   db = d
   return d
 }
@@ -177,7 +183,7 @@ describe('BAR-181 : un bulletin par membre', () => {
       close_reason: 'auto_all_voted',
       verdict: 'rejected',
     })
-  })
+  }, 120_000)
 
   it('le nouveau compte change le vote de la personne (Contre) : un seul bulletin, qui compte', async () => {
     const d = await base()
@@ -189,7 +195,7 @@ describe('BAR-181 : un bulletin par membre', () => {
     // Ensuite, retour au premier avis : toujours un seul bulletin.
     await voter(d, U_A2, x, 'approve')
     expect((await lignes(d, x)).map((r) => [r.user_id, r.vote])).toEqual([[U_A2, 'approve']])
-  })
+  }, 120_000)
 
   it('le bulletin d’un ancien compte de A compte pour A sans revote (tous ont voté, aucun non-votant)', async () => {
     const d = await base()
@@ -204,7 +210,7 @@ describe('BAR-181 : un bulletin par membre', () => {
       non_voters_count: 0,
       close_reason: 'auto_all_voted',
     })
-  })
+  }, 120_000)
 
   it('Choisir : le bulletin du nouveau compte remplace celui de l’ancien ; décompte par personne', async () => {
     const d = await base()
@@ -220,7 +226,7 @@ describe('BAR-181 : un bulletin par membre', () => {
     const opts = (r?.tally as { options: Array<{ option_id: string; votes: number }>; voters: number })
     expect(opts.voters).toBe(3)
     expect(opts.options.map((o) => o.votes)).toEqual([1, 2])
-  })
+  }, 120_000)
 
   it('le nouveau compte peut retirer le bulletin déposé par l’ancien compte de la même personne', async () => {
     const d = await base()
@@ -231,7 +237,7 @@ describe('BAR-181 : un bulletin par membre', () => {
       await as(d, U_A2, () => val<boolean>(d, `select public.retract_decision_vote($1, $2) as v`, [x.id, x.v])),
     ).toBe(true)
     expect(await lignes(d, x)).toEqual([])
-  })
+  }, 120_000)
 })
 
 describe('BAR-181 : voter_email fixé par la base, droits inchangés entre membres', () => {
@@ -255,7 +261,7 @@ describe('BAR-181 : voter_email fixé par la base, droits inchangés entre membr
       ['a@bar181.test', 'approve'],
       ['b@bar181.test', 'reject'],
     ])
-  })
+  }, 120_000)
 
   it('un membre ne modifie, ne s’approprie ni ne retire le bulletin d’un autre', async () => {
     const d = await base()
@@ -279,7 +285,7 @@ describe('BAR-181 : voter_email fixé par la base, droits inchangés entre membr
       ),
     ).rejects.toThrow(/row-level security/)
     expect((await lignes(d, x)).map((r) => [r.user_id, r.vote])).toEqual([[U_A, 'approve']])
-  })
+  }, 120_000)
 
   it('même hors API, l’auteur d’un bulletin ne passe pas à une autre personne', async () => {
     const d = await base()
@@ -296,7 +302,7 @@ describe('BAR-181 : voter_email fixé par la base, droits inchangés entre membr
     await expect(
       d.query(`update public.decision_votes set user_id = $1 where version_id = $2`, [U_C, x.v]),
     ).rejects.toThrow(/decision_vote_immutable/)
-  })
+  }, 120_000)
 })
 
 describe('BAR-181 : reprise et retour arrière', () => {
@@ -335,12 +341,16 @@ describe('BAR-181 : reprise et retour arrière', () => {
       { user_id: uid(9), voter_email: null },
     ])
     expect((await d.query(`select max(updated_at)::text as v from public.decision_votes`)).rows[0]).toEqual(avant)
-  })
+  }, 120_000)
 
   it('retour arrière puis ré-application : sans erreur, bulletins conservés', async () => {
     const d = await base({ avantSeed: SEED })
     const x = await creer(d, 'approve_reject', { auto: false })
     await voter(d, U_A, x, 'approve')
+    await d.exec(ROLLBACK_MULTI_GROUPE)
+    // Les retours arrière s'appliquent du plus récent au plus ancien : la policy de
+    // lecture du lot 6 (BAR-877, L6-9) dépend de voter_email.
+    await d.exec(read('supabase/rollback/20261225020100_decisions_lot6_nominatif_rollback.sql'))
     await d.exec(ROLLBACK_185)
     await d.exec(ROLLBACK)
     expect(
@@ -356,5 +366,5 @@ describe('BAR-181 : reprise et retour arrière', () => {
     expect(await val<string>(d, `select voter_email as v from public.decision_votes where version_id = $1`, [x.v])).toBe(
       'a@bar181.test',
     )
-  })
+  }, 120_000)
 })

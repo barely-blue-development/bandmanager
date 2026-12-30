@@ -82,8 +82,9 @@ export function PrivacyPicker({ value, onChange }: PrivacyPickerProps) {
                   {CARDS[mode].description}
                 </span>
                 {selected && (
-                  <span className="flex items-center gap-1 text-sm font-medium text-primary">
-                    <Check className="h-4 w-4" aria-hidden="true" />
+                  // Texte en `text-foreground` sur `bg-primary/10` (AA), la coche reste en `text-primary` (spec BAR-876 §9).
+                  <span className="flex items-center gap-1 text-sm font-medium text-foreground">
+                    <Check className="h-4 w-4 text-primary" aria-hidden="true" />
                     Choisi
                   </span>
                 )}

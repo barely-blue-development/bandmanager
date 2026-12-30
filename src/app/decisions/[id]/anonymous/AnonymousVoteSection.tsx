@@ -1,11 +1,19 @@
 import type { AnonymousBallotState } from '@/hooks/useAnonymousBallot'
 import type { DecisionResult } from '@/lib/decisions'
-import { isOptionSystem, parseOptionsTally, type DecisionOption, type VoteSystem } from '@/lib/decision-systems'
+import {
+  isBallotSystem,
+  isOptionSystem,
+  isPreferenceSystem,
+  parseOptionsTally,
+  type DecisionOption,
+  type VoteSystem,
+} from '@/lib/decision-systems'
 import { optionsVerdict, votersLabel, type OptionsVerdict } from '../../decision-results-ui'
 import { approveRejectVerdict, closeReasonLabel, SYSTEM_VERDICT_ICON, withheldVerdict } from '../../decision-ui'
 import { DecisionVerdict } from '../DecisionVerdict'
 import { OptionResults } from '../OptionResults'
 import { VoteResults } from '../ParticipationSummary'
+import { PreferenceVerdict } from '../PreferenceResults'
 import { OptionsLoadError, VerdictLoadError } from '../RetryButton'
 import { AnonymousBallotCard } from './AnonymousBallotCard'
 import { AnonymousSendError } from './AnonymousSendError'
@@ -32,6 +40,18 @@ function AnonymousVerdict({ allowMultiple, options, result, closedByName }: Anon
   }
   if (result.verdict === 'withheld') {
     return <DecisionVerdict verdict={withheldVerdict(result)} dataOutcome="withheld" {...common} />
+  }
+  if (isPreferenceSystem(result.vote_system)) {
+    // Lot 6 : agrégat publié seulement (C6), même écran qu'en nominatif, sans le vote de chacun (C10-b).
+    return (
+      <PreferenceVerdict
+        system={result.vote_system}
+        result={result}
+        options={options.filter((o) => !result.version_id || o.version_id === result.version_id)}
+        closedByName={closedByName}
+        anonymous
+      />
+    )
   }
   if (isOptionSystem(result.vote_system)) {
     const system = result.vote_system
@@ -124,7 +144,7 @@ export function AnonymousVoteSection({
     )
   }
 
-  if (isOptionSystem(system) && optionsError) return <OptionsLoadError retrying={retrying} onRetry={onRetry} />
+  if (isBallotSystem(system) && optionsError) return <OptionsLoadError retrying={retrying} onRetry={onRetry} />
 
   return (
     <AnonymousBallotCard

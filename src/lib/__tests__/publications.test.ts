@@ -23,6 +23,7 @@ import { formatParis } from '@/lib/paris-time'
 function el(partial: Partial<PublicationElement>): PublicationElement {
   return {
     id: partial.id ?? `${partial.kind}-${partial.position ?? 1}`,
+    band_id: 'b1',
     decision_id: 'd1',
     version_id: 'v1',
     kind: 'caption',

@@ -13,6 +13,8 @@ import { isoToParisInput, parisInputToIso } from '@/lib/paris-time'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
@@ -69,6 +71,7 @@ describe('BAR-35 : instant stocké pour une saisie à l’heure de Paris', () =>
     db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
     await db.exec(SHELL)
     for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
     await db.exec(`
       insert into public.app_users (email, name, role, is_active) values ('membre@bar35.test','Membre','member',true);
       insert into auth.users (id, email, email_confirmed_at) values ('${U_MEMBRE}','membre@bar35.test',now());

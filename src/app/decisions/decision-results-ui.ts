@@ -6,7 +6,7 @@
 import type { DecisionResult } from '@/lib/decisions'
 import {
   formatAverage,
-  isOptionSystem,
+  isBallotSystem,
   optionLabel,
   type DecisionOption,
   type OptionSystem,
@@ -250,10 +250,11 @@ export function cardVerdict(result: Pick<DecisionResult, 'verdict' | 'tally' | '
 } {
   // Vote anonyme sous le seuil (lot 5) : « Sans résultat », jamais « Rejetée » ni « Aucun résultat ».
   if (result.verdict === 'withheld') return { outcome: 'withheld', headline: ANONYMOUS_LABELS.withheldBadge }
-  if (!isOptionSystem(result.vote_system)) return approveRejectVerdict(result)
+  if (!isBallotSystem(result.vote_system)) return approveRejectVerdict(result)
   if (result.verdict === 'selected') {
     return { outcome: 'selected', headline: result.vote_system === 'availability' ? 'Date retenue' : 'Option retenue' }
   }
   if (result.verdict === 'tie') return { outcome: 'tie', headline: 'Égalité' }
+  // Lot 6, Mentions sous le seuil (B5, `rejected`) : « Aucun résultat » aussi (spec Susan §6).
   return { outcome: 'no_result', headline: 'Aucun résultat' }
 }

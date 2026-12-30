@@ -22,7 +22,14 @@ const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 // ouverts du jeu ci-dessous ; elle a ses propres tests (bar213.test.ts). Ici, on
 // vérifie l'état laissé par le lot 2 : elle n'est ni rejouée ni retirée.
 const REPRISE_LOT4 = '20261212200200_decisions_lot4_reprise_publications.sql'
-const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1).filter((f) => f !== REPRISE_LOT4)
+// BAR-1168 : le multi-groupe (20261230120000) rattache toutes les tables, dont
+// decision_reprise_publications_lot4, que crée la reprise écartée ci-dessus. La
+// chaîne s'arrête donc avant lui : ce fichier vérifie le moteur de vote d'un seul
+// groupe ; le multi-groupe a ses propres tests (bar1169_etancheite, bar1168).
+const MULTI_GROUPE = '20261230120000'
+const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1).filter(
+  (f) => f !== REPRISE_LOT4 && f.split('_')[0] < MULTI_GROUPE,
+)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 const ROLLBACK = read('supabase/rollback/20261211120000_decisions_moteur_vote_rollback.sql')
 // BAR-168 : les migrations postérieures (lot 3) se retirent d'abord, dans l'ordre inverse.

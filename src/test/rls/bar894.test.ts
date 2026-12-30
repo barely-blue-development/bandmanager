@@ -16,6 +16,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 const FICHIER = '20261224203000_fiche_membre_desactive.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
@@ -23,6 +31,7 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .sort()
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
+const APRES_AVANT_MULTI_GROUPE = APRES.filter((f) => f < '20261230120000')
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 const ROLLBACK = read('supabase/rollback/20261224203000_fiche_membre_desactive_rollback.sql')
 
@@ -134,6 +143,13 @@ async function nouvelleBase({ migrer = true } = {}) {
   if (migrer) {
     await db.exec(MIGRATION)
     for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
+  } else {
+    // Les migrations postérieures s'appliquent dans les deux cas : la base « sans »
+    // est le dossier entier moins celle-ci, ce que le retour arrière doit rendre
+    // (lot 6, BAR-877, renuméroté après cette version). BAR-1168 : sans le
+    // multi-groupe, que le test de retour arrière annule d'abord.
+    for (const f of APRES_AVANT_MULTI_GROUPE) await db.exec(read(`supabase/migrations/${f}`))
   }
   return db
 }
@@ -256,12 +272,14 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
       expect(await fiche(db, 'paul@t.test')).toMatchObject({ name: 'Paul', phone: TEL_PAUL, is_active: true })
     })
 
-    it('anon ne modifie rien', async () => {
+    // BAR-1168 : la politique restrictive band_isolation vaut pour tous les rôles (G4)
+    // et anon ne peut pas exécuter current_band_id() (G1) : la requête est refusée
+    // au lieu de modifier 0 ligne.
+    it('anon ne modifie rien (requête refusée, BAR-1168)', async () => {
       const avant = await fiches(db)
-      const r = await as(db, 'anon', null, () =>
-        db.query(`update public.app_users set name = 'X' where email = 'lea@t.test'`)
-      )
-      expect(r.affectedRows).toBe(0)
+      await expect(
+        as(db, 'anon', null, () => db.query(`update public.app_users set name = 'X' where email = 'lea@t.test'`))
+      ).rejects.toThrow(/permission denied for function current_band_id/)
       expect(await fiches(db)).toEqual(avant)
     })
   })
@@ -292,7 +310,10 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
           where tgname = 'app_users_clear_phone_on_deactivation' and tgrelid = 'public.app_users'::regclass`
       )
       expect(trg.rows).toHaveLength(1)
-      expect(trg.rows[0].def).toMatch(/BEFORE UPDATE OF is_active ON public\.app_users FOR EACH ROW WHEN/)
+      // Portée élargie par BAR-921 (20261230220000) : INSERT, et UPDATE OF phone.
+      expect(trg.rows[0].def).toMatch(
+        /BEFORE INSERT OR UPDATE OF is_active, phone ON public\.app_users FOR EACH ROW WHEN/
+      )
     })
 
     it('un membre ne peut pas appeler la fonction directement', async () => {
@@ -377,6 +398,8 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
       const sans = await nouvelleBase({ migrer: false })
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_BAR921)
+        await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         expect(await empreinte(db)).toEqual(await empreinte(sans))
         expect(await maj(db, U_PAUL, 'paul@t.test', 'name', 'Paul R.')).toBe(1)

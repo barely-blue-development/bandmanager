@@ -19,17 +19,57 @@ export function parseAllowedOrigins(raw: string | null | undefined): string[] {
   return list.length > 0 ? list : [...DEFAULT_ALLOWED_ORIGINS]
 }
 
+/** Référence du projet Supabase « Band Manager – Test » (BAR-1176). */
+export const TEST_PROJECT_REF = 'fjicharmrcxzngaacgke'
+
+/**
+ * Vrai seulement si SUPABASE_URL pointe sur la base de test, en https.
+ * Sert à n'accepter les préversions Vercel que sur la base de test : la prod
+ * (ou une URL absente, locale ou invalide) renvoie toujours false.
+ */
+export function isTestProjectUrl(supabaseUrl: string | null | undefined): boolean {
+  if (!supabaseUrl) return false
+  try {
+    const url = new URL(supabaseUrl)
+    return url.protocol === 'https:' && url.hostname === `${TEST_PROJECT_REF}.supabase.co` && url.port === ''
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Préversion Vercel du projet bandmanager de l'équipe mathieusabs-projects :
+ * URL à hachage (bandmanager-i700enxlb-…) ou alias de branche
+ * (bandmanager-git-dev-…). Ancré au début et à la fin, https uniquement.
+ * CORS seulement : jamais pour une redirection OAuth ni pour drive-media.
+ */
+export const VERCEL_PREVIEW_ORIGIN_PATTERN =
+  /^https:\/\/bandmanager-[a-z0-9]+(?:-[a-z0-9]+)*-mathieusabs-projects\.vercel\.app$/
+
+export function isVercelPreviewOrigin(origin: string | null | undefined): boolean {
+  return typeof origin === 'string' && origin.length <= 253 && VERCEL_PREVIEW_ORIGIN_PATTERN.test(origin)
+}
+
+export type CorsOptions = {
+  /** Accepte aussi les préversions Vercel. À n'activer que sur la base de test (isTestProjectUrl). */
+  allowVercelPreviews?: boolean
+}
+
 export function buildCorsHeaders(
   origin: string | null,
   allowedOrigins: readonly string[],
-  methods = 'POST, OPTIONS'
+  methods = 'POST, OPTIONS',
+  options: CorsOptions = {}
 ): Record<string, string> {
   const headers: Record<string, string> = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
     'Access-Control-Allow-Methods': methods,
     Vary: 'Origin',
   }
-  if (origin && allowedOrigins.includes(origin)) {
+  if (
+    origin &&
+    (allowedOrigins.includes(origin) || (options.allowVercelPreviews === true && isVercelPreviewOrigin(origin)))
+  ) {
     headers['Access-Control-Allow-Origin'] = origin
   }
   return headers

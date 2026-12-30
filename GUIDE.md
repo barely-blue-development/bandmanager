@@ -767,6 +767,10 @@ La protection des compteurs reste le `REVOKE` de C2 (schéma non exposé, aucun 
 
 Aucun changement des réglages de journalisation de Postgres ni des délais des rôles de l'API Data sans revue sécurité de Charles.
 
+### Bulletins Mentions, Classer et Élimination (lot 6, BAR-877)
+
+Mêmes bulletins en nominatif (`cast_decision_ballot`) et en anonyme (`cast_anonymous_ballot`) : `{"mentions": {"<option_id>": 0..5}}` pour Mentions, `{"ranking": ["<option_id>", …]}` pour Classer et Élimination, toujours complets (toutes les options). **Clés JSON en double** dans un bulletin Mentions : le type `jsonb` les fusionne avant l'appel et garde la dernière valeur, l'option reçoit donc une seule mention. C'est accepté (avis sécurité BAR-878 §4) : la base ne peut pas les voir, et elles ne donnent aucun poids en plus. Même règle pour les nombres `1e0` et `-0`, lus `1` et `0` ; `1.0`, `"1"`, `true` et un identifiant écrit autrement que sa forme canonique sont refusés.
+
 ### Document interne : limites et accès à la prod
 
 Les limites du vote anonyme et la liste des accès au projet Supabase de production ne sont pas dans le dépôt. Elles sont tenues dans un document interne : tâche **BAR-411**, document **`acces-prod-vote-anonyme`**. Tom le met à jour à chaque changement : nouvel agent, nouvelle connexion, nouveau membre de l'organisation ou changement de plan. Ces informations ne reviennent pas dans le dépôt.
@@ -854,6 +858,14 @@ Règle :
 - **Par défaut**, la recette Drive se fait sur l'alias stable de `dev` après fusion de la PR (`https://bandmanager-git-dev-mathieusabs-projects.vercel.app`). Sur la préversion de branche, on recette tout le reste et on note « recette Google : après fusion » dans la PR. Pour Gmail, la recette se fait sur une origine dont Tom a confirmé la présence dans les deux réglages ci-dessus. À défaut, sur `band-manager.org` ou en local.
 - **Exception** : si une recette Google doit précéder la fusion, demander à Tom (action humaine) d'ajouter l'origine exacte de la préversion. Pour Drive, il l'ajoute aux origines JavaScript. Pour Gmail, il renseigne dans `ALLOWED_ORIGINS` la **liste complète** (valeur actuelle, ou origines par défaut si le secret est vide, + l'origine de la préversion) — n'y mettre que la préversion casserait Gmail en production — et ajoute l'URI de redirection `/settings/gmail-callback`. Une fois la recette faite, retirer ces ajouts et remettre `ALLOWED_ORIGINS` à sa valeur précédente.
 - Aucun agent ne modifie la console Google, les secrets Supabase ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
+
+### Liens d'e-mail de connexion : vérification sur la base de test, sans e-mail (BAR-1182)
+
+`scripts/verif-liens-email-test.mjs` rejoue dans Chromium, avec de **vrais liens**, les sessions ouvertes par « mot de passe oublié » et par la confirmation d'inscription : aiguillage vers le nouveau mot de passe, fermeture de la session du lien, jeton de rafraîchissement refusé ensuite. Les liens viennent de l'API d'administration de Supabase Auth (`generate_link`), sans envoi d'e-mail : la vérification ne dépend donc pas du fournisseur d'envoi.
+
+- **Base de test seulement** (ou Supabase local) : le script refuse toute autre base. Il lui faut la clé service de Test, donc un agent qui écrit dans Supabase (Karim, Jerome). La clé reste en mémoire ; le script n'affiche ni jeton, ni clé, ni mot de passe.
+- L'appli est servie en local par `scripts/with-vite.sh`, branchée sur Test (les préversions Vercel demandent une connexion Vercel). Commande complète en tête du script ; étapes Chromium dans « Tests E2E (Playwright) dans un run d'agent ».
+- Deux comptes jetables `@example.com` sont créés puis supprimés, même en cas d'échec. Le script indique aussi l'adresse de retour retenue par le serveur : la Site URL veut dire que `redirect_to` n'est pas dans les URL de redirection autorisées.
 
 ### Tests échouent
 

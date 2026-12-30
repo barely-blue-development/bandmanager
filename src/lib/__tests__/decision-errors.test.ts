@@ -159,6 +159,57 @@ describe('codes de refus du lot 3 (BAR-168 §5, BAR-169)', () => {
   })
 })
 
+describe('codes du lot 6 (BAR-877, note de conception §7)', () => {
+  it('chaque refus de Mentions, Classer et Élimination a un message lisible et distinct', () => {
+    const codes = [
+      'decision_mention_out_of_range',
+      'decision_ranking_duplicate',
+      'decision_options_bounds',
+      'decision_choice_incomplete',
+    ]
+    const messages = codes.map((c) => messageErreurDecision(pg('22023', c)))
+    for (const m of messages) {
+      expect(m).not.toBe(MESSAGE_INCONNU)
+      expect(m).not.toMatch(/decision_/)
+      // Guillemets insécables : jamais « seul en fin de ligne ni » seul en début (BAR-952).
+      expect(m).not.toMatch(/«(?!\u00a0)|(?<!\u00a0)»/)
+    }
+    expect(new Set(messages).size).toBe(codes.length)
+    expect(messageErreurDecision(pg('22023', 'decision_options_bounds'))).toBe(
+      'Ce système de vote demande de 3 à 10 options.',
+    )
+  })
+})
+
+describe('bulletin incomplet selon le système de vote (BAR-941)', () => {
+  const incomplet = pg('22023', 'decision_choice_incomplete')
+  const lot3 = 'Ton vote est incomplet : réponds pour chaque date ou chaque option.'
+
+  it('Mentions : « donne une mention à chaque option »', () => {
+    expect(refusDecision(incomplet, 'majority_judgment')).toBe('Ton vote est incomplet : donne une mention à chaque option.')
+  })
+
+  it('Classer et Élimination : « classe toutes les options »', () => {
+    for (const system of ['ranking', 'elimination']) {
+      expect(refusDecision(incomplet, system), system).toBe('Ton vote est incomplet : classe toutes les options.')
+    }
+  })
+
+  it('lots 2-3, Pour / Contre ou système absent : texte du lot 3, inchangé', () => {
+    expect(messageErreurDecision(incomplet)).toBe(lot3)
+    for (const system of ['availability', 'rating', 'choice', 'approve_reject', null, undefined]) {
+      expect(refusDecision(incomplet, system), String(system)).toBe(lot3)
+    }
+  })
+
+  it('les autres refus et les échecs réseau ne dépendent pas du système', () => {
+    const doublon = pg('22023', 'decision_ranking_duplicate')
+    expect(refusDecision(doublon, 'ranking')).toBe(messageErreurDecision(doublon))
+    expect(refusDecision(pg('P0001', 'decision_closed'), 'majority_judgment')).toBe(MESSAGE_DECISION_CLOSE)
+    expect(refusDecision(new TypeError('Failed to fetch'), 'majority_judgment')).toBeNull()
+  })
+})
+
 describe('BAR-185 : bulletin en double sur (version_id, user_id)', () => {
   const err = pg('23505', 'duplicate key value violates unique constraint "decision_votes_version_id_user_id_key"')
 

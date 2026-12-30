@@ -10,7 +10,7 @@ import {
   isBallotEmpty,
   type Ballot,
   type BallotProgress,
-  type OptionSystem,
+  type BallotSystem,
 } from '@/lib/decision-systems'
 import {
   MESSAGE_DECISION_CLOSE,
@@ -38,7 +38,7 @@ interface Options {
   decisionId: string | undefined
   userId: string | undefined
   versionId: string | null
-  system: OptionSystem
+  system: BallotSystem
   optionIds: readonly string[]
   allowMultiple: boolean
   /** Bulletin connu du serveur pour la dernière version (vide si pas de vote). */
@@ -50,7 +50,8 @@ interface Options {
 export interface DecisionBallotState {
   /**
    * Enregistrement à chaque tap (Disponibilités, Noter — règles de verdict rév. 2, BAR-203) :
-   * pas de bouton « Valider », un bulletin partiel est accepté. Faux pour Choisir une option.
+   * pas de bouton « Valider », un bulletin partiel est accepté. Faux pour Choisir une option
+   * et pour les systèmes du lot 6 (bulletin complet envoyé par « Valider mon vote », B3).
    */
   instant: boolean
   /** Bulletin affiché (saisie en cours, ou bulletin enregistré hors modification). */
@@ -109,7 +110,7 @@ export function useDecisionBallot({
   serverBallot,
   onChanged,
 }: Options): DecisionBallotState {
-  const instant = system !== 'choice'
+  const instant = system === 'availability' || system === 'rating'
   const [confirmed, setConfirmed] = useState<Ballot>(serverBallot)
   const [syncedFrom, setSyncedFrom] = useState<Ballot>(serverBallot)
   const [draft, setDraft] = useState<Ballot>(serverBallot)
@@ -179,7 +180,7 @@ export function useDecisionBallot({
           if (isBallotEmpty(next.ballot)) await deleteDecisionVote(decisionId, userId, versionId)
           else await castDecisionBallot(decisionId, versionId, next.ballot)
         } catch (err) {
-          const refusal = refusDecision(err) ?? undefined
+          const refusal = refusDecision(err, system) ?? undefined
           // Un tap arrivé pendant cet envoi est construit sur celui-ci : il le contient. On le
           // garde pour « Réessayer », qui renverra donc les deux réponses d'un coup.
           const latest = wanted.current ?? next
@@ -208,7 +209,7 @@ export function useDecisionBallot({
       setSavingOption(null)
     }
     if (reload) onChanged?.()
-  }, [decisionId, userId, versionId, onChanged])
+  }, [decisionId, userId, versionId, system, onChanged])
 
   const answer = useCallback(
     (optionId: string, next: Ballot) => {
@@ -254,14 +255,15 @@ export function useDecisionBallot({
       toast({ title: hasVote ? 'Vote modifié' : 'Vote enregistré' })
       onChanged?.()
     } catch (err) {
-      const refusal = refusDecision(err) ?? undefined
-      setFailure({ action: 'vote', refusal })
+      const refusal = refusDecision(err, system) ?? undefined
+      // Le bulletin composé reste à l'écran (parcours de Zoé BAR-875, lot 6) : seul le message change.
+      setFailure({ action: 'vote', refusal, offline: messageErreurDecision(err) === MESSAGE_RESEAU })
       if (votesFermes(refusal)) onChanged?.()
     } finally {
       busy.current = false
       setPending(null)
     }
-  }, [decisionId, userId, versionId, progress.complete, draft, confirmed, hasVote, onChanged])
+  }, [decisionId, userId, versionId, system, progress.complete, draft, confirmed, hasVote, onChanged])
 
   const remove = useCallback(async () => {
     if (busy.current || !decisionId || !userId || !hasVote) return
@@ -281,7 +283,7 @@ export function useDecisionBallot({
       toast({ title: 'Vote retiré' })
       onChanged?.()
     } catch (err) {
-      const refusal = refusDecision(err) ?? undefined
+      const refusal = refusDecision(err, system) ?? undefined
       setFailure({ action: 'remove', refusal })
       if (votesFermes(refusal)) onChanged?.()
     } finally {

@@ -2,6 +2,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { Loader2 } from 'lucide-react'
 import { ProfileLoadError } from './ProfileLoadError'
+import { RESET_PASSWORD_PATH } from '@/lib/auth-links'
 
 interface ProtectedRouteProps {
   children: React.ReactNode
@@ -9,7 +10,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRouteProps) {
-  const { isLoading, isAuthenticated, isActive, isAdmin, profileLoadFailed } = useAuth()
+  const { isLoading, isAuthenticated, isActive, isAdmin, profileLoadFailed, isPasswordRecovery } = useAuth()
   const location = useLocation()
 
   if (isLoading) {
@@ -22,6 +23,12 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />
+  }
+
+  // Session ouverte par un lien d'e-mail (voir `isPasswordRecovery`) : elle ne mène qu'à l'écran
+  // du nouveau mot de passe, quel que soit l'onglet ou la page demandée (BAR-1182).
+  if (isPasswordRecovery) {
+    return <Navigate to={RESET_PASSWORD_PATH} replace />
   }
 
   // Profil illisible (réseau, serveur) : on ne sait pas si le compte est actif. L'appli ne

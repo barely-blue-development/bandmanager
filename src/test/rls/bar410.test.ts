@@ -15,6 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -116,6 +118,7 @@ async function base() {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(MEMBRES)
   return db
 }
@@ -246,7 +249,11 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
     }
   })
 
-  it('catalogue : aucun droit, RLS sans policy, ni horodatage, ni identité, ni trigger, ni publication', async () => {
+  // BAR-1168 : les compteurs portent band_id (G5) ; seuls ajouts au catalogue, la
+  // politique restrictive band_isolation (G4, aucune politique permissive : rien
+  // n'est ouvert), la clé vers bands (G8) et le déclencheur aa_band_id_immutable (G3),
+  // dont la fonction private.band_id_immutable s'ajoute à la liste des fonctions de private.
+  it('catalogue : aucun droit, RLS sans policy permissive, ni horodatage, ni identité, ni trigger autre que aa_band_id_immutable, ni publication', async () => {
     for (const role of ['anon', 'authenticated', 'service_role', 'public']) {
       if (role !== 'public') {
         expect(await val(db, `select has_schema_privilege($1, 'private', 'usage') as v`, [role])).toBe(false)
@@ -263,16 +270,44 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
         from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(role)
        where p.pronamespace = 'private'::regnamespace and has_function_privilege(r.role, p.oid, 'execute')`)
     expect(fonctions.rows).toEqual([])
-    expect(
-      await val(db, `select count(*)::int as v from pg_proc where pronamespace = 'private'::regnamespace`),
-    ).toBe(3)
+    // Lot 6 (BAR-877) : + 3 fonctions de calcul pures (IMMUTABLE), qui ne lisent aucune table,
+    // + la liste des cases des compteurs anonymes (IMMUTABLE, aucune table lue).
+    const fonctionsPrivees = await db.query<{ proname: string }>(
+      `select proname from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
+    )
+    expect(fonctionsPrivees.rows.map((r) => r.proname)).toEqual([
+      'band_id_immutable',
+      'decision_anonymous_lot6_cells',
+      'decision_anonymous_open',
+      'decision_elimination_result',
+      'decision_freeze_anonymous',
+      'decision_mj_result',
+      'decision_participations_garde',
+      'decision_ranking_result',
+    ])
     expect(
       await val(
         db,
-        `select relrowsecurity and not exists (select 1 from pg_policy where polrelid = c.oid) as v
-           from pg_class c where c.oid = 'private.decision_anonymous_tallies'::regclass`,
+        `select count(*)::int as v from pg_proc
+          where pronamespace = 'private'::regnamespace and proname like '%\\_result' and provolatile <> 'i'`,
+      ),
+    ).toBe(0)
+    expect(
+      await val(
+        db,
+        `select to_regprocedure('private.band_id_immutable()') is not null as v`,
       ),
     ).toBe(true)
+    expect(
+      await val(
+        db,
+        `select relrowsecurity as v from pg_class c where c.oid = 'private.decision_anonymous_tallies'::regclass`,
+      ),
+    ).toBe(true)
+    const politiques = await db.query<{ polname: string; permissive: boolean }>(`
+      select polname, polpermissive as permissive from pg_policy
+       where polrelid = 'private.decision_anonymous_tallies'::regclass order by 1`)
+    expect(politiques.rows).toEqual([{ polname: 'band_isolation', permissive: false }])
     const colonnes = await db.query<{ attname: string; type: string; ident: string }>(`
       select attname, format_type(atttypid, atttypmod) as type, attidentity::text as ident
         from pg_attribute where attrelid = 'private.decision_anonymous_tallies'::regclass
@@ -282,6 +317,7 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
       'slot smallint',
       'answer text',
       'n integer',
+      'band_id uuid',
     ])
     expect(colonnes.rows.every((c) => c.ident === '')).toBe(true)
     expect(
@@ -293,15 +329,12 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
     ).toBe(0)
     const fks = await db.query<{ t: string }>(`
       select confrelid::regclass::text as t from pg_constraint
-       where conrelid = 'private.decision_anonymous_tallies'::regclass and contype = 'f'`)
-    expect(fks.rows.map((r) => r.t)).toEqual(['decisions'])
-    expect(
-      await val(
-        db,
-        `select count(*)::int as v from pg_trigger
-          where tgrelid = 'private.decision_anonymous_tallies'::regclass and not tgisinternal`,
-      ),
-    ).toBe(0)
+       where conrelid = 'private.decision_anonymous_tallies'::regclass and contype = 'f' order by 1`)
+    expect(fks.rows.map((r) => r.t)).toEqual(['bands', 'decisions'])
+    const triggers = await db.query<{ tgname: string }>(`
+      select tgname from pg_trigger
+       where tgrelid = 'private.decision_anonymous_tallies'::regclass and not tgisinternal order by 1`)
+    expect(triggers.rows.map((r) => r.tgname)).toEqual(['aa_band_id_immutable'])
     expect(
       await val(db, `select count(*)::int as v from pg_publication_tables where schemaname = 'private'`),
     ).toBe(0)
@@ -324,7 +357,14 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
       select p.proname from pg_proc p
        where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'private\\.'
        order by 1`)
-    expect(rows.map((r) => r.proname)).toEqual(['cast_anonymous_ballot', 'decision_freeze_result'])
+    // decision_compute_result (lot 6, BAR-877) appelle les fonctions de calcul pures de
+    // private, sans lire les compteurs : seuls le vote et la clôture les lisent.
+    expect(rows.map((r) => r.proname)).toEqual(['cast_anonymous_ballot', 'decision_compute_result', 'decision_freeze_result'])
+    const { rows: lecteurs } = await db.query<{ proname: string }>(`
+      select p.proname from pg_proc p
+       where p.pronamespace = 'public'::regnamespace and p.prosrc ~ 'decision_anonymous_tallies'
+       order by 1`)
+    expect(lecteurs.map((r) => r.proname)).toEqual(['cast_anonymous_ballot'])
   })
 
   it('compteurs créés à zéro par la création, une ligne par position et par réponse', async () => {
@@ -1038,7 +1078,12 @@ describe('BAR-410 C7 : cycle des compteurs et clôtures', () => {
     const { rows } = await db.query<{ tgname: string }>(`
       select tgname from pg_trigger
        where tgrelid = 'public.decision_participations'::regclass and not tgisinternal order by 1`)
-    expect(rows.map((r) => r.tgname)).toEqual(['activity_log_capture_ins', 'decision_participations_garde'])
+    // BAR-1168 : aa_band_id_immutable (G3) refuse seulement un changement de groupe.
+    expect(rows.map((r) => r.tgname)).toEqual([
+      'aa_band_id_immutable',
+      'activity_log_capture_ins',
+      'decision_participations_garde',
+    ])
   })
 
   it('clôture automatique en échec : rien publié, compteurs intacts, journal sans texte d’erreur', async () => {

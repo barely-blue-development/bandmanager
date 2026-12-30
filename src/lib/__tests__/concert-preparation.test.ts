@@ -5,6 +5,7 @@ const baseEquipment = (status: 'pending' | 'ready' | 'missing' | 'issue') => [
   {
     id: '1',
     concert_id: 'c1',
+    band_id: 'b1',
     equipment_id: 'e1',
     is_required: true,
     status,

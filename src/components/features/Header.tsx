@@ -4,6 +4,7 @@ import { nameInitials } from '../../lib/utils'
 import { Avatar, AvatarFallback, AvatarImage } from '../ui/avatar'
 import { Button } from '../ui/button'
 import { LogOut, Music } from 'lucide-react'
+import { BetaMenu } from './BetaMenu'
 
 export function Header() {
   const { user, appUser, signOut } = useAuth()
@@ -18,6 +19,8 @@ export function Header() {
           <span className="font-semibold">Band Manager</span>
         </div>
         <div className="flex items-center gap-3">
+          {/* Liens de la bêta fermée (BAR-1186) : absent sans adresse configurée. */}
+          <BetaMenu />
           <div className="hidden text-right text-sm sm:block">
             <p className="font-medium">{appUser?.name || user?.email}</p>
             {/* « Membre » / « Administrateur », comme sur la page Profil (Susan, BAR-947). */}

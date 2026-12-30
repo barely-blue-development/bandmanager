@@ -42,11 +42,14 @@ export const DECISION_VOTE_REFUS = [
   'decision_choice_required',
   'decision_choice_unknown_option',
   'decision_choice_invalid_value',
-  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 ; gardé pour les anciens clients
+  'decision_choice_incomplete', // lots 2-3 : plus émis depuis les règles rév. 2 ; lot 6 (BAR-877) : bulletin Mentions, Classer ou Élimination incomplet (B3)
   'decision_choice_single_only',
   'decision_rating_out_of_range',
   'decision_options_missing',
   'decision_options_invalid',
+  // Lot 6 (BAR-877, note de conception §7) : Mentions, Classer, Élimination (bulletin complet, B3).
+  'decision_mention_out_of_range',
+  'decision_ranking_duplicate',
 ] as const
 export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
@@ -152,6 +155,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_choice_single_only', 'Une seule réponse est possible pour cette décision.'],
   ['decision_rating_out_of_range', 'Chaque note doit aller de 1 à 5 étoiles.'],
   ['decision_options_missing', "Cette version n'a aucune date ni option : le vote est impossible."],
+  // Lot 6 (BAR-877, note de conception §7). Textes provisoires, à valider par Zoé.
+  ['decision_mention_out_of_range', 'Chaque option reçoit une mention, de «\u00a0À rejeter\u00a0» à «\u00a0Très bien\u00a0».'],
+  ['decision_ranking_duplicate', 'Chaque option ne se classe qu’une seule fois.'],
+  ['decision_options_bounds', 'Ce système de vote demande de 3 à 10 options.'],
   ['decision_options_invalid', 'Les dates ou options ne correspondent pas au système de vote.'],
   ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
   ['decision_options_too_many', '30 dates ou options au maximum.'],
@@ -241,13 +248,33 @@ export function messageErreurDecision(err: unknown, parDefaut = MESSAGE_INCONNU)
 }
 
 /**
+ * Lot 6 (BAR-941, suggestion 2 de Victor sur #141) : `decision_choice_incomplete` selon le
+ * système du bulletin. Le texte des lots 2-3 (« chaque date ou chaque option ») ne dit pas quoi
+ * faire en Mentions ni en Classer ; les autres systèmes le gardent.
+ */
+const BULLETIN_INCOMPLET: ReadonlyMap<string, string> = new Map([
+  ['majority_judgment', 'Ton vote est incomplet : donne une mention à chaque option.'],
+  ['ranking', 'Ton vote est incomplet : classe toutes les options.'],
+  ['elimination', 'Ton vote est incomplet : classe toutes les options.'],
+])
+
+/**
  * BAR-134 : distingue un refus de la base (décision close, échue, droits, session…)
  * d'un échec réseau ou inconnu. Renvoie le message lisible quand la base a refusé —
  * réessayer ne servirait alors à rien —, `null` quand un nouvel essai peut aboutir.
+ * `system` : système de vote du bulletin refusé, quand le message en dépend (BAR-941).
  */
-export function refusDecision(err: unknown): string | null {
+export function refusDecision(err: unknown, system?: string | null): string | null {
   const message = messageErreurDecision(err)
-  return message === MESSAGE_RESEAU || message === MESSAGE_INCONNU ? null : message
+  if (message === MESSAGE_RESEAU || message === MESSAGE_INCONNU) return null
+  const incomplet = system ? BULLETIN_INCOMPLET.get(system) : undefined
+  return incomplet && aLeCode(err, 'decision_choice_incomplete') ? incomplet : message
+}
+
+/** L'erreur porte-t-elle ce code (champ `code`, ou identifiant cité dans le message) ? */
+function aLeCode(err: unknown, id: string): boolean {
+  const { code, message } = decouvrir(err)
+  return code === id || new RegExp(`\\b${id}\\b`).test(message)
 }
 
 /**
