@@ -9,8 +9,19 @@
 -- Si 20261225020200_decisions_lot6_anonyme.sql est appliqué, lancer d'abord son
 -- propre retour arrière.
 -- Pertes : aucune si le préalable est respecté.
--- Puis : 20261225020000_decisions_lot6_types_rollback.sql, et
---   delete from supabase_migrations.schema_migrations where version = '20261225020100';
+-- Puis : 20261225020000_decisions_lot6_types_rollback.sql.
+-- Mise en œuvre (BAR-1153) : ce script ne s'exécute pas tel quel et aucune ligne
+-- d'historique n'est supprimée. Pour revenir en arrière, recopier dans une seule
+-- nouvelle migration
+--   supabase/migrations/<version postérieure à toutes les autres>_decisions_lot6_retour_arriere.sql
+-- les scripts 20261225020200_decisions_lot6_anonyme_rollback.sql,
+-- 20261225020100_decisions_lot6_nominatif_rollback.sql puis
+-- 20261225020000_decisions_lot6_types_rollback.sql, dans cet ordre et sans leurs
+-- lignes begin; / commit; (db push exécute déjà chaque migration dans une
+-- transaction), puis lancer `supabase db push --linked --dry-run` (seule cette
+-- migration doit être listée) et `supabase db push --linked`. Empreinte de schéma
+-- attendue après : 6bcd64d341455e522a2e4f88003added (1132 objets), c'est-à-dire
+-- l'empreinte prod d'avant le lot 6 (7f914bf0…) sauf la composante « types ».
 
 begin;
 
