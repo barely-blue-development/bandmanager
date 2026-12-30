@@ -51,7 +51,9 @@ function statusVariant(status: ConcertStatus): 'default' | 'secondary' | 'destru
   }
 }
 
-
+// Couleurs du thème, plus aucun gris codé en dur (BAR-1231) : le thème clair prend les valeurs
+// standard des autres pages. Les variantes `dark:` gardent au thème sombre, celui par défaut, son
+// rendu d'origine : en sombre, `muted` à 50 % sur le fond de page redonne l'ancien gris des fonds.
 export default function ConcertsPage() {
   // « Notre groupe » de la programmation créée avec un concert : le groupe du compte (BAR-1173).
   const bandName = useBandName()
@@ -213,7 +215,7 @@ export default function ConcertsPage() {
       <Card
         key={concert.id}
         data-testid="concert-card"
-        className="group relative overflow-hidden border-zinc-800/50 bg-zinc-900/40 transition-all hover:bg-zinc-900/60 hover:shadow-lg active:scale-[0.98] sm:active:scale-100"
+        className="group relative overflow-hidden transition-all hover:bg-muted/50 hover:shadow-lg active:scale-[0.98] sm:active:scale-100 dark:border-border/50 dark:bg-muted/20 dark:hover:bg-muted/30"
       >
         {concert.status === 'accepted' && (
           <div className="absolute left-0 top-0 h-full w-1 bg-gradient-to-b from-primary to-blue-600" />
@@ -242,12 +244,12 @@ export default function ConcertsPage() {
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-1.5 text-sm text-zinc-400">
+              <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
                 <Calendar className="h-3.5 w-3.5" />
                 <span>{formatDateTime(concert.date_start, concert.date_end)}</span>
                 {venue?.city && (
                   <>
-                    <span className="mx-1 text-zinc-700">·</span>
+                    <span className="mx-1 text-muted-foreground/35">·</span>
                     <MapPin className="h-3.5 w-3.5" />
                     <span className="truncate">{venue.city}</span>
                   </>
@@ -278,27 +280,27 @@ export default function ConcertsPage() {
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground opacity-70" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Rechercher par lieu ou ville"
-            className="h-11 border-zinc-800 bg-zinc-900/50 pl-10 focus:ring-primary/20"
+            className="h-11 bg-muted/25 pl-10 focus:ring-primary/20"
             data-testid="concert-search"
           />
         </div>
         <div className="relative">
-          <Filter className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+          <Filter className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground opacity-70" />
           <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as 'all' | ConcertStatus)}>
             <SelectTrigger
-              className="h-11 w-full border-zinc-800 bg-zinc-900/50 pl-10 focus:ring-primary/20 sm:w-[180px]"
+              className="h-11 w-full bg-muted/25 pl-10 focus:ring-primary/20 sm:w-[180px]"
               data-testid="concert-status-filter"
             >
               <SelectValue placeholder="Statut" />
             </SelectTrigger>
-            <SelectContent className="border-zinc-800 bg-zinc-900">
+            <SelectContent>
               {statusOptions.map((s) => (
-                <SelectItem key={s.value} value={s.value} className="focus:bg-zinc-800">
+                <SelectItem key={s.value} value={s.value}>
                   {s.label}
                 </SelectItem>
               ))}
@@ -319,25 +321,25 @@ export default function ConcertsPage() {
               onClick={() => setIsUpcomingExpanded(!isUpcomingExpanded)}
             >
               {isUpcomingExpanded ? (
-                <ChevronDown className="h-5 w-5 text-zinc-400 transition-transform" />
+                <ChevronDown className="h-5 w-5 text-muted-foreground transition-transform" />
               ) : (
-                <ChevronRight className="h-5 w-5 text-zinc-400 transition-transform" />
+                <ChevronRight className="h-5 w-5 text-muted-foreground transition-transform" />
               )}
               <div className="h-2 w-2 rounded-full bg-primary" />
               <h2 className="text-xl font-bold tracking-tight select-none">À venir</h2>
-              <Badge variant="secondary" className="ml-auto bg-zinc-900 text-zinc-400">
+              <Badge variant="muted" className="ml-auto dark:bg-muted/50">
                 {upcoming.length}
               </Badge>
             </div>
 
             {isUpcomingExpanded && (
               upcoming.length === 0 ? (
-                <Card className="border-dashed border-zinc-800 bg-transparent py-10">
+                <Card className="border-dashed bg-transparent py-10">
                   <CardContent className="flex flex-col items-center justify-center text-center">
-                    <div className="mb-4 rounded-full bg-zinc-900/50 p-4">
-                      <Calendar className="h-8 w-8 text-zinc-600" />
+                    <div className="mb-4 rounded-full bg-muted p-4 dark:bg-muted/25">
+                      <Calendar className="h-8 w-8 text-muted-foreground dark:opacity-45" />
                     </div>
-                    <h3 className="font-semibold text-zinc-300">Aucun concert à venir</h3>
+                    <h3 className="font-semibold text-foreground/85">Aucun concert à venir</h3>
                   </CardContent>
                 </Card>
               ) : (
@@ -352,25 +354,27 @@ export default function ConcertsPage() {
               onClick={() => setIsPastExpanded(!isPastExpanded)}
             >
               {isPastExpanded ? (
-                <ChevronDown className="h-5 w-5 text-zinc-500 transition-transform" />
+                <ChevronDown className="h-5 w-5 text-muted-foreground opacity-70 transition-transform" />
               ) : (
-                <ChevronRight className="h-5 w-5 text-zinc-500 transition-transform" />
+                <ChevronRight className="h-5 w-5 text-muted-foreground opacity-70 transition-transform" />
               )}
-              <div className="h-2 w-2 rounded-full bg-zinc-500" />
-              <h2 className="text-xl font-bold tracking-tight text-zinc-400 select-none">Passés</h2>
-              <Badge variant="secondary" className="ml-auto bg-zinc-900 text-zinc-500">
+              <div className="h-2 w-2 rounded-full bg-muted-foreground/70" />
+              <h2 className="text-xl font-bold tracking-tight text-muted-foreground select-none">Passés</h2>
+              <Badge variant="muted" className="ml-auto dark:bg-muted/50 dark:text-muted-foreground/70">
                 {past.length}
               </Badge>
             </div>
 
             {isPastExpanded && (
               past.length === 0 ? (
-                <Card className="border-dashed border-zinc-800 bg-transparent py-10">
+                <Card className="border-dashed bg-transparent py-10">
                   <CardContent className="flex flex-col items-center justify-center text-center">
-                    <div className="mb-4 rounded-full bg-zinc-900/50 p-4">
-                      <MapPin className="h-8 w-8 text-zinc-700" />
+                    <div className="mb-4 rounded-full bg-muted p-4 dark:bg-muted/25">
+                      <MapPin className="h-8 w-8 text-muted-foreground dark:opacity-35" />
                     </div>
-                    <p className="text-sm text-zinc-500">Vos concerts passés apparaîtront ici.</p>
+                    <p className="text-sm text-muted-foreground dark:text-muted-foreground/70">
+                      Vos concerts passés apparaîtront ici.
+                    </p>
                   </CardContent>
                 </Card>
               ) : (
