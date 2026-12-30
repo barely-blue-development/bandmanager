@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { EyeOff, Users } from 'lucide-react'
+import { CircleHelp, EyeOff, ToggleLeft, Users } from 'lucide-react'
 
 import {
   ANONYMOUS_LABELS,
@@ -10,6 +10,7 @@ import {
   AVAILABILITY_STYLES,
   CLOSING_LABELS,
   PRIVACY_STYLES,
+  SYSTEM_CARDS,
   TEMPLATE_ICON_COLOR,
   VERDICT_STYLES,
   VOTE_STYLES,
@@ -28,6 +29,7 @@ import {
   MESSAGE_NOUVELLE_VERSION_ANONYME,
   messageErreurDecision,
 } from '@/lib/decision-errors'
+import type { DecisionVoteSystem } from '@/lib/decisions'
 
 const MIN = 60 * 1000
 const HOUR = 60 * MIN
@@ -155,20 +157,59 @@ describe('closeReasonLabel (BAR-141)', () => {
 
 describe('decisionKindBadge / isDateDecision (BAR-198)', () => {
   it('gabarit présent : libellé du gabarit', () => {
-    expect(decisionKindBadge({ template_type: 'binary', subject: 'question' })?.label).toBe('Oui / Non')
+    expect(decisionKindBadge({ template_type: 'binary', subject: 'question', vote_system: 'approve_reject' })?.label).toBe('Oui / Non')
   })
   it('gabarit NULL : repli sur le sujet', () => {
-    expect(decisionKindBadge({ template_type: null, subject: 'date' })?.label).toBe('Date')
-    expect(decisionKindBadge({ template_type: null, subject: 'options' })?.label).toBe('Options')
+    expect(decisionKindBadge({ template_type: null, subject: 'date', vote_system: 'availability' })?.label).toBe('Date')
+    expect(decisionKindBadge({ template_type: null, subject: 'options', vote_system: 'choice' })?.label).toBe('Options')
   })
   it('ni gabarit ni sujet connu : pas de badge', () => {
-    expect(decisionKindBadge({ template_type: null, subject: 'inconnu' as never })).toBeNull()
+    expect(decisionKindBadge({ template_type: null, subject: 'inconnu' as never, vote_system: 'approve_reject' })).toBeNull()
   })
   it('décision « date » : par le gabarit, ou par le sujet sans gabarit', () => {
     expect(isDateDecision({ template_type: 'date', subject: 'date' })).toBe(true)
     expect(isDateDecision({ template_type: null, subject: 'date' })).toBe(true)
     expect(isDateDecision({ template_type: 'binary', subject: 'date' })).toBe(false)
     expect(isDateDecision({ template_type: null, subject: 'options' })).toBe(false)
+  })
+})
+
+describe('decisionKindBadge : « Oui / Non » réservé à Pour / Contre (BAR-807)', () => {
+  // Sujet « Oui / Non » à la création : la base garde le gabarit `binary` (sujet `question`), quel que soit le système.
+  const ouiNon = (vote_system: DecisionVoteSystem) => decisionKindBadge({ template_type: 'binary', subject: 'question', vote_system })
+
+  it.each([
+    ['choice', 'Choisir une option'],
+    ['rating', 'Noter'],
+    ['majority_judgment', 'Mentions'],
+    ['ranking', 'Classer'],
+    ['elimination', 'Élimination'],
+    ['availability', 'Disponibilités'],
+  ] as const)('gabarit « Oui / Non » + %s : libellé « %s » et icône du système', (system, label) => {
+    expect(ouiNon(system)).toEqual({
+      label,
+      Icon: SYSTEM_CARDS[system].icon,
+      // Couleur du sujet « Question », celle de l'ancien badge « Oui / Non ».
+      iconColor: TEMPLATE_ICON_COLOR.binary,
+    })
+  })
+
+  it('Pour / Contre : « Oui / Non » inchangé', () => {
+    expect(ouiNon('approve_reject')).toEqual({ label: 'Oui / Non', Icon: ToggleLeft, iconColor: TEMPLATE_ICON_COLOR.binary })
+  })
+
+  it('système inconnu de l’écran : « Question », jamais « Oui / Non »', () => {
+    expect(ouiNon('systeme_a_venir' as never)).toMatchObject({ label: 'Question', Icon: CircleHelp })
+  })
+
+  it('autres gabarits et décisions sans gabarit : inchangés, quel que soit le système', () => {
+    expect(decisionKindBadge({ template_type: 'date', subject: 'date', vote_system: 'availability' })?.label).toBe('Choix de date')
+    expect(decisionKindBadge({ template_type: 'story', subject: 'social_post', vote_system: 'choice' })?.label).toBe('Story')
+    expect(decisionKindBadge({ template_type: 'google_drive', subject: 'document', vote_system: 'ranking' })?.label).toBe('Google Drive')
+    expect(decisionKindBadge({ template_type: null, subject: 'options', vote_system: 'elimination' })?.label).toBe('Options')
+    expect(decisionKindBadge({ template_type: null, subject: 'question', vote_system: 'rating' })?.label).toBe('Question')
+    // Valider un contenu (lot 4) : pas de gabarit, système hors « Comment décider ? ».
+    expect(decisionKindBadge({ template_type: null, subject: 'social_post', vote_system: 'element_review' })?.label).toBe('Publication')
   })
 })
 

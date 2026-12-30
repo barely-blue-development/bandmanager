@@ -43,6 +43,7 @@ import {
   type DecisionResult,
   type DecisionSubject,
   type DecisionTemplateType,
+  type DecisionVoteSystem,
   type DecisionVoteValue,
 } from '@/lib/decisions'
 import type { Availability, MentionValue, PreferenceSystem, VoteSystem } from '@/lib/decision-systems'
@@ -89,17 +90,37 @@ export interface DecisionKindBadge {
 }
 
 /**
- * Libellé, icône et couleur du badge « type » d'une décision : le gabarit s'il existe,
- * sinon le sujet, sinon `null` (pas de badge plutôt qu'une page blanche).
+ * Libellé, icône et couleur du badge « type » d'une décision (carte de la liste et en-tête de
+ * la fiche) : le gabarit s'il existe, sinon le sujet, sinon `null` (pas de badge plutôt qu'une
+ * page blanche).
+ *
+ * Exception (BAR-807) : le gabarit « Oui / Non » ne décrit que la réponse Pour / Contre. Avec
+ * un autre système, le badge porte ce système, libellé et icône de sa carte « Comment
+ * décider ? », dans la couleur du sujet « Question ». Un système inconnu de l'écran donne
+ * « Question », jamais « Oui / Non ».
  */
 export function decisionKindBadge(
-  decision: Pick<Decision, 'template_type' | 'subject'>
+  decision: Pick<Decision, 'template_type' | 'subject' | 'vote_system'>
 ): DecisionKindBadge | null {
   const template = decision.template_type
+  if (template === 'binary' && decision.vote_system !== 'approve_reject') {
+    return systemKindBadge(decision.vote_system) ?? SUBJECT_BADGES.question
+  }
   if (template && template in TEMPLATE_CONFIG) {
     return { label: TEMPLATE_CONFIG[template].label, Icon: TEMPLATE_ICONS[template], iconColor: TEMPLATE_ICON_COLOR[template] }
   }
   return (decision.subject && SUBJECT_BADGES[decision.subject]) || null
+}
+
+function isVoteSystem(system: string): system is VoteSystem {
+  return (SYSTEM_ORDER as readonly string[]).includes(system)
+}
+
+/** Badge d'un système de vote connu de l'écran, sinon `null` (publication, système à venir). */
+function systemKindBadge(system: DecisionVoteSystem): DecisionKindBadge | null {
+  if (!isVoteSystem(system)) return null
+  const { label, icon } = SYSTEM_CARDS[system]
+  return { label, Icon: icon, iconColor: SUBJECT_BADGES.question.iconColor }
 }
 
 /** Décision « choix de date » : gabarit `date`, ou sujet `date` sans gabarit (BAR-198). */

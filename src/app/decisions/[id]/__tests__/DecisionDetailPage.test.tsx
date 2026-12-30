@@ -556,6 +556,36 @@ describe('DecisionDetailPage — template_type absent (BAR-198)', () => {
   })
 })
 
+describe('DecisionDetailPage — en-tête : le système, plus « Oui / Non » (BAR-807)', () => {
+  // Sujet « Oui / Non » à la création : gabarit `binary` et sujet `question` (fixture `decision`).
+  const options = ['Intro', 'Ballade', 'Rappel'].map((label, i) => ({
+    id: `o${i}`,
+    decision_id: 'd1',
+    version_id: 'v2',
+    position: i + 1,
+    label,
+    date_at: null,
+  }))
+
+  it.each([
+    ['ranking', 'Classer'],
+    ['elimination', 'Élimination'],
+    ['majority_judgment', 'Mentions'],
+    ['choice', 'Choisir une option'],
+  ] as const)('%s : l’en-tête porte « %s », à côté de « Nominatif »', async (vote_system, label) => {
+    getDecision.mockResolvedValue({ ...decision, vote_system })
+    listDecisionOptions.mockResolvedValue(options)
+    await renderPage()
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent(new RegExp(`^${label}$`))
+    expect(screen.getByTestId('decision-kind').parentElement).toHaveTextContent('Nominatif')
+  })
+
+  it('Pour / Contre : l’en-tête garde « Oui / Non »', async () => {
+    await renderPage()
+    expect(screen.getByTestId('decision-kind')).toHaveTextContent(/^Oui \/ Non$/)
+  })
+})
+
 describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879)', () => {
   const songs = [
     { id: 'a', decision_id: 'd1', version_id: 'v2', position: 1, label: 'Intro', date_at: null },
