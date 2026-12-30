@@ -112,6 +112,7 @@ const FONCTIONS_EXPOSEES: Record<string, string> = {
   'create_decision(text,decision_template_type,text,timestamp with time zone,jsonb,decision_subject,decision_vote_system,decision_privacy,boolean,uuid,boolean)': 'authenticated',
   'current_band_id()': 'authenticated',
   'decision_ballot_nonempty(jsonb)': 'authenticated',
+  'decision_ballots_hidden(uuid)': 'authenticated',
   'decision_choice_error(uuid,decision_vote_system,boolean,jsonb)': 'authenticated',
   'decision_element_fingerprint(decision_elements)': 'authenticated',
   'decision_element_review_tally(uuid)': 'authenticated',
@@ -121,6 +122,7 @@ const FONCTIONS_EXPOSEES: Record<string, string> = {
   'decision_lock(uuid)': 'authenticated',
   'decision_subject_from_template(decision_template_type)': 'authenticated',
   'decision_version_verrouillee(uuid)': 'authenticated',
+  'decision_voters(uuid)': 'authenticated',
   'get_activity_log(text[],text[],text[],text,text,timestamp with time zone,timestamp with time zone,text,boolean,timestamp with time zone,bigint,integer)': 'authenticated',
   'get_user_email()': 'anon,authenticated',
   'identite_visible_par_membre(text)': 'authenticated',
@@ -335,6 +337,19 @@ interface Decisions {
   pubV: string
   element: string
   close: string
+  // Lot 6 (BAR-877) : Mentions nominatif ouvert (bulletin du membre), Classer
+  // nominatif clos (bulletins lisibles), Élimination anonyme ouvert (BAR-1219).
+  mentions: string
+  mentionsV: string
+  mentionsO1: string
+  mentionsO2: string
+  mentionsO3: string
+  classerClos: string
+  elimination: string
+  eliminationV: string
+  eliminationO1: string
+  eliminationO2: string
+  eliminationO3: string
 }
 
 async function creerDecision(db: PGlite, qui: Profil, args: Record<string, unknown>) {
@@ -450,10 +465,40 @@ async function semer(db: PGlite, g: G): Promise<Decisions> {
   await exec(db, membre, `select public.cast_decision_vote($1, 'reject', $2)`, [close, await derniereVersion(db, close)])
   await exec(db, admin, `select public.close_decision($1)`, [close])
 
+  // Lot 6 (BAR-877) : décisions à options classées ou notées (BAR-1219). Sans elles,
+  // decision_voters et decision_ballots_hidden n'ont rien de B à laisser fuir.
+  const lot6 = async (systeme: string, privacy: string) => {
+    const d = await creerDecision(db, admin, {
+      p_title: `Lot 6 ${systeme} ${g}`, p_subject: 'options', p_vote_system: systeme, p_privacy: privacy,
+      p_versions: JSON.stringify([{ title: 'V1', options: [{ label: 'Alpha' }, { label: 'Bravo' }, { label: 'Charlie' }] }]),
+      p_deadline: enJours(7), p_auto_close_when_all_voted: false,
+    })
+    const v = await derniereVersion(db, d)
+    const o = (await db.query<{ id: string }>(`select id from public.decision_options where version_id = $1 order by position`, [v])).rows.map((r) => r.id)
+    return { d, v, o }
+  }
+  const mentions = await lot6('majority_judgment', 'nominative')
+  await exec(db, membre, `select public.cast_decision_ballot($1, $2, $3::jsonb)`,
+    [mentions.d, mentions.v, JSON.stringify({ mentions: { [mentions.o[0]]: 5, [mentions.o[1]]: 2, [mentions.o[2]]: 0 } })])
+  const classer = await lot6('ranking', 'nominative')
+  for (const qui of [admin, membre]) {
+    await exec(db, qui, `select public.cast_decision_ballot($1, $2, $3::jsonb)`, [classer.d, classer.v, JSON.stringify({ ranking: classer.o })])
+  }
+  await exec(db, admin, `select public.close_decision($1)`, [classer.d])
+  const elimination = await lot6('elimination', 'anonymous')
+  await exec(db, membre, `select public.cast_anonymous_ballot($1, $2, $3::jsonb)`,
+    [elimination.d, elimination.v, JSON.stringify({ ranking: elimination.o })])
+
   // Tables de reprise (historique des lots 3 et 4), écrites par les migrations.
   await ecrire(`insert into public.decision_reprise_dates_lot3 (decision_id, action) values ($1, 'converted');
                 insert into public.decision_reprise_publications_lot4 (decision_id, action) values ($1, 'converted');`.replace(/\$1/g, `'${close}'`))
-  return { nominative, nominativeV, choix, choixV, option, anonyme, anonymeV, pub, pubV, element, close }
+  return {
+    nominative, nominativeV, choix, choixV, option, anonyme, anonymeV, pub, pubV, element, close,
+    mentions: mentions.d, mentionsV: mentions.v, mentionsO1: mentions.o[0], mentionsO2: mentions.o[1], mentionsO3: mentions.o[2],
+    classerClos: classer.d,
+    elimination: elimination.d, eliminationV: elimination.v,
+    eliminationO1: elimination.o[0], eliminationO2: elimination.o[1], eliminationO3: elimination.o[2],
+  }
 }
 
 async function nouvelleBase() {
@@ -1361,8 +1406,20 @@ const CAS_RPC: Record<string, (c: Ctx) => Appel[]> = {
   'app_users_instruments_valides(text[])': () => [pur(`select public.app_users_instruments_valides(array['Guitare']) as v`)],
   'approve_remaining_elements(uuid,uuid)': (c) => [{ sql: `select public.approve_remaining_elements($1, $2) as v`, params: [c.d.pub, c.d.pubV] }],
   'band_public_name(text)': () => [pur(`select public.band_public_name('groupe-a') as v`)],
-  'cast_anonymous_ballot(uuid,uuid,jsonb)': (c) => [{ sql: `select public.cast_anonymous_ballot($1, $2, '{"vote":"reject"}'::jsonb)`, params: [c.d.anonyme, c.d.anonymeV] }],
-  'cast_decision_ballot(uuid,uuid,jsonb)': (c) => [{ sql: `select public.cast_decision_ballot($1, $2, $3::jsonb)`, params: [c.d.choix, c.d.choixV, JSON.stringify({ options: [c.d.option] })] }],
+  'cast_anonymous_ballot(uuid,uuid,jsonb)': (c) => [
+    { sql: `select public.cast_anonymous_ballot($1, $2, '{"vote":"reject"}'::jsonb)`, params: [c.d.anonyme, c.d.anonymeV] },
+    {
+      sql: `select public.cast_anonymous_ballot($1, $2, $3::jsonb)`,
+      params: [c.d.elimination, c.d.eliminationV, JSON.stringify({ ranking: [c.d.eliminationO3, c.d.eliminationO2, c.d.eliminationO1] })],
+    },
+  ],
+  'cast_decision_ballot(uuid,uuid,jsonb)': (c) => [
+    { sql: `select public.cast_decision_ballot($1, $2, $3::jsonb)`, params: [c.d.choix, c.d.choixV, JSON.stringify({ options: [c.d.option] })] },
+    {
+      sql: `select public.cast_decision_ballot($1, $2, $3::jsonb)`,
+      params: [c.d.mentions, c.d.mentionsV, JSON.stringify({ mentions: { [c.d.mentionsO1]: 0, [c.d.mentionsO2]: 0, [c.d.mentionsO3]: 5 } })],
+    },
+  ],
   'cast_decision_vote(uuid,decision_vote_value,uuid,jsonb)': (c) => [
     { sql: `select public.cast_decision_vote($1, 'reject', $2)`, params: [c.d.nominative, c.d.nominativeV] },
     { sql: `select public.cast_decision_vote($1, 'reject', $2)`, params: [c.d.close, null] },
@@ -1391,6 +1448,13 @@ const CAS_RPC: Record<string, (c: Ctx) => Appel[]> = {
   ],
   'current_band_id()': () => [pur(`select public.current_band_id() as v`)],
   'decision_ballot_nonempty(jsonb)': () => [pur(`select public.decision_ballot_nonempty('{"vote":"approve"}'::jsonb) as v`)],
+  // Lot 6 : false dans son groupe pour une décision ouverte hors lot 6 ou un lot 6 clos ;
+  // depuis A, B doit répondre comme un identifiant inexistant (true).
+  'decision_ballots_hidden(uuid)': (c) => [
+    { sql: `select public.decision_ballots_hidden($1) as v`, params: [c.d.nominative] },
+    { sql: `select public.decision_ballots_hidden($1) as v`, params: [c.d.classerClos] },
+    { sql: `select public.decision_ballots_hidden($1) as v`, params: [c.d.mentions] },
+  ],
   'decision_choice_error(uuid,decision_vote_system,boolean,jsonb)': (c) => [
     { sql: `select public.decision_choice_error($1, 'choice', false, $2::jsonb) as v`, params: [c.d.choixV, JSON.stringify({ options: [c.d.option] })] },
   ],
@@ -1410,6 +1474,14 @@ const CAS_RPC: Record<string, (c: Ctx) => Appel[]> = {
   'decision_version_verrouillee(uuid)': (c) => [
     { sql: `select public.decision_version_verrouillee($1) as v`, params: [c.d.nominativeV] },
     { sql: `select public.decision_version_verrouillee($1) as v`, params: [c.d.pubV] },
+  ],
+  // Lot 6 : e-mails des votants (security definer). Avant 20261230160000, un membre de A
+  // lisait ceux de B (BAR-1168, BAR-1211, BAR-1219).
+  'decision_voters(uuid)': (c) => [
+    { sql: `select * from public.decision_voters($1)`, params: [c.d.nominative] },
+    { sql: `select * from public.decision_voters($1)`, params: [c.d.mentions] },
+    { sql: `select * from public.decision_voters($1)`, params: [c.d.classerClos] },
+    { sql: `select * from public.decision_voters($1)`, params: [c.d.elimination] },
   ],
   'get_activity_log(text[],text[],text[],text,text,timestamp with time zone,timestamp with time zone,text,boolean,timestamp with time zone,bigint,integer)': (c) => [
     { sql: `select * from public.get_activity_log(p_entity_id => $1)`, params: [c.d.nominative] },
