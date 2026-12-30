@@ -6,6 +6,7 @@ import { getTransactionDirection, summarizeTransactions } from '../finances'
 function makeTransaction(overrides: Partial<ConcertTransaction>): ConcertTransaction {
   return {
     id: overrides.id ?? crypto.randomUUID(),
+    band_id: 'b1',
     concert_id: overrides.concert_id ?? 'concert-1',
     payer: overrides.payer ?? 'Tiers',
     payer_type: overrides.payer_type ?? 'external',

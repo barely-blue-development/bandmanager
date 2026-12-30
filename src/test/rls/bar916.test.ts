@@ -19,6 +19,12 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
 const ROLLBACK = read('supabase/rollback/20261225010000_push_subscriptions_lecture_seule_rollback.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+const MULTI_GROUPE = '20261230120000'
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 
 const U_ADMIN = '00000000-0000-0000-0000-000000000916'
@@ -69,10 +75,16 @@ async function visibles(db: PGlite, uid: string) {
 
 // `sauf` : rejoue le dossier entier moins ce fichier. Les migrations postérieures
 // (lot 6, BAR-877) s'appliquent des deux côtés de la comparaison du retour arrière.
-async function nouvelleBase({ sauf }: { sauf?: string } = {}) {
+// BAR-1168 : `sansMultiGroupe` s'arrête avant le multi-groupe, que le test de
+// retour arrière annule d'abord.
+async function nouvelleBase({ sauf, sansMultiGroupe = false }: { sauf?: string; sansMultiGroupe?: boolean } = {}) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
-  for (const f of MIGRATIONS) if (f !== sauf) await db.exec(read(`supabase/migrations/${f}`))
+  for (const f of MIGRATIONS) {
+    if (f === sauf || (sansMultiGroupe && f >= MULTI_GROUPE)) continue
+    await db.exec(read(`supabase/migrations/${f}`))
+  }
+  await db.exec(UN_GROUPE)
   await db.exec(`
     insert into public.app_users (email, name, role, is_active) values
       ('admin@t.test','Adam','admin',true),
@@ -131,11 +143,27 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
       )
     })
 
+    // BAR-1168 : en plus, la seule politique restrictive band_isolation (G4), à
+    // l'expression exacte : elle ne fait que restreindre au groupe, elle n'ouvre rien.
     it('une seule politique, SELECT pour authenticated, sans passe-droit administrateur', async () => {
       const { rows } = await db.query<{ policyname: string; cmd: string; roles: string; qual: string }>(
         `select policyname, cmd, roles::text as roles, qual
-           from pg_policies where schemaname = 'public' and tablename = 'push_subscriptions'`
+           from pg_policies where schemaname = 'public' and tablename = 'push_subscriptions'
+            and permissive = 'PERMISSIVE'`
       )
+      const restrictives = await db.query<{ policyname: string; cmd: string; qual: string; with_check: string }>(
+        `select policyname, cmd, qual, with_check
+           from pg_policies where schemaname = 'public' and tablename = 'push_subscriptions'
+            and permissive <> 'PERMISSIVE'`
+      )
+      expect(restrictives.rows).toEqual([
+        {
+          policyname: 'band_isolation',
+          cmd: 'ALL',
+          qual: '(band_id = ( SELECT current_band_id() AS current_band_id))',
+          with_check: '(band_id = ( SELECT current_band_id() AS current_band_id))',
+        },
+      ])
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({
         policyname: 'Users can read own push_subscriptions',
@@ -181,7 +209,7 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
         as(db, 'authenticated', uid, () =>
           db.exec(
             `insert into public.push_subscriptions ${COLONNES} values ${sub(email, 1)}
-             on conflict (app_user_email, endpoint) do update set p256dh = excluded.p256dh`
+             on conflict (app_user_email, endpoint, band_id) do update set p256dh = excluded.p256dh`
           )
         )
       ).rejects.toMatchObject(refuse)
@@ -308,15 +336,17 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
     }, 60_000)
     afterAll(() => db.close())
 
+    // BAR-1168 (G6) : l'unicité porte aussi band_id ; la fonction push-notifications
+    // passe band_id et la même cible d'upsert dans BAR-1172.
     it('service-role (fonction push-notifications) : abonnement par upsert, statut, désabonnement', async () => {
       await as(db, 'service_role', null, async () => {
         await db.exec(
           `insert into public.push_subscriptions ${COLONNES} values ${sub('alice@t.test', 3)}
-           on conflict (app_user_email, endpoint) do update set p256dh = excluded.p256dh`
+           on conflict (app_user_email, endpoint, band_id) do update set p256dh = excluded.p256dh`
         )
         await db.exec(
           `insert into public.push_subscriptions ${COLONNES} values ${sub('alice@t.test', 3)}
-           on conflict (app_user_email, endpoint) do update set last_failure_at = null, last_failure_reason = null`
+           on conflict (app_user_email, endpoint, band_id) do update set last_failure_at = null, last_failure_reason = null`
         )
         await db.exec(
           `update public.push_subscriptions set last_success_at = now() where app_user_email = 'alice@t.test'`
@@ -362,6 +392,7 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
     it('rétablit les droits et les deux politiques de la baseline', async () => {
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         const { rows } = await db.query<{ policyname: string; cmd: string; qual: string }>(
           `select policyname, cmd, qual from pg_policies
@@ -381,7 +412,7 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
           const lignes = res.at(-1)!.rows as { part: string; h: string }[]
           return Object.fromEntries(lignes.map((r) => [r.part, r.h]))
         }
-        const avant = await nouvelleBase({ sauf: FICHIER })
+        const avant = await nouvelleBase({ sauf: FICHIER, sansMultiGroupe: true })
         try {
           expect(await empreinte(db)).toEqual(await empreinte(avant))
         } finally {

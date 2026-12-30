@@ -44,7 +44,7 @@ on conflict (auth_uid) do nothing;
 -- BAR-490 : type lu aussi, sans quoi « publiée » est refusé.
 insert into public.drive_file_revisions (drive_file_id, revision, mime_type) values
   ('drivePhoto1_AAAAAAAA', 'h:rev1', 'image/jpeg'), ('drivePhoto2_BBBBBBBB', 'h:rev1', 'image/jpeg')
-on conflict (drive_file_id) do nothing;
+on conflict (band_id, drive_file_id) do nothing; -- BAR-1168 : clé par groupe (G6)
 
 create function pg_temp.login(p_uid uuid) returns void language sql as $$
   select set_config('request.jwt.claims',

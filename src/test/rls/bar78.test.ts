@@ -12,6 +12,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const FICHIER = '20261208210000_contact_roles_select_membres.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -57,6 +62,7 @@ async function nouvelleBase() {
   for (const f of AVANT) await db.exec(read(`supabase/migrations/${f}`))
   await db.exec(MIGRATION)
   for (const f of APRES) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(`
     insert into public.app_users (email, name, role, is_active) values
       ('actif@t.test','Alice Active','member',true),
@@ -136,6 +142,7 @@ describe('BAR-78 : contact_roles réservé aux membres actifs', () => {
   it('le retour arrière restaure l’ancien comportement, puis la migration se rejoue', async () => {
     const tmp = await nouvelleBase()
     try {
+      await tmp.exec(ROLLBACK_MULTI_GROUPE)
       await tmp.exec(ROLLBACK)
       expect(await lire(tmp, U_INTRUS)).toEqual([...LIBELLES].sort())
       await tmp.exec(MIGRATION)

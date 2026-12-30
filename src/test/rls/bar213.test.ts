@@ -16,6 +16,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const REPRISE = '20261212200200_decisions_lot4_reprise_publications.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -86,6 +91,7 @@ async function base(opts: { seed?: string; reprise?: boolean } = {}) {
   if (opts.reprise !== false) {
     await db.exec(read(`supabase/migrations/${REPRISE}`))
     for (const f of APRES_REPRISE) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
     // BAR-224 : révisions déjà lues par drive-media (sinon, révision inconnue,
     // aucun vote de média n'est reporté). Scénarios dédiés : bar224.test.ts.
     await db.exec(REVISIONS_CONNUES)
@@ -1159,6 +1165,7 @@ describe('BAR-213 : reprise des Story / Post / Reel', () => {
     votesAvant = await val<string>(db, EMPREINTE_VOTES)
     await db.exec(read(`supabase/migrations/${REPRISE}`))
     for (const f of APRES_REPRISE) await db.exec(read(`supabase/migrations/${f}`))
+    await db.exec(UN_GROUPE)
   }, 120_000)
   afterAll(() => db.close())
 
@@ -1285,6 +1292,7 @@ describe('BAR-213 : reprise des Story / Post / Reel', () => {
   })
 
   it('retour arrière : refusé si une publication du lot 4 existe ; sinon retour à l’identique, puis rejeu', async () => {
+    await db.exec(ROLLBACK_MULTI_GROUPE)
     // Retour arrière de la reprise : P1 et P4 repassent en Pour / Contre.
     await db.exec(RB_REPRISE)
     expect(
