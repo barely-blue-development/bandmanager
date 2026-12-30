@@ -5,6 +5,7 @@ import { ExpirationPlugin } from 'workbox-expiration'
 import { precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
+import { APP_FONTS_CACHE, OBSOLETE_FONT_CACHES, isAppFontRequest } from './lib/sw-fonts'
 import { NAVIGATION_DENYLIST } from './lib/sw-navigation'
 import { resolveNotificationTargetUrl } from './lib/sw-notification-url'
 
@@ -28,10 +29,13 @@ registerRoute(
   })
 )
 
+// Polices servies par l'app (BAR-1192). Les fichiers latin sont dans le précache ci-dessus ;
+// latin-ext n'est téléchargé que si une page en affiche un caractère, puis gardé ici pour le
+// hors-ligne. Une police d'un autre domaine n'est jamais mise en cache.
 registerRoute(
-  /^https:\/\/fonts\.googleapis\.com\/.*/i,
+  ({ request, url }) => isAppFontRequest(url, request.destination, self.location.origin),
   new CacheFirst({
-    cacheName: 'google-fonts-cache',
+    cacheName: APP_FONTS_CACHE,
     plugins: [
       new ExpirationPlugin({
         maxEntries: 10,
@@ -40,6 +44,11 @@ registerRoute(
     ],
   })
 )
+
+// L'ancien cache des feuilles Google Fonts ne sert plus (BAR-1192).
+self.addEventListener('activate', (event) => {
+  event.waitUntil(Promise.all(OBSOLETE_FONT_CACHES.map((name) => caches.delete(name))))
+})
 
 self.addEventListener('push', (event) => {
   if (!event.data) return

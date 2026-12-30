@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
 import { watchServiceWorkerUpdates } from './lib/sw-update'
 import { initTheme } from './lib/theme'
+import './fonts.css'
 import './index.css'
 
 initTheme()

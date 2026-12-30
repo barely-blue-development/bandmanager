@@ -1,0 +1,90 @@
+/*
+ * Polices de l'app servies par notre déploiement (BAR-1192) : plus de Google Fonts, donc plus
+ * d'adresse IP des membres envoyée à Google à l'ouverture de l'app.
+ *
+ * Fichiers : paquets @fontsource-variable/inter et @fontsource-variable/outfit (licence OFL 1.1),
+ * mêmes versions que celles de Google Fonts (Inter 4.001, Outfit 1.100). Ce sont des polices
+ * variables : un seul fichier par style couvre toutes les graisses (l'app en utilise 400 à 800).
+ * Inter garde son axe de taille optique (opsz), que Google Fonts servait aussi : sans lui, le dessin
+ * des textes de 16 px et plus changerait légèrement.
+ *
+ * Sous-ensembles : latin (toute l'interface) et latin-ext (noms propres saisis : ł, ő, č, ş, Ÿ…).
+ * Le navigateur ne télécharge un fichier que si la page affiche un caractère de sa plage
+ * (unicode-range). Cyrillique, grec et vietnamien ne sont plus servis : ces caractères s'affichent
+ * dans la police du système.
+ * - latin est précaché par le service worker ; latin-ext ne l'est pas (vite.config.ts) et reste
+ *   disponible hors ligne une fois téléchargé (src/sw.ts).
+ * - L'ordre compte : latin-ext d'abord, latin ensuite. Quand deux plages se recoupent, la règle
+ *   déclarée en dernier l'emporte.
+ * - Plages unicode-range : celles de Google Fonts, à l'identique. Dans ces plages, les fichiers du
+ *   paquet contiennent exactement les mêmes caractères que ceux de Google (vérifié pour les six
+ *   fichiers). Le navigateur choisit donc la police caractère par caractère comme avant. Les plages
+ *   du paquet changeaient par exemple l'espace fine insécable (U+202F) des champs date natifs :
+ *   Google la déclare en latin sans l'avoir dans le fichier, le paquet ne la déclare pas.
+ */
+
+/* Inter (texte), droit */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-ext-opsz-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Inter (texte), italique */
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-ext-opsz-italic.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: italic;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-opsz-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Outfit (titres h1 à h6) */
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/outfit/files/outfit-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Outfit';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/outfit/files/outfit-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
