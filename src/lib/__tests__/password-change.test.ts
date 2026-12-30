@@ -1,5 +1,6 @@
 // BAR-843 : changement de mot de passe (A2, avis de Charles sur BAR-844, rejeu BAR-862).
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+// BAR-1182 : nouveau mot de passe depuis le lien « mot de passe oublié ».
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   AuthApiError,
   AuthRetryableFetchError,
@@ -17,7 +18,9 @@ import {
   PASSWORD_CHANGED_MESSAGE,
   PASSWORD_MESSAGES,
   changePassword,
+  classifyNewPasswordError,
   classifyPasswordChangeError,
+  setNewPassword,
   validateNewPassword,
   validatePasswordChange,
 } from '../password-change'
@@ -29,6 +32,10 @@ const SAME_SERVER_MESSAGE = 'Current password required when setting new password
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.updateUser.mockResolvedValue({ data: { user: {} }, error: null })
+})
+
+afterEach(() => {
+  window.sessionStorage.clear()
 })
 
 describe('validatePasswordChange : contrôles avant la confirmation', () => {
@@ -147,5 +154,66 @@ describe('changePassword', () => {
     const error = new AuthApiError(SAME_SERVER_MESSAGE, 400, 'current_password_invalid')
     mocks.updateUser.mockResolvedValue({ data: { user: null }, error })
     await expect(changePassword('faux', 'Scene-2027!')).rejects.toBe(error)
+  })
+})
+
+describe('setNewPassword', () => {
+  it('sans mot de passe actuel : la session ouverte par le lien en dispense', async () => {
+    await setNewPassword('Scene-2027!')
+    expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'Scene-2027!' })
+  })
+
+  it('lève l’erreur d’Auth telle quelle', async () => {
+    const error = new AuthApiError('Current password required when setting new password.', 400, 'current_password_required')
+    mocks.updateUser.mockResolvedValue({ data: { user: null }, error })
+    await expect(setNewPassword('Scene-2027!')).rejects.toBe(error)
+  })
+
+  it('harnais ?__e2e : aucun appel à Supabase', async () => {
+    window.sessionStorage.setItem('bm_e2e', '1')
+    await setNewPassword('Scene-2027!')
+    expect(mocks.updateUser).not.toHaveBeenCalled()
+  })
+})
+
+describe('classifyNewPasswordError', () => {
+  it.each([
+    ['session ordinaire (mot de passe actuel exigé, BAR-845)', new AuthApiError('Current password required when setting new password.', 400, 'current_password_required')],
+    ['session expirée', new AuthApiError('Session not found', 403, 'session_not_found')],
+    ['jeton invalide', new AuthApiError('invalid JWT', 401, 'bad_jwt')],
+    ['refus 401 sans code', new AuthApiError('Unauthorized', 401, undefined)],
+    ['session absente', new AuthSessionMissingError()],
+    ['réauthentification exigée', new AuthApiError('Password update requires reauthentication', 400, 'reauthentication_needed')],
+  ])('%s : le lien n’est plus valide', (_label, error) => {
+    expect(classifyNewPasswordError(error)).toEqual({ kind: 'link' })
+  })
+
+  it('mot de passe trop facile à deviner : sous « Nouveau »', () => {
+    expect(classifyNewPasswordError(new AuthWeakPasswordError('Password is known to be weak', 422, ['pwned']))).toEqual({
+      kind: 'field',
+      field: 'next',
+      message: PASSWORD_MESSAGES.weak,
+    })
+  })
+
+  it('identique à l’actuel : sous « Nouveau »', () => {
+    expect(
+      classifyNewPasswordError(new AuthApiError('New password should be different from the old password.', 422, 'same_password'))
+    ).toEqual({ kind: 'field', field: 'next', message: PASSWORD_MESSAGES.same })
+  })
+
+  it('trop de tentatives : en tête du formulaire', () => {
+    expect(classifyNewPasswordError(new AuthApiError('Too many requests', 429, 'over_request_rate_limit'))).toEqual({
+      kind: 'form',
+      message: PASSWORD_MESSAGES.rateLimited,
+    })
+  })
+
+  it('hors connexion ou erreur serveur : « Réessayer », saisie gardée', () => {
+    expect(classifyNewPasswordError(new AuthRetryableFetchError('Failed to fetch', 0))).toEqual({ kind: 'retry', offline: true })
+    expect(classifyNewPasswordError(new AuthApiError('Internal error', 500, 'unexpected_failure'))).toEqual({
+      kind: 'retry',
+      offline: false,
+    })
   })
 })

@@ -8,8 +8,11 @@
  * session et compterait dans la limite de tentatives de l'écran de connexion.
  *
  * Ordre (spec révision 2) : contrôles locaux, puis confirmation, puis appel au serveur.
+ *
+ * En fin de fichier : le nouveau mot de passe choisi depuis le lien « mot de passe oublié »
+ * (BAR-1182), sans le mot de passe actuel. La demande du lien est dans `password-reset.ts`.
  */
-import { isAuthError } from '@supabase/supabase-js'
+import { isAuthError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
 import { isOfflineError } from '@/lib/network-errors'
@@ -118,4 +121,62 @@ export async function changePassword(current: string, next: string): Promise<voi
   if (isE2EMode()) return
   const { error } = await supabase.auth.updateUser({ password: next, current_password: current })
   if (error) throw error
+}
+
+// ─── Nouveau mot de passe depuis le lien « mot de passe oublié » (BAR-1182) ──────────────────
+
+/**
+ * Enregistre le nouveau mot de passe dans la session ouverte par le lien de l'e-mail (session de
+ * récupération, méthode `recovery`). Supabase Auth n'y exige pas le mot de passe actuel, alors
+ * qu'il l'exige pour toute autre session (BAR-845 ; `Session.IsRecovery()` dans GoTrue) : une
+ * session ordinaire ne peut donc pas passer par cet écran pour éviter la vérification du profil.
+ * Règles du nouveau mot de passe : `validateNewPassword`. Lève l'erreur d'Auth telle quelle.
+ */
+export async function setNewPassword(password: string): Promise<void> {
+  if (isE2EMode()) return
+  const { error } = await supabase.auth.updateUser({ password })
+  if (error) throw error
+}
+
+/**
+ * Refus du nouveau mot de passe, traduit pour l'écran :
+ * - `field` : sous « Nouveau mot de passe » (trop facile à deviner, identique à l'actuel) ;
+ * - `form` : en tête du formulaire (trop de tentatives) ;
+ * - `link` : la session ne permet pas (ou plus) de choisir un mot de passe sans l'actuel : lien
+ *   expiré, session fermée entre-temps, ou session ordinaire. L'écran propose un nouveau lien ;
+ * - `retry` : hors connexion, erreur serveur ou refus inconnu, la saisie est gardée.
+ */
+export type NewPasswordFailure =
+  | { kind: 'field'; field: 'next'; message: string }
+  | { kind: 'form'; message: string }
+  | { kind: 'link' }
+  | { kind: 'retry'; offline: boolean }
+
+const LINK_ERROR_CODES = new Set([
+  // Session ordinaire : Auth exige alors le mot de passe actuel (BAR-845).
+  'current_password_required',
+  'current_password_invalid',
+  'current_password_mismatch',
+  // « Secure password change » (inactif, BAR-845) : un nouveau lien ouvre une session récente.
+  'reauthentication_needed',
+  // Session fermée ou expirée entre l'ouverture du lien et l'envoi.
+  'session_not_found',
+  'session_expired',
+  'refresh_token_not_found',
+  'refresh_token_already_used',
+  'bad_jwt',
+  'no_authorization',
+  'user_not_found',
+])
+
+export function classifyNewPasswordError(error: unknown): NewPasswordFailure {
+  if (isAuthSessionMissingError(error)) return { kind: 'link' }
+  if (isAuthError(error)) {
+    if (error.code && LINK_ERROR_CODES.has(error.code)) return { kind: 'link' }
+    if (error.status === 401 || error.status === 403) return { kind: 'link' }
+  }
+  const failure = classifyPasswordChangeError(error)
+  if (failure.kind !== 'field') return failure
+  // Les refus sur le mot de passe actuel sont écartés plus haut : il ne reste que « nouveau ».
+  return failure.field === 'next' ? { kind: 'field', field: 'next', message: failure.message } : { kind: 'link' }
 }

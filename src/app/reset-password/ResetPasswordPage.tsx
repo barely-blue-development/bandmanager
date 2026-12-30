@@ -1,6 +1,6 @@
 // Écran du nouveau mot de passe (BAR-1182), où revient le lien de l'e-mail « mot de passe oublié ».
 // Mêmes règles que « Changer mon mot de passe » du profil (BAR-843), sans le mot de passe actuel :
-// la session ouverte par le lien en dispense (voir `src/lib/password-reset.ts`). Après
+// la session ouverte par le lien en dispense (voir `setNewPassword`, `src/lib/password-change.ts`). Après
 // l'enregistrement, on reste connecté et l'appli s'ouvre (ou « Accès refusé » hors `app_users`).
 import { useId, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -10,8 +10,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Label } from '@/components/ui/label'
 import { PasswordInput } from '@/components/ui/password-input'
 import { useAuth } from '@/contexts/AuthContext'
-import { PASSWORD_CHANGED_MESSAGE, validateNewPassword } from '@/lib/password-change'
-import { classifyNewPasswordError, setNewPassword } from '@/lib/password-reset'
+import {
+  classifyNewPasswordError,
+  PASSWORD_CHANGED_MESSAGE,
+  setNewPassword,
+  validateNewPassword,
+} from '@/lib/password-change'
 import { cn } from '@/lib/utils'
 import { FIELD_ERROR_BORDER, FieldError, FormAlert, InfoBox } from '@/app/settings/profile/profile-ui'
 import { showSavedToast, useRetryToast } from '@/app/settings/profile/profile-toasts'
