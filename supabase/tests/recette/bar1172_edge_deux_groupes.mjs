@@ -8,12 +8,25 @@
 //   Gmail) ; un concert de l'autre groupe répond comme un concert inexistant ;
 // - une notification de concert ne part qu'aux abonnés du groupe du concert
 //   (G17) : des abonnements factices, un par groupe, servent de témoins ;
-// - un jeton de membre ne déclenche pas la tâche planifiée des rappels.
+// - un jeton d'admin (a fortiori de membre) ne déclenche pas la tâche planifiée
+//   des rappels.
 //
-// Base Test seulement : le script refuse toute autre URL. Il n'écrit que des
-// données de recette et les retire à la fin (abonnements push factices, concert
-// temporaire de Démo s'il n'y en a aucun). Il n'affiche ni jeton, ni mot de
-// passe, ni e-mail, ni identifiant Drive : seulement des statuts et des comptes.
+// Un contrôle d'étanchéité ne vaut que s'il a son contrôle positif : quand le
+// positif manque (ex. aucun fichier Drive servi à Barely Blue), le contrôle
+// négatif correspondant est « INCOMPLET », jamais « OK ».
+//
+// Base Test seulement : le script refuse toute autre URL (et tout ce qui n'est
+// pas HTTPS). Il n'écrit que des données de recette et les retire à la fin
+// (abonnements push factices, concert temporaire de Démo s'il n'y en a aucun).
+// Il n'affiche ni jeton, ni mot de passe, ni e-mail, ni identifiant Drive :
+// seulement des statuts et des comptes.
+//
+// À savoir avant de lancer :
+// - E3 et E6 envoient une vraie notification « Nouveau concert ajouté » à tous
+//   les abonnés réels de chaque groupe sur Test (en plus des témoins).
+// - « Autre groupe » se reconnaît au domaine des e-mails Démo
+//   (@demo-bandmanager.test). Si DEMO_*_EMAIL utilise un autre domaine, A3, C2
+//   et C6 passent en KO (jamais en faux OK).
 //
 // Variables (noms seulement, jamais de valeur dans une tâche ou un journal) :
 //   RECETTE_SUPABASE_URL, RECETTE_SUPABASE_ANON_KEY (ou RECETTE_SUPABASE_PUBLISHABLE_KEY)
@@ -39,7 +52,7 @@ function readEnv(name) {
   return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
-const baseUrl = readEnv('RECETTE_SUPABASE_URL')
+const rawUrl = readEnv('RECETTE_SUPABASE_URL')
 const anonKey = readEnv('RECETTE_SUPABASE_ANON_KEY') ?? readEnv('RECETTE_SUPABASE_PUBLISHABLE_KEY')
 
 const accounts = {
@@ -55,7 +68,7 @@ function resolveAccount(acc) {
 }
 
 const missing = []
-if (!baseUrl) missing.push('RECETTE_SUPABASE_URL')
+if (!rawUrl) missing.push('RECETTE_SUPABASE_URL')
 if (!anonKey) missing.push('RECETTE_SUPABASE_ANON_KEY (ou RECETTE_SUPABASE_PUBLISHABLE_KEY)')
 for (const key of Object.keys(accounts)) {
   accounts[key] = resolveAccount(accounts[key])
@@ -66,16 +79,20 @@ if (missing.length > 0) {
   console.error(`Configuration incomplète. Variables absentes (noms seulement) : ${missing.join(', ')}`)
   process.exit(2)
 }
-let host = ''
+// Seuls le schéma et l'hôte comptent : HTTPS obligatoire (les mots de passe
+// partent dans le premier appel), et la base d'appel est l'origine seule
+// (pas de chemin ni de « / » final repris de la variable).
+let parsedUrl = null
 try {
-  host = new URL(baseUrl).hostname
+  parsedUrl = new URL(rawUrl)
 } catch {
-  host = ''
+  parsedUrl = null
 }
-if (host !== `${TEST_PROJECT_REF}.supabase.co`) {
-  console.error('Refus : RECETTE_SUPABASE_URL ne désigne pas la base Test « Band Manager – Test ». Rien n’a été appelé.')
+if (!parsedUrl || parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== `${TEST_PROJECT_REF}.supabase.co`) {
+  console.error('Refus : RECETTE_SUPABASE_URL ne désigne pas la base Test « Band Manager – Test » en HTTPS. Rien n’a été appelé.')
   process.exit(2)
 }
+const baseUrl = parsedUrl.origin
 const inactifAccount = resolveAccount(inactif)
 const withInactif = !!(inactifAccount.email && inactifAccount.password)
 
@@ -217,9 +234,13 @@ async function run() {
   expect('C3', 'membre Démo → concert BB : 404 « Concert not found »', demoOnBb.status === 404 && sameBody(demoOnBb.json, NOT_FOUND), describe(demoOnBb))
   const demoOnNone = await cpm(demoMembre, randomUUID())
   expect('C4', 'même réponse qu’un concert inexistant', demoOnNone.status === demoOnBb.status && sameBody(demoOnNone.json, demoOnBb.json), describe(demoOnNone))
+  // C5 / C8 : la preuve est le 404. set-completed écrit la ligne de l'APPELANT,
+  // qui n'apparaîtrait de toute façon pas dans la liste de l'autre groupe (bâtie
+  // sur ses fiches actives) ; la base l'interdit aussi (clé étrangère composite
+  // (concert_id, band_id) → concerts). La liste inchangée n'est qu'un témoin.
   const demoWrite = await cpm(demoAdmin, bbConcertId, 'set-completed', { isCompleted: true })
   const bbListAfter = await cpm(bbMembre, bbConcertId)
-  expect('C5', 'admin Démo ne coche rien sur un concert BB (404, liste BB inchangée)', demoWrite.status === 404 && sameBody(bbListAfter.json?.statuses, bbStatuses), describe(demoWrite))
+  expect('C5', 'admin Démo → set-completed sur un concert BB : 404 (liste BB inchangée)', demoWrite.status === 404 && sameBody(bbListAfter.json?.statuses, bbStatuses), describe(demoWrite))
   const demoList = await cpm(demoMembre, demoConcertId)
   const demoStatuses = demoList.json?.statuses ?? []
   expect('C6', 'membre Démo : liste de son concert = fiches Démo seulement', demoList.status === 200 && demoStatuses.length === activeEmails.demo.length && demoStatuses.every((s) => s.memberEmail.endsWith(DEMO_DOMAIN)), `HTTP ${demoList.status}, ${demoStatuses.length} membre(s)`)
@@ -227,7 +248,7 @@ async function run() {
   expect('C7', 'membre BB → concert Démo : même 404', bbOnDemo.status === 404 && sameBody(bbOnDemo.json, NOT_FOUND), describe(bbOnDemo))
   const bbWrite = await cpm(bbAdmin, demoConcertId, 'set-completed', { isCompleted: true })
   const demoListAfter = await cpm(demoMembre, demoConcertId)
-  expect('C8', 'admin BB ne coche rien sur un concert Démo (404, liste Démo inchangée)', bbWrite.status === 404 && sameBody(demoListAfter.json?.statuses, demoStatuses), describe(bbWrite))
+  expect('C8', 'admin BB → set-completed sur un concert Démo : 404 (liste Démo inchangée)',bbWrite.status === 404 && sameBody(demoListAfter.json?.statuses, demoStatuses), describe(bbWrite))
 
   // D. push-notifications : abonnements rangés dans le groupe de l'appelant.
   for (const acc of all) {
@@ -243,6 +264,10 @@ async function run() {
     return sub.endpoint
   }
   const d1 = await subscribe(demoMembre, 'D2')
+  // D3 / D4 : status et unsubscribe filtrent aussi par l'e-mail de l'appelant.
+  // Ils prouvent l'isolement entre utilisateurs (qui implique celui entre
+  // groupes), pas à eux seuls le filtre par groupe : ce dernier est prouvé par
+  // E1 à E7 et par les tests unitaires de la PR #182.
   const bbSeesD1 = await callFn(bbMembre, 'push-notifications', { body: { action: 'status', endpoint: d1 } })
   expect('D3', 'BB ne voit pas l’abonnement Démo (statut par endpoint)', bbSeesD1.status === 200 && bbSeesD1.json?.subscribed === false, describe(bbSeesD1))
   const bbDropsD1 = await callFn(bbMembre, 'push-notifications', { body: { action: 'unsubscribe', endpoint: d1 } })
@@ -266,13 +291,20 @@ async function run() {
   expect('E7', 'le témoin BB n’a rien reçu de la notification Démo (G17)', untouched(await ownSubscription(bbMembre, b2)))
 
   // F. drive-media : fichiers des décisions de Barely Blue.
+  // F2 et F4 (Démo ne reçoit aucun fichier BB) ne prouvent l'étanchéité que si
+  // F1 a montré qu'au moins un fichier est servi à BB : sans racine Drive BB
+  // (BAR-1243), Drive ne sert personne et « non_partage » partout ne prouve rien.
+  // Ils passent alors en INCOMPLET.
   const elements = await rest(bbMembre, 'decision_elements?select=drive_file_id&drive_file_id=not.is.null&limit=200')
   const ids = [...new Set((elements.json ?? []).map((e) => e.drive_file_id))].slice(0, 25)
-  const demoElements = await rest(demoMembre, 'decision_elements?select=drive_file_id&drive_file_id=not.is.null&limit=1')
-  expect('F0', 'Démo ne lit aucun média des décisions BB (RLS)', demoElements.status === 200 && demoElements.json?.length === 0)
   if (ids.length === 0) {
+    incomplete('F0', 'Démo ne lit aucun média des décisions BB (RLS)', 'aucun fichier Drive dans les décisions de Barely Blue')
     incomplete('F1', 'drive-media', 'aucun fichier Drive dans les décisions de Barely Blue')
   } else {
+    // Filtré sur les fichiers de BB : Démo peut avoir ses propres médias.
+    const inList = ids.map((id) => `"${id.replaceAll('"', '')}"`).join(',')
+    const demoElements = await rest(demoMembre, `decision_elements?select=drive_file_id&drive_file_id=in.(${encodeURIComponent(inList)})&limit=1`)
+    expect('F0', 'Démo ne lit aucun média des décisions BB (RLS)', demoElements.status === 200 && demoElements.json?.length === 0, `HTTP ${demoElements.status}`)
     const check = (acc, list) => callFn(acc, 'drive-media', { suffix: '/check', body: list })
     const tally = (r) => {
       const counts = {}
@@ -285,16 +317,34 @@ async function run() {
     if (bbCheck.status !== 200) expect('F1', 'membre BB : état des fichiers BB', false, describe(bbCheck))
     else if (okId) expect('F1', 'membre BB : au moins un fichier BB servi (contrôle positif)', true, JSON.stringify(bbCounts))
     else incomplete('F1', 'membre BB : aucun fichier servi (racine Drive BB enregistrée ? BAR-1243)', JSON.stringify(bbCounts))
+    const servedIds = new Set((bbCheck.json?.results ?? []).filter((r) => r.status === 'ok').map((r) => r.id))
     const demoCheck = await check(demoMembre, ids)
     const demoCounts = tally(demoCheck)
     const demoAll = demoCheck.json?.results ?? []
-    if (demoAll.some((r) => r.status === 'indisponible')) incomplete('F2', 'membre Démo : fichiers BB', `Google indisponible : ${JSON.stringify(demoCounts)}`)
-    else expect('F2', 'membre Démo : chaque fichier BB répond « non_partage »', demoCheck.status === 200 && demoAll.length === ids.length && demoAll.every((r) => r.status === 'non_partage' && Object.keys(r).length === 2), JSON.stringify(demoCounts))
+    const demoServed = demoAll.filter((r) => servedIds.has(r.id))
+    const f2Label = 'membre Démo : chaque fichier BB, dont ceux servis à BB, répond « non_partage »'
+    const f2Detail = `${JSON.stringify(demoCounts)}, servis à BB : ${servedIds.size}`
+    if (!okId) incomplete('F2', f2Label, `sans contrôle positif F1 : ${f2Detail}`)
+    else if (demoAll.some((r) => r.status === 'indisponible')) incomplete('F2', f2Label, `Google indisponible : ${f2Detail}`)
+    else
+      expect(
+        'F2',
+        f2Label,
+        demoCheck.status === 200 &&
+          demoAll.length === ids.length &&
+          demoServed.length === servedIds.size &&
+          demoAll.every((r) => r.status === 'non_partage' && Object.keys(r).length === 2),
+        f2Detail,
+      )
     const unknownId = `recette${randomBytes(12).toString('hex')}`
     const demoUnknown = await check(demoMembre, [unknownId])
     expect('F3', 'même réponse qu’un fichier inexistant', demoUnknown.status === 200 && demoUnknown.json?.results?.[0]?.status === 'non_partage')
-    const thumb = await callFn(demoMembre, 'drive-media', { method: 'GET', suffix: `?file=${encodeURIComponent(okId ?? ids[0])}&size=s220` })
-    expect('F4', `membre Démo → miniature d’un fichier BB${okId ? ' servi à BB' : ''} : 404 « not_shared »`, thumb.status === 404 && thumb.json?.error === 'not_shared', describe(thumb))
+    const f4Label = 'membre Démo → miniature d’un fichier servi à BB : 404 « not_shared »'
+    if (!okId) incomplete('F4', f4Label, 'sans contrôle positif F1')
+    else {
+      const thumb = await callFn(demoMembre, 'drive-media', { method: 'GET', suffix: `?file=${encodeURIComponent(okId)}&size=s220` })
+      expect('F4', f4Label, thumb.status === 404 && thumb.json?.error === 'not_shared', describe(thumb))
+    }
   }
 
   // G. Gmail (Test : aucun jeton ni client OAuth, contrôle limité).
@@ -310,10 +360,10 @@ async function run() {
   const authUrl = await callFn(demoMembre, 'gmail-auth', { body: { action: 'auth_url', redirect_uri: 'https://band-manager.org/' } })
   expect('G5', 'membre Démo → gmail-auth auth_url : 403 (admin seulement)', authUrl.status === 403, describe(authUrl))
 
-  // H. Tâche planifiée : un jeton de membre ne la déclenche pas.
+  // H. Tâche planifiée : même un jeton d'admin ne la déclenche pas (secret partagé).
   for (const acc of [bbAdmin, demoAdmin]) {
     const r = await callFn(acc, 'concert-preparation-reminders', { body: {} })
-    expect('H1', `${acc.label} → concert-preparation-reminders : 401`, r.status === 401, describe(r))
+    expect('H1', `${acc.label} (jeton d'admin) → concert-preparation-reminders : 401`, r.status === 401, describe(r))
   }
 
   // I. Fiche inactive (facultatif).
@@ -338,7 +388,9 @@ async function cleanup() {
     expect('Z1', `${acc.label} : abonnement témoin retiré`, left.readable && left.row === null)
   }
   if (created.demoConcertId) {
-    const del = await rest(accounts.demoAdmin, `concerts?id=eq.${created.demoConcertId}&select=id`, { method: 'DELETE', prefer: 'return=representation' })
+    // Une erreur réseau ici ne doit pas sortir du finally : les résultats
+    // s'affichent toujours, Z2 passe simplement en KO (HTTP 0).
+    const del = await rest(accounts.demoAdmin, `concerts?id=eq.${created.demoConcertId}&select=id`, { method: 'DELETE', prefer: 'return=representation' }).catch(() => ({ status: 0, json: null }))
     expect('Z2', 'concert temporaire de Démo supprimé', del.status === 200 && del.json?.length === 1, `HTTP ${del.status}`)
   }
 }
