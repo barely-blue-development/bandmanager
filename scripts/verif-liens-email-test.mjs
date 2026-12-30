@@ -9,7 +9,8 @@
 //      lien refusé ; le mot de passe choisi à l'inscription ouvre une session.
 // Les liens viennent de l'API d'administration de Supabase Auth (`generate_link`) : c'est le lien
 // que contiendrait l'e-mail, sans envoi. Deux comptes jetables (`@example.com`) sont créés, puis
-// supprimés à la fin, même en cas d'échec.
+// supprimés à la fin, même en cas d'échec ou d'arrêt demandé (Ctrl-C, SIGTERM envoyé par
+// `with-vite.sh` quand on l'arrête) ; leurs adresses sont affichées au début.
 //
 // Usage, depuis la racine du dépôt, après `npm ci` et les étapes Chromium de GUIDE.md
 // (« Tests E2E (Playwright) dans un run d'agent ») :
@@ -18,17 +19,26 @@
 //   export SUPABASE_SERVICE_ROLE_KEY=…   # clé service de la base de test, jamais affichée
 //   VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
 //     bash scripts/with-vite.sh --port 5199 -- sh -c 'node scripts/verif-liens-email-test.mjs "$CAPTURE_BASE_URL"'
-// Sans les deux clés dans l'environnement, le script les demande à la CLI Supabase (connectée), en
-// mémoire seulement. L'appli servie par Vite doit être branchée sur la même base : toute requête vers
-// une autre base Supabase est bloquée et fait échouer la vérification.
+// Sans les deux clés dans l'environnement, le script les demande à la CLI Supabase connectée, en
+// mémoire seulement : celle du dépôt (`node_modules/.bin/supabase`, dépendance de dev ; le conteneur
+// de run n'en a pas dans le `PATH`), sinon celle du `PATH`.
+// L'appli servie par Vite doit être branchée sur la même base : toute requête vers une autre base
+// Supabase est bloquée et fait échouer la vérification. Ce blocage ne vise que les adresses
+// `https://*.supabase.co`, en mode local aussi : la base locale répond sur `localhost` et n'est donc
+// jamais bloquée, alors qu'une appli restée branchée sur une base hébergée (prod comprise) l'est.
+// Répétition sans base ni clé : faux Supabase Auth local, `scripts/verif-liens-email-faux-auth.mjs`.
 //
 // Bases acceptées : Test (`fjicharmrcxzngaacgke`) ou un Supabase local (`supabase start`). Jamais la prod.
 // Affiche seulement des codes HTTP, des codes d'erreur, les méthodes `amr` des jetons et des adresses
 // sans jeton : ni jeton, ni clé, ni mot de passe.
-// Code de sortie : 0 si tout est conforme, 1 sinon, 2 si la configuration est incomplète.
+// Code de sortie : 0 si tout est conforme ; 1 sinon, arrêt demandé compris ; 2 si la configuration
+// est incomplète.
 import { chromium } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { fileURLToPath } from 'node:url'
 
 const TEST_REF = 'fjicharmrcxzngaacgke'
 const TEST_URL = `https://${TEST_REF}.supabase.co`
@@ -59,13 +69,22 @@ if (!/^https?:\/\//.test(appUrl)) {
   stop('adresse de l’appli manquante (argument ou APP_URL) : voir l’usage en tête du script.')
 }
 
+/** CLI Supabase du dépôt (dépendance de dev), sinon celle du `PATH`. */
+function supabaseCli() {
+  const local = fileURLToPath(new URL('../node_modules/.bin/supabase', import.meta.url))
+  return existsSync(local) ? local : 'supabase'
+}
+
 /** Clés de la base de test lues par la CLI Supabase, si l'environnement ne les donne pas. */
 function keysFromCli() {
   if (isLocal) return {}
   try {
-    const out = execFileSync('supabase', ['projects', 'api-keys', '--project-ref', TEST_REF, '-o', 'json'], {
+    const out = execFileSync(supabaseCli(), ['projects', 'api-keys', '--project-ref', TEST_REF, '-o', 'json'], {
+      // Hors du dépôt : lancée depuis sa racine, la CLI réécrit `supabase/.temp/cli-latest`, suivi par git.
+      cwd: tmpdir(),
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: TIMEOUT,
     })
     const keys = JSON.parse(out)
     const find = (name, type) => keys.find((key) => key.name === name)?.api_key ?? keys.find((key) => key.type === type)?.api_key
@@ -87,9 +106,35 @@ if (!usable(anonKey) || !usable(serviceKey)) {
   stop('SUPABASE_ANON_KEY et SUPABASE_SERVICE_ROLE_KEY (base de test) manquent, et la CLI Supabase ne les a pas données.')
 }
 
+// ─── Messages sans secret ────────────────────────────────────────────────────
+
+/**
+ * Texte sans secret. Playwright peut recopier l'adresse d'une page, fragment compris. Sont masqués :
+ * les paramètres qui portent une session ou un lien (`access_token`, `refresh_token`,
+ * `provider_token`, `token`, `token_hash`, `code`, mais pas `error_code`), les jetons JWT et les deux clés.
+ */
+function redact(text) {
+  let clean = String(text)
+    .replace(/(?<![\w-])((?:access|refresh|provider(?:_refresh)?)_token|token(?:_hash)?|code)=[^&\s'"#]+/g, '$1=<masqué>')
+    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<jeton masqué>')
+  for (const key of [serviceKey, anonKey]) if (key) clean = clean.split(key).join('<clé masquée>')
+  return clean
+}
+
+/** Première ligne d'une erreur, sans secret. */
+const errorText = (error) => redact((error instanceof Error ? error.message : String(error)).split('\n')[0])
+
 // ─── Appels à Supabase Auth ──────────────────────────────────────────────────
 
+let stopping = null // signal reçu (voir « Fin du script »)
+
+/** Après un arrêt demandé, plus rien ne part vers la base, sauf la suppression des comptes jetables. */
+function ensureRunning(method) {
+  if (stopping && method !== 'DELETE') throw new Error(`arrêt demandé (${stopping})`)
+}
+
 async function authCall(method, path, { key = anonKey, token, body } = {}) {
+  ensureRunning(method)
   const headers = { apikey: key, Authorization: `Bearer ${token ?? key}` }
   if (body) headers['Content-Type'] = 'application/json'
   const res = await fetch(`${supabaseUrl}/auth/v1${path}`, {
@@ -97,6 +142,7 @@ async function authCall(method, path, { key = anonKey, token, body } = {}) {
     headers,
     body: body ? JSON.stringify(body) : undefined,
     redirect: 'manual',
+    signal: AbortSignal.timeout(TIMEOUT),
   })
   const text = await res.text()
   let json = null
@@ -124,11 +170,29 @@ function amrMethods(accessToken) {
 
 const strongPassword = () => `${randomBytes(15).toString('base64url')}aA1!`
 const createdUsers = new Map() // id → adresse
+const pendingUserCalls = new Set() // appels qui peuvent créer un compte, encore en cours
+
+/**
+ * Appel d'administration qui rend un compte : création (`/admin/users`) ou lien d'e-mail
+ * (`generate_link`, qui crée le compte à l'inscription). Le compte est noté pour la suppression.
+ * La fin du script attend les appels en cours : un compte créé pendant un arrêt est supprimé lui
+ * aussi.
+ */
+function adminUserCall(path, body) {
+  const call = adminCall('POST', path, body).then((res) => {
+    const id = res.json?.id ?? res.json?.user?.id
+    if (res.status === 200 && id) createdUsers.set(id, body.email)
+    return res
+  })
+  pendingUserCalls.add(call)
+  const done = () => pendingUserCalls.delete(call)
+  call.then(done, done)
+  return call
+}
 
 async function createUser(email, password) {
-  const res = await adminCall('POST', '/admin/users', { email, password, email_confirm: true })
+  const res = await adminUserCall('/admin/users', { email, password, email_confirm: true })
   if (res.status !== 200 || !res.json?.id) throw new Error(`création du compte jetable : ${outcome(res)}`)
-  createdUsers.set(res.json.id, email)
 }
 
 /**
@@ -137,18 +201,17 @@ async function createUser(email, password) {
  * jeton de rafraîchissement pour la suite, et les méthodes `amr` du jeton d'accès.
  */
 async function emailLink(type, email, path, password) {
-  const res = await adminCall('POST', '/admin/generate_link', {
+  const res = await adminUserCall('/admin/generate_link', {
     type,
     email,
     ...(password ? { password } : {}),
     redirect_to: `${appUrl}${path}`,
   })
   if (res.status !== 200 || !res.json?.action_link) throw new Error(`generate_link ${type} : ${outcome(res)}`)
-  const userId = res.json.id ?? res.json.user?.id
-  if (userId) createdUsers.set(userId, email)
   const action = new URL(res.json.action_link)
   if (action.origin !== supabaseOrigin) throw new Error(`lien ${type} hors de la base vérifiée (${action.host})`)
-  const verify = await fetch(action, { redirect: 'manual' })
+  ensureRunning('GET')
+  const verify = await fetch(action, { redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT) })
   const location = verify.headers.get('location')
   if (!location) throw new Error(`lien ${type} : ${verify.status}, sans redirection`)
   const target = new URL(location)
@@ -201,7 +264,22 @@ async function newContext(browser) {
 
 const isAuthRequest = (response, method, path) =>
   response.request().method() === method && response.url().startsWith(`${supabaseUrl}/auth/v1${path}`)
-const waitForLogout = (page) => page.waitForResponse((r) => isAuthRequest(r, 'POST', '/logout'), { timeout: TIMEOUT })
+
+/**
+ * Fait l'action et rend les codes HTTP des réponses d'auth qu'elle doit provoquer, dans l'ordre des
+ * `[méthode, chemin]` demandés. Les attentes sont posées avant l'action, sinon une réponse rapide
+ * passerait avant elles. L'action et ses attentes sont suivies par un seul `Promise.all` : si l'une
+ * échoue, les autres ont déjà un gestionnaire, et leur rejet plus tardif (délai, page fermée)
+ * n'arrête pas Node avant le nettoyage (S1 de la revue BAR-1236).
+ */
+async function authStatuses(page, action, ...requests) {
+  const responses = requests.map(([method, path]) =>
+    page.waitForResponse((response) => isAuthRequest(response, method, path), { timeout: TIMEOUT }),
+  )
+  const [, ...received] = await Promise.all([Promise.resolve().then(action), ...responses])
+  return received.map((response) => response.status())
+}
+
 const storedSessions = (page) =>
   page.evaluate(() => Object.keys(window.localStorage).filter((key) => /^sb-.+-auth-token$/.test(key)).length)
 
@@ -217,21 +295,84 @@ function info(label, detail) {
   console.log(`ℹ️  ${label} — ${detail}`)
 }
 
-/** Message d'erreur sans jeton : Playwright peut recopier l'adresse du lien, fragment compris. */
-const redact = (text) =>
-  text
-    .replace(/((?:access|refresh|provider)_token=)[^&\s'"]+/g, '$1<masqué>')
-    .replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '<jeton masqué>')
-
-/** Une partie qui échoue (délai dépassé, lien refusé…) est notée, et la suite continue. */
+/**
+ * Une partie qui échoue (délai dépassé, lien refusé…) est notée, et la suite continue. Après un
+ * arrêt demandé, aucune partie ne commence, et l'erreur que l'arrêt provoque (navigateur fermé)
+ * n'est pas notée : la ligne « Arrêt » la remplace.
+ */
 async function part(id, label, run) {
+  if (stopping) return
   try {
     await run()
   } catch (error) {
-    const message = error instanceof Error ? error.message.split('\n')[0] : String(error)
-    check(id, label, false, `interrompu : ${redact(message)}`)
+    if (!stopping) check(id, label, false, `interrompu : ${errorText(error)}`)
   }
 }
+
+// ─── Fin du script ───────────────────────────────────────────────────────────
+// Une seule fois, quelle que soit la cause : fin des parties, erreur hors des parties, arrêt demandé
+// (SIGINT, SIGTERM, SIGHUP). Les comptes jetables sont supprimés avant tout le reste, puis le bilan
+// est affiché. `with-vite.sh` laisse 5 s à la commande après son SIGTERM, avant SIGKILL.
+
+let browser = null
+let finishing = null
+
+async function deleteAccounts() {
+  // Un compte est noté à la fin de l'appel qui le crée : on attend les appels en cours.
+  await Promise.allSettled([...pendingUserCalls])
+  let deleted = 0
+  for (const [id, email] of createdUsers) {
+    try {
+      const res = await adminCall('DELETE', `/admin/users/${id}`)
+      if (res.status === 200) deleted += 1
+      else console.log(`⚠️ compte jetable ${email} non supprimé : ${outcome(res)}`)
+    } catch (error) {
+      console.log(`⚠️ compte jetable ${email} non supprimé : ${errorText(error)}`)
+    }
+  }
+  console.log(`Comptes jetables supprimés : ${deleted}/${createdUsers.size}`)
+}
+
+function report() {
+  if (foreignBases.size > 0) check('Z', 'l’appli n’a parlé qu’à la base vérifiée', false, `requêtes bloquées vers : ${[...foreignBases].join(', ')}`)
+  const failed = results.filter((result) => !result.ok).length
+  const conform = failed === 0 && results.length > 0
+  console.log(conform ? `Conforme : ${results.length} vérifications.` : `NON CONFORME : ${failed} sur ${results.length}.`)
+  process.exit(conform ? 0 : 1)
+}
+
+function finish() {
+  finishing ??= (async () => {
+    try {
+      await deleteAccounts()
+      await browser?.close().catch(() => {})
+    } finally {
+      report()
+    }
+  })()
+  return finishing
+}
+
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    if (stopping) {
+      console.log(`⚠️ ${signal} reçu de nouveau : sortie sans attendre la suppression des comptes jetables.`)
+      process.exit(1)
+    }
+    stopping = signal
+    // Reçu pendant la suppression des comptes : les vérifications étaient finies, le bilan reste juste.
+    if (!finishing) check('Arrêt', `${signal} reçu : vérification interrompue`, false)
+    void finish()
+  })
+}
+
+// Filet : une promesse rejetée que rien n'attend est notée comme un échec, et le script va jusqu'au
+// nettoyage et au bilan. Sans ce gestionnaire, Node 24 s'arrête aussitôt, sans exécuter `finally`.
+process.on('unhandledRejection', (reason) => {
+  if (!stopping) check('Rejet', 'promesse rejetée sans gestionnaire', false, errorText(reason))
+})
+
+// ─── Parcours ────────────────────────────────────────────────────────────────
 
 const stamp = `${Date.now()}`
 const emailA = `verif-lien-${stamp}-a@example.com`
@@ -241,8 +382,16 @@ const passwordA1 = strongPassword()
 const passwordC = strongPassword()
 
 console.log(`Base : ${new URL(supabaseUrl).host}${isLocal ? ' (locale)' : ' (test)'} · appli : ${appUrl}`)
-const browser = await chromium.launch()
+console.log(`Comptes jetables de ce lancement : ${emailA}, ${emailC}`)
 try {
+  browser = await chromium.launch({
+    // Les signaux sont traités plus haut. Par défaut, Playwright ferme lui-même le navigateur, et
+    // sur Ctrl-C il arrête Node sans attendre la suppression des comptes.
+    handleSIGINT: false,
+    handleSIGTERM: false,
+    handleSIGHUP: false,
+  })
+
   await part('A', '« mot de passe oublié », onglet rouvert puis « Annuler »', async () => {
     await createUser(emailA, passwordA0)
     const link = await emailLink('recovery', emailA, '/reset-password')
@@ -258,9 +407,7 @@ try {
     await page.waitForURL(/\/reset-password$/, { timeout: TIMEOUT })
     await page.getByTestId('reset-password-form').waitFor({ timeout: TIMEOUT })
     check('A2', 'nouvel onglet : /concerts mène au nouveau mot de passe', true)
-    const logout = waitForLogout(page)
-    await page.getByTestId('reset-password-cancel').click()
-    const logoutStatus = (await logout).status()
+    const [logoutStatus] = await authStatuses(page, () => page.getByTestId('reset-password-cancel').click(), ['POST', '/logout'])
     await page.waitForURL(/\/login$/, { timeout: TIMEOUT })
     const left = await storedSessions(page)
     check('A3', '« Annuler » : /login, session fermée', logoutStatus === 204 && left === 0, `POST /logout ${logoutStatus}, sessions gardées : ${left}`)
@@ -278,11 +425,12 @@ try {
     await page.getByTestId('reset-password-form').waitFor({ timeout: TIMEOUT })
     await page.getByTestId('reset-password-next').fill(passwordA1)
     await page.getByTestId('reset-password-confirm').fill(passwordA1)
-    const update = page.waitForResponse((r) => isAuthRequest(r, 'PUT', '/user'), { timeout: TIMEOUT })
-    const logout = waitForLogout(page)
-    await page.getByTestId('reset-password-save').click()
-    const updateStatus = (await update).status()
-    const logoutStatus = (await logout).status()
+    const [updateStatus, logoutStatus] = await authStatuses(
+      page,
+      () => page.getByTestId('reset-password-save').click(),
+      ['PUT', '/user'],
+      ['POST', '/logout'],
+    )
     await page.waitForURL(/\/login$/, { timeout: TIMEOUT })
     await page.getByText(PASSWORD_RESET_NOTICE).waitFor({ timeout: TIMEOUT })
     const left = await storedSessions(page)
@@ -301,9 +449,7 @@ try {
     info('C1 jeton du lien de confirmation', `amr : ${link.amr.join(', ') || 'absent'} ; retour : ${link.returnedTo}`)
     const context = await newContext(browser)
     const page = await context.newPage()
-    const logout = waitForLogout(page)
-    await page.goto(`${appUrl}/login${link.fragment}`)
-    const logoutStatus = (await logout).status()
+    const [logoutStatus] = await authStatuses(page, () => page.goto(`${appUrl}/login${link.fragment}`), ['POST', '/logout'])
     await page.getByText(EMAIL_CONFIRMED_NOTICE).waitFor({ timeout: TIMEOUT })
     const prefilled = (await page.getByLabel('Adresse email').inputValue()) === emailC
     const left = await storedSessions(page)
@@ -315,18 +461,9 @@ try {
     const signedIn = await signIn(emailC, passwordC)
     check('C4', 'connexion avec le mot de passe de l’inscription', signedIn.status === 200, outcome(signedIn))
   })
+} catch (error) {
+  // Hors des parties : Chromium qui ne démarre pas, par exemple.
+  if (!stopping) check('Script', 'erreur hors des parties A, B et C', false, errorText(error))
 } finally {
-  await browser.close()
-  let deleted = 0
-  for (const [id, email] of createdUsers) {
-    const res = await adminCall('DELETE', `/admin/users/${id}`)
-    if (res.status === 200) deleted += 1
-    else console.log(`⚠️ compte jetable ${email} non supprimé : ${outcome(res)}`)
-  }
-  console.log(`Comptes jetables supprimés : ${deleted}/${createdUsers.size}`)
+  await finish()
 }
-
-if (foreignBases.size > 0) check('Z', 'l’appli n’a parlé qu’à la base vérifiée', false, `requêtes bloquées vers : ${[...foreignBases].join(', ')}`)
-const failed = results.filter((result) => !result.ok).length
-console.log(failed === 0 ? `Conforme : ${results.length} vérifications.` : `NON CONFORME : ${failed} sur ${results.length}.`)
-process.exit(failed === 0 ? 0 : 1)

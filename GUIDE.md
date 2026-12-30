@@ -872,7 +872,12 @@ Règle :
 
 - **Base de test seulement** (ou Supabase local) : le script refuse toute autre base. Il lui faut la clé service de Test, donc un agent qui écrit dans Supabase (Karim, Jerome). La clé reste en mémoire ; le script n'affiche ni jeton, ni clé, ni mot de passe.
 - L'appli est servie en local par `scripts/with-vite.sh`, branchée sur Test (les préversions Vercel demandent une connexion Vercel). Commande complète en tête du script ; étapes Chromium dans « Tests E2E (Playwright) dans un run d'agent ».
-- Deux comptes jetables `@example.com` sont créés puis supprimés, même en cas d'échec. Le script indique aussi l'adresse de retour retenue par le serveur : la Site URL veut dire que `redirect_to` n'est pas dans les URL de redirection autorisées.
+- **CLI Supabase** : sans les clés dans l'environnement, le script prend la CLI du dépôt (`node_modules/.bin/supabase`, dépendance de dev), sinon celle du `PATH`. Le conteneur de run n'en a pas dans le `PATH` : pour une commande à la main, utilisez `npx supabase …` (BAR-1234).
+- Deux comptes jetables `@example.com` sont créés puis supprimés, même en cas d'échec ou d'arrêt (Ctrl-C, ou SIGTERM quand `with-vite.sh` est arrêté : il laisse 5 s avant SIGKILL, assez pour les supprimer). Leurs adresses sont affichées au début. Si la ligne `Comptes jetables supprimés` manque ou n'est pas `2/2` (arrêt forcé, second Ctrl-C), supprimez-les sur Test (Karim, Jerome).
+- Le script indique aussi l'adresse de retour retenue par le serveur : la Site URL veut dire que `redirect_to` n'est pas dans les URL de redirection autorisées.
+- **Après une modification du script**, rejouez-le d'abord en local contre le faux Supabase Auth `scripts/verif-liens-email-faux-auth.mjs` (mode d'emploi en tête du fichier), avant de le relancer sur Test (BAR-1267). Attendu :
+  - sans option : 10 vérifications sur 10 ;
+  - avec `--panne put-user`, qui fait échouer B au milieu : B noté en échec, C joué, comptes supprimés, bilan `NON CONFORME`, code 1.
 
 ### Tests échouent
 
