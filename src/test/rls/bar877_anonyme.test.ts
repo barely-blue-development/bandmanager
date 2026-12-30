@@ -33,6 +33,9 @@ const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_group
 // BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
 // (ordre inverse des migrations).
 const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
+// BAR-1316 (20261230235000) : contrainte sur app_users.email et supprimer_groupe
+// exacte ; dernière migration, elle s'annule en premier (ordre inverse des migrations).
+const ROLLBACK_BAR1316 = read('supabase/rollback/20261230235000_app_users_adresse_normalisee_rollback.sql')
 const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= '20261230120000')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000878${String(n).padStart(3, '0')}`
@@ -1006,6 +1009,7 @@ describe('BAR-877 anonyme : retour arrière', () => {
       await db.exec('rollback')
       await db.query(`delete from public.decisions where id = $1`, [d.id])
 
+      await db.exec(ROLLBACK_BAR1316)
       await db.exec(ROLLBACK_BAR921)
       await db.exec(ROLLBACK_MULTI_GROUPE)
       await db.exec(RB_ANONYME)
