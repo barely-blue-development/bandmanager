@@ -1,5 +1,6 @@
 // @vitest-environment node
-// BAR-1168 : migration multi-groupe (20261230120000_multi_groupe_base.sql).
+// BAR-1168 : migrations multi-groupe (20261230120000_multi_groupe_base.sql,
+// 20261230140000_multi_groupe_conditions_t.sql, 20261230160000_multi_groupe_lot6.sql).
 // Complète l'étanchéité prouvée par bar1169_etancheite.test.ts (Rached) sur ce
 // qu'elle ne couvre pas :
 //   1. la reprise des données EXISTANTES (rattachement à Barely Blue par le
@@ -11,7 +12,10 @@
 //      sur les nouvelles unicités, RPC de vote (chemin « mise à jour » des
 //      ON CONFLICT), vote anonyme, publication, clôture et journal rangés dans
 //      le groupe ;
-//   3. les garde-fous G1 et G3 vus depuis service_role et superutilisateur.
+//   3. les garde-fous G1 et G3 vus depuis service_role et superutilisateur ;
+//   4. le lot 6 (BAR-877) sur deux groupes : vote anonyme Mentions, Classer et
+//      Élimination, decision_voters et decision_ballots_hidden, retour arrière
+//      de 20261230160000 seule.
 // Vrai Postgres (PGlite) muni de la coquille Supabase, migrations rejouées.
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
@@ -30,9 +34,12 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
-// Conditions T1 à T6 de Charles (BAR-1190), migration suivante : rejouées avec la première.
-const MIGRATION_T = read('supabase/migrations/20261230140000_multi_groupe_conditions_t.sql')
+// Toutes les migrations du multi-groupe, rejouées ensemble : la première, les
+// conditions T1 à T6 de Charles (BAR-1190) et les fonctions du lot 6 bornées au groupe.
+const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= FICHIER)
+const LOT6 = '20261230160000_multi_groupe_lot6.sql'
 const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+const ROLLBACK_LOT6 = read('supabase/rollback/20261230160000_multi_groupe_lot6_rollback.sql')
 
 const BB_SLUG = 'barely-blue'
 const DEMO = 'dddddddd-0000-4000-8000-000000000000'
@@ -249,8 +256,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
   it('se rejoue sans rien changer (base Test)', async () => {
     const e1 = await empreinte(db)
     const n1 = await comptages(db, tables)
-    await db.exec(MIGRATION)
-    await db.exec(MIGRATION_T)
+    for (const f of MULTI_GROUPE) await db.exec(read(`supabase/migrations/${f}`))
     expect(await empreinte(db)).toBe(e1)
     expect(await comptages(db, tables)).toEqual(n1)
   })
@@ -272,8 +278,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
     expect(n2).toEqual(n1)
     const v = await db.query<{ vote: string }>(`select vote::text from public.decision_votes where decision_id = $1`, [d.nominative])
     expect(v.rows).toEqual([{ vote: 'reject' }])
-    await db.exec(MIGRATION)
-    await db.exec(MIGRATION_T)
+    for (const f of MULTI_GROUPE) await db.exec(read(`supabase/migrations/${f}`))
     expect(await comptages(db, tables)).toEqual(n1)
   }, 120_000)
 })
@@ -422,4 +427,118 @@ describe('BAR-1168 : parcours d’un groupe qui n’est pas Barely Blue', () => 
     expect(await sous(db, { role: 'anon' }, `select public.band_public_name('Demo') as n`)).toEqual([{ n: null }])
     await expect(sous(db, { role: 'anon' }, `select public.band_by_slug('demo')`)).rejects.toThrow(/does not exist/)
   })
+})
+
+// ===========================================================================
+// 4. Lot 6 (BAR-877) sur deux groupes : 20261230160000_multi_groupe_lot6
+// ===========================================================================
+
+const BB = {
+  a: 'b0000000-0000-4000-8000-000000000001',
+  b: 'b0000000-0000-4000-8000-000000000002',
+  c: 'b0000000-0000-4000-8000-000000000003',
+}
+const MB = { a: 'a@bb.test', b: 'b@bb.test', c: 'c@bb.test' }
+const SYSTEMES_LOT6 = ['majority_judgment', 'ranking', 'elimination'] as const
+
+describe('BAR-1168 : lot 6 (Mentions, Classer, Élimination) sur deux groupes', () => {
+  let db: PGlite
+  let bb: string
+  const bandDe = async (table: string, where: string, params: unknown[] = []) =>
+    (await db.query<{ b: string }>(`select distinct band_id::text as b from ${table} where ${where}`, params)).rows.map((r) => r.b)
+  const lot6 = async (qui: Profil, systeme: string, privacy: 'anonymous' | 'nominative') => {
+    const id = await creerDecision(db, qui, {
+      p_title: `Lot 6 ${systeme}`, p_subject: 'options', p_vote_system: systeme, p_privacy: privacy,
+      p_versions: JSON.stringify([{ title: 'V1', options: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] }]),
+      p_deadline: enJours(7), p_auto_close_when_all_voted: false,
+    })
+    const v = await derniereVersion(db, id)
+    const o = (await db.query<{ id: string }>(`select id from public.decision_options where version_id = $1 order by position`, [v])).rows.map((r) => r.id)
+    return { id, v, o }
+  }
+  const bulletin = (systeme: string, o: string[]) =>
+    systeme === 'majority_judgment' ? { mentions: { [o[0]]: 5, [o[1]]: 2, [o[2]]: 0 } } : { ranking: [o[0], o[1], o[2]] }
+  const voterAnon = (uid: string, d: { id: string; v: string; o: string[] }, systeme: string) =>
+    sous(db, auth(uid), `select public.cast_anonymous_ballot($1, $2, $3::jsonb)`, [d.id, d.v, JSON.stringify(bulletin(systeme, d.o))])
+
+  beforeAll(async () => {
+    db = await chaine(MIGRATIONS)
+    await db.exec(`insert into public.bands (id, slug, name) values ('${DEMO}', 'demo', 'Démo')`)
+    await membres(db, DEMO)
+    bb = (await db.query<{ id: string }>(`select id::text from public.bands where slug = '${BB_SLUG}'`)).rows[0].id
+    await db.exec(`
+      insert into public.app_users (band_id, email, name, role, is_active) values
+        ('${bb}', '${MB.a}', 'BB A', 'admin', true), ('${bb}', '${MB.b}', 'BB B', 'member', true), ('${bb}', '${MB.c}', 'BB C', 'member', true);
+      insert into auth.users (id, email, email_confirmed_at) values
+        ('${BB.a}', '${MB.a}', now()), ('${BB.b}', '${MB.b}', now()), ('${BB.c}', '${MB.c}', now());
+      insert into public.app_user_identities (auth_uid, email) values
+        ('${BB.a}', '${MB.a}'), ('${BB.b}', '${MB.b}'), ('${BB.c}', '${MB.c}')
+      on conflict (auth_uid) do nothing;`)
+  }, 180_000)
+  afterAll(() => db?.close())
+
+  for (const systeme of SYSTEMES_LOT6) {
+    it(`anonyme ${systeme} : compteurs, bulletins, non-votants et résultat restent dans le groupe de la décision`, async () => {
+      const demo = await lot6(auth(U.admin), systeme, 'anonymous')
+      const bbd = await lot6(auth(BB.a), systeme, 'anonymous')
+      expect(await bandDe('private.decision_anonymous_tallies', 'decision_id = $1', [demo.id])).toEqual([DEMO])
+      expect(await bandDe('private.decision_anonymous_tallies', 'decision_id = $1', [bbd.id])).toEqual([bb])
+      for (const uid of [U.membre, U.votant2, U.votant3]) await voterAnon(uid, demo, systeme)
+      for (const uid of [BB.a, BB.b, BB.c]) await voterAnon(uid, bbd, systeme)
+      // Un membre de Démo ne vote pas sur une décision de Barely Blue : introuvable, sans trace.
+      await expect(voterAnon(U.admin, bbd, systeme)).rejects.toThrow(/^decision_not_found$/)
+      const participations = await db.query<{ n: number }>(`select count(*)::int as n from public.decision_participations where decision_id = $1`, [bbd.id])
+      expect(participations.rows[0].n).toBe(3)
+
+      await sous(db, auth(U.admin), `select public.close_decision($1)`, [demo.id])
+      await sous(db, auth(BB.a), `select public.close_decision($1)`, [bbd.id])
+      // Démo : 4 membres actifs, 3 votants ; Barely Blue : 3 et 3. Les membres de
+      // l'autre groupe ne comptent ni comme actifs ni comme non-votants.
+      for (const [d, band, actifs, nonVotants] of [[demo, DEMO, 4, 1], [bbd, bb, 3, 0]] as const) {
+        const r = await db.query<{ b: string; verdict: string; votants: number; actifs: number; non_votants: number }>(`
+          select band_id::text as b, verdict::text, voters_count as votants, active_members_count as actifs, non_voters_count as non_votants
+            from public.decision_results where decision_id = $1`, [d.id])
+        expect(r.rows).toEqual([{ b: band, verdict: 'selected', votants: 3, actifs, non_votants: nonVotants }])
+        const k = await db.query<{ n: number }>(`select count(*)::int as n from private.decision_anonymous_tallies where decision_id = $1`, [d.id])
+        expect(k.rows[0].n).toBe(0)
+      }
+    }, 120_000)
+  }
+
+  it('decision_voters et decision_ballots_hidden : rien sur une décision d’un autre groupe (G9)', async () => {
+    const nomi = await lot6(auth(BB.a), 'ranking', 'nominative')
+    for (const uid of [BB.b, BB.c]) {
+      await sous(db, auth(uid), `select public.cast_decision_ballot($1, $2, $3::jsonb)`, [nomi.id, nomi.v, JSON.stringify({ ranking: nomi.o })])
+    }
+    const ouverte = await creerDecision(db, auth(BB.a), {
+      p_title: 'Pour / Contre', p_subject: 'question', p_vote_system: 'approve_reject', p_privacy: 'nominative',
+      p_versions: JSON.stringify([{ title: 'V1' }]), p_deadline: enJours(7), p_auto_close_when_all_voted: false,
+    })
+    // Dans son groupe : qui a voté, et des bulletins lisibles sur une décision nominative ouverte hors lot 6.
+    expect(await sous(db, auth(BB.a), 'select voter_email from public.decision_voters($1)', [nomi.id])).toEqual([
+      { voter_email: MB.b },
+      { voter_email: MB.c },
+    ])
+    expect(await sous(db, auth(BB.a), 'select public.decision_ballots_hidden($1) as h', [ouverte])).toEqual([{ h: false }])
+    // Depuis Démo : aucun votant, bulletins masqués, comme pour un identifiant inexistant.
+    expect(await sous(db, auth(U.admin), 'select voter_email from public.decision_voters($1)', [nomi.id])).toEqual([])
+    expect(await sous(db, auth(U.admin), 'select public.decision_ballots_hidden($1) as h', [ouverte])).toEqual([{ h: true }])
+    // service_role n'a pas de groupe (G1) : aucun votant.
+    expect(await sous(db, { role: 'service_role' }, 'select voter_email from public.decision_voters($1)', [nomi.id])).toEqual([])
+  }, 120_000)
+
+  it('retour arrière de 20261230160000 seule : empreinte d’avant, puis la migration se rejoue', async () => {
+    const sans = await chaine(MIGRATIONS.filter((f) => f !== LOT6))
+    const avec = await chaine(MIGRATIONS)
+    try {
+      const e = await empreinte(avec)
+      await avec.exec(ROLLBACK_LOT6)
+      expect(await empreinte(avec)).toBe(await empreinte(sans))
+      await avec.exec(read(`supabase/migrations/${LOT6}`))
+      expect(await empreinte(avec)).toBe(e)
+    } finally {
+      await sans.close()
+      await avec.close()
+    }
+  }, 180_000)
 })

@@ -1,12 +1,14 @@
--- Retour arrière de 20261230120000_multi_groupe_base et de
--- 20261230140000_multi_groupe_conditions_t (BAR-1168).
+-- Retour arrière de 20261230120000_multi_groupe_base, de
+-- 20261230140000_multi_groupe_conditions_t et de
+-- 20261230160000_multi_groupe_lot6 (BAR-1168).
 --
--- Remet le schéma d'avant le multi-groupe (empreinte identique), que la seconde
--- migration ait été appliquée ou non : fonctions dans leur dernière définition
--- antérieure, clés étrangères et unicités d'origine ; politiques band_isolation,
--- déclencheurs d'immuabilité (aa_band_id_immutable, ou band_id_immuable de la
--- première migration seule), current_band_id(), band_public_name(), colonnes
--- band_id et table bands retirés.
+-- Remet le schéma d'avant le multi-groupe (empreinte identique), que la deuxième
+-- et la troisième migration aient été appliquées ou non : fonctions dans leur
+-- dernière définition antérieure (lot 6, BAR-877, pour les trois fonctions du
+-- vote anonyme, decision_voters et decision_ballots_hidden), clés étrangères et
+-- unicités d'origine ; politiques band_isolation, déclencheurs d'immuabilité
+-- (aa_band_id_immutable, ou band_id_immuable de la première migration seule),
+-- current_band_id(), band_public_name(), colonnes band_id et table bands retirés.
 --
 -- Refus si un autre groupe que Barely Blue existe : ses lignes ne peuvent pas
 -- revenir dans un schéma à groupe unique. Supprimer d'abord ce groupe et ses
@@ -198,6 +200,14 @@ declare
   v_approve integer;
   v_reject integer;
   v_abstain integer;
+  v_opts jsonb;
+  v_n integer;
+  v_pos integer[];
+  v_counts integer[];
+  i integer;
+  j integer;
+  v_r integer;
+  v_sum integer;
 begin
   select * into v_version
     from public.decision_versions v
@@ -233,6 +243,116 @@ begin
     -- Lot 2 : adopté si Pour > Contre ; égalité = rejet.
     v_verdict := case when v_approve > v_reject then 'adopted' else 'rejected' end;
     v_tally := jsonb_build_object('approve', v_approve, 'reject', v_reject, 'abstain', v_abstain);
+
+  elsif d.vote_system in ('majority_judgment', 'ranking', 'elimination') then
+    -- Lot 6 (L6-4) : cohérence vérifiée avant tout calcul ; sinon rien n'est publié.
+    select coalesce(jsonb_agg(jsonb_build_object('option_id', o.id, 'position', o.position,
+                                                 'label', o.label, 'date_at', o.date_at)
+                              order by o.position), '[]'::jsonb),
+           count(*)::integer,
+           coalesce(array_agg(o.position::integer order by o.position), '{}')
+      into v_opts, v_n, v_pos
+      from public.decision_options o
+     where o.version_id = v_version.id;
+
+    -- (a) Version de 3 à 10 options aux positions 1 à 10 ; lignes exactement
+    --     celles de l'ouverture (nombre et réponses du système).
+    v_ok := v_n between 3 and 10
+            and v_pos[v_n] <= 10
+            and (select count(*) from private.decision_anonymous_tallies k where k.decision_id = d.id)
+                = (select count(*) from private.decision_anonymous_lot6_cells(d.vote_system))
+            and not exists (
+                  select c.slot, c.answer from private.decision_anonymous_lot6_cells(d.vote_system) c
+                  except
+                  select k.slot, k.answer from private.decision_anonymous_tallies k where k.decision_id = d.id);
+
+    -- (b) Tout compteur hors des positions de la version, ou de rang supérieur
+    --     à N, vaut 0 ; aucun ne dépasse V.
+    if v_ok then
+      select coalesce(bool_and(
+               k.n <= v_voters
+               and (k.n = 0
+                    or (k.slot = any (v_pos)
+                        and case split_part(k.answer, '_', 1)
+                              when 'rank' then split_part(k.answer, '_', 2)::integer <= v_n
+                              when 'before' then split_part(k.answer, '_', 2)::integer = any (v_pos)
+                              else true
+                            end))), true)
+        into v_ok
+        from private.decision_anonymous_tallies k
+       where k.decision_id = d.id;
+    end if;
+
+    if v_ok then
+      if d.vote_system = 'majority_judgment' then
+        -- c[option][mention], 6 par option.
+        select array_agg(coalesce(k.n, 0) order by p.ord, m.m)
+          into v_counts
+          from unnest(v_pos) with ordinality p(pos, ord)
+          cross join generate_series(0, 5) m(m)
+          left join private.decision_anonymous_tallies k
+            on k.decision_id = d.id and k.slot = p.pos and k.answer = 'mention_' || m.m;
+        -- (c) Pour chaque option, Σ des 6 compteurs = V.
+        for i in 1 .. v_n loop
+          select sum(x)::integer into v_sum from unnest(v_counts[(i - 1) * 6 + 1 : i * 6]) x;
+          v_ok := v_ok and v_sum = v_voters;
+        end loop;
+
+      elsif d.vote_system = 'ranking' then
+        -- c[option][rang], N par option.
+        select array_agg(coalesce(k.n, 0) order by p.ord, g.rank_no)
+          into v_counts
+          from unnest(v_pos) with ordinality p(pos, ord)
+          cross join generate_series(1, v_n) g(rank_no)
+          left join private.decision_anonymous_tallies k
+            on k.decision_id = d.id and k.slot = p.pos and k.answer = 'rank_' || g.rank_no;
+        -- (c) Pour chaque option, Σ sur les rangs = V ; pour chaque rang, Σ sur les options = V.
+        for i in 1 .. v_n loop
+          select sum(x)::integer into v_sum from unnest(v_counts[(i - 1) * v_n + 1 : i * v_n]) x;
+          v_ok := v_ok and v_sum = v_voters;
+        end loop;
+        for v_r in 1 .. v_n loop
+          v_sum := 0;
+          for i in 1 .. v_n loop
+            v_sum := v_sum + v_counts[(i - 1) * v_n + v_r];
+          end loop;
+          v_ok := v_ok and v_sum = v_voters;
+        end loop;
+
+      else
+        -- d[A][B] = nombre de votants qui placent A avant B (0 si A = B).
+        select array_agg(case when a.ord = b.ord then 0 else coalesce(k.n, 0) end order by a.ord, b.ord)
+          into v_counts
+          from unnest(v_pos) with ordinality a(pos, ord)
+          cross join unnest(v_pos) with ordinality b(pos, ord)
+          left join private.decision_anonymous_tallies k
+            on k.decision_id = d.id and k.slot = a.pos and k.answer = 'before_' || b.pos;
+        -- (c) Pour chaque paire d'options, d(A, B) + d(B, A) = V.
+        for i in 1 .. v_n loop
+          for j in i + 1 .. v_n loop
+            v_ok := v_ok and v_counts[(i - 1) * v_n + j] + v_counts[(j - 1) * v_n + i] = v_voters;
+          end loop;
+        end loop;
+      end if;
+    end if;
+
+    if not coalesce(v_ok, false) then
+      raise exception 'decision_anonymous_tally_inconsistent'
+        using errcode = 'P0001', hint = 'Le décompte est incohérent : rien n''est publié.';
+    end if;
+
+    -- Calcul commun du lot 6 (mêmes clés qu'en nominatif, L6-5) ; Classer :
+    -- 1res places publiées selon L6-10 seulement.
+    if d.vote_system = 'majority_judgment' then
+      select c.verdict, c.tally into v_verdict, v_tally
+        from private.decision_mj_result(v_opts, v_counts, v_voters) c;
+    elsif d.vote_system = 'ranking' then
+      select c.verdict, c.tally into v_verdict, v_tally
+        from private.decision_ranking_result(v_opts, v_counts, v_voters, true) c;
+    else
+      select c.verdict, c.tally into v_verdict, v_tally
+        from private.decision_elimination_result(v_opts, v_counts, v_voters) c;
+    end if;
 
   else
     -- Cohérence : compteurs hors des positions de la version à zéro, aucun
@@ -334,6 +454,7 @@ begin
     end if;
   end if;
 
+  -- K3 : compteurs supprimés à toute clôture (withheld et V = 0 compris).
   delete from private.decision_anonymous_tallies where decision_id = d.id;
 
   update public.decisions set status = 'closed' where id = d.id and status <> 'closed';
@@ -623,6 +744,13 @@ declare
   v_answers text[];
   v_valid boolean := false;
   v_n integer;
+  v_lot6 boolean;
+  v_options integer;
+  v_options_ok boolean;
+  v_rows_expected integer;
+  v_incs_expected integer;
+  v_rows integer;
+  v_incs integer;
 begin
   if not (select public.is_active_user()) then
     raise exception 'decision_vote_not_member'
@@ -660,17 +788,32 @@ begin
       using errcode = 'P0001', hint = 'La décision a changé : rechargez-la avant de voter.';
   end if;
 
-  -- Bulletin : une seule clé, selon le système. Les clés sont comparées en
-  -- texte aux identifiants des options de la version ; les valeurs à un
-  -- ensemble fixe. Aucune conversion du contenu envoyé.
+  -- Bulletin : une seule clé, celle du système (K1 : un bulletin d'un autre
+  -- système, du lot 5 compris, est refusé). Les clés sont comparées en texte aux
+  -- identifiants des options de la version ; les valeurs à un ensemble fixe.
+  -- Aucune conversion du contenu envoyé.
+  v_lot6 := d.vote_system in ('majority_judgment', 'ranking', 'elimination');
   v_key := case d.vote_system
              when 'approve_reject' then 'vote'
              when 'availability' then 'availability'
              when 'choice' then 'options'
              when 'rating' then 'ratings'
+             when 'majority_judgment' then 'mentions'
+             when 'ranking' then 'ranking'
+             when 'elimination' then 'ranking'
            end;
 
+  if v_lot6 then
+    -- B4 : version de 3 à 10 options à libellé, aux positions 1 à 10.
+    select count(*)::integer, coalesce(bool_and(o.position between 1 and 10 and o.label is not null), false)
+      into v_options, v_options_ok
+      from public.decision_options o
+     where o.version_id = v_version_id;
+    v_options_ok := v_options_ok and v_options between 3 and 10;
+  end if;
+
   if v_key is not null
+     and (not v_lot6 or v_options_ok)
      and jsonb_typeof(p_ballot) = 'object'
      and array(select k from jsonb_object_keys(p_ballot) k) = array[v_key] then
     v_inner := p_ballot -> v_key;
@@ -733,10 +876,68 @@ begin
           join public.decision_options o on o.version_id = v_version_id and o.id::text = e.key;
         v_valid := true;
       end if;
+
+    elsif d.vote_system = 'majority_judgment' then
+      -- Une mention par option, pour toutes les options : exactement N clés,
+      -- chacune égale au texte d'un option.id de la version ; valeur dont le
+      -- texte JSON est 0 à 5 (1.0, "1", true et null refusés).
+      if jsonb_typeof(v_inner) = 'object'
+         and (select count(*) from jsonb_object_keys(v_inner)) = v_options
+         and not exists (
+               select 1 from jsonb_each(v_inner) e
+                where jsonb_typeof(e.value) <> 'number'
+                   or e.value::text not in ('0', '1', '2', '3', '4', '5')
+                   or not exists (select 1 from public.decision_options o
+                                   where o.version_id = v_version_id and o.id::text = e.key)) then
+        select array_agg(o.position::smallint order by o.position),
+               array_agg('mention_' || e.value::text order by o.position)
+          into v_slots, v_answers
+          from jsonb_each(v_inner) e
+          join public.decision_options o on o.version_id = v_version_id and o.id::text = e.key;
+        v_rows_expected := 60;
+        v_incs_expected := v_options;
+        v_valid := true;
+      end if;
+
+    else
+      -- Classer et Élimination : permutation de toutes les options (N chaînes
+      -- distinctes, chacune égale au texte d'un option.id de la version).
+      if jsonb_typeof(v_inner) = 'array'
+         and jsonb_array_length(v_inner) = v_options
+         and not exists (select 1 from jsonb_array_elements(v_inner) e where jsonb_typeof(e) <> 'string')
+         and (select count(distinct e) from jsonb_array_elements_text(v_inner) e) = v_options
+         and not exists (
+               select 1 from jsonb_array_elements_text(v_inner) e
+                where not exists (select 1 from public.decision_options o
+                                   where o.version_id = v_version_id and o.id::text = e)) then
+        if d.vote_system = 'ranking' then
+          -- (position, rang)
+          select array_agg(o.position::smallint order by e.ord),
+                 array_agg('rank_' || e.ord::text order by e.ord)
+            into v_slots, v_answers
+            from jsonb_array_elements_text(v_inner) with ordinality e(id, ord)
+            join public.decision_options o on o.version_id = v_version_id and o.id::text = e.id;
+          v_rows_expected := 100;
+          v_incs_expected := v_options;
+        else
+          -- (position A, before_<position B>) pour chaque A placée avant B.
+          select array_agg(a.position::smallint order by x.ord, y.ord),
+                 array_agg('before_' || b.position::text order by x.ord, y.ord)
+            into v_slots, v_answers
+            from jsonb_array_elements_text(v_inner) with ordinality x(id, ord)
+            join jsonb_array_elements_text(v_inner) with ordinality y(id, ord) on y.ord > x.ord
+            join public.decision_options a on a.version_id = v_version_id and a.id::text = x.id
+            join public.decision_options b on b.version_id = v_version_id and b.id::text = y.id;
+          v_rows_expected := 90;
+          v_incs_expected := v_options * (v_options - 1) / 2;
+        end if;
+        v_valid := true;
+      end if;
     end if;
   end if;
 
-  if not v_valid or coalesce(cardinality(v_slots), 0) = 0 then
+  if not v_valid or coalesce(cardinality(v_slots), 0) = 0
+     or (v_lot6 and cardinality(v_slots) <> v_incs_expected) then
     raise exception 'decision_ballot_invalid'
       using errcode = '22023', hint = 'Bulletin invalide.';
   end if;
@@ -750,16 +951,48 @@ begin
       using errcode = 'P0001', hint = 'Participation déjà enregistrée.';
   end if;
 
-  update private.decision_anonymous_tallies k
-     set n = k.n + 1
-    from unnest(v_slots, v_answers) as t(slot, answer)
-   where k.decision_id = d.id
-     and k.slot = t.slot
-     and k.answer = t.answer;
-  get diagnostics v_n = row_count;
-  if v_n <> cardinality(v_slots) then
-    raise exception 'decision_ballot_invalid'
-      using errcode = '22023', hint = 'Bulletin invalide.';
+  if v_lot6 then
+    -- R1 : une seule requête met à jour TOUTES les lignes de la décision
+    -- (n + 1 pour une case du bulletin, n + 0 sinon) : après un bulletin, toutes
+    -- portent le même xmin. K2 : lignes et incréments comptés sur le RETURNING
+    -- de cette requête ; un écart annule tout (participation comprise).
+    with t as (
+      select u.slot, u.answer from unnest(v_slots, v_answers) as u(slot, answer)
+    ),
+    upd as (
+      update private.decision_anonymous_tallies k
+         set n = k.n + x.inc
+        from (
+          select k2.slot, k2.answer,
+                 case when exists (select 1 from t where t.slot = k2.slot and t.answer = k2.answer)
+                      then 1 else 0 end as inc
+            from private.decision_anonymous_tallies k2
+           where k2.decision_id = d.id
+        ) x
+       where k.decision_id = d.id
+         and k.slot = x.slot
+         and k.answer = x.answer
+      returning x.inc
+    )
+    select count(*)::integer, coalesce(sum(upd.inc), 0)::integer
+      into v_rows, v_incs
+      from upd;
+    if v_rows <> v_rows_expected or v_incs <> v_incs_expected then
+      raise exception 'decision_ballot_invalid'
+        using errcode = '22023', hint = 'Bulletin invalide.';
+    end if;
+  else
+    update private.decision_anonymous_tallies k
+       set n = k.n + 1
+      from unnest(v_slots, v_answers) as t(slot, answer)
+     where k.decision_id = d.id
+       and k.slot = t.slot
+       and k.answer = t.answer;
+    get diagnostics v_n = row_count;
+    if v_n <> cardinality(v_slots) then
+      raise exception 'decision_ballot_invalid'
+        using errcode = '22023', hint = 'Bulletin invalide.';
+    end if;
   end if;
 end;
 $$;
@@ -1288,12 +1521,12 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION private.decision_anonymous_open()
- RETURNS trigger
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO ''
-AS $function$
+create or replace function private.decision_anonymous_open()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
 begin
   if new.privacy <> 'anonymous' or (tg_op = 'UPDATE' and old.privacy = 'anonymous') then
     return null;
@@ -1304,34 +1537,78 @@ begin
       using errcode = 'P0001', hint = 'Les compteurs de cette décision existent déjà.';
   end if;
 
-  insert into private.decision_anonymous_tallies (decision_id, slot, answer)
-  select new.id, s.slot, a.answer
-    from (
-      select 0::smallint as slot where new.vote_system = 'approve_reject'
-      union all
-      select g::smallint from generate_series(1, 30) g where new.vote_system <> 'approve_reject'
-    ) s
-    cross join lateral (
-      select x.answer
-        from unnest(case new.vote_system
-                      when 'approve_reject' then array['approve', 'reject', 'abstain']
-                      when 'availability' then array['yes', 'maybe', 'no']
-                      when 'choice' then array['selected']
-                      when 'rating' then array['1', '2', '3', '4', '5']
-                    end) as x(answer)
-    ) a
-   order by s.slot, a.answer;
+  if new.vote_system in ('majority_judgment', 'ranking', 'elimination') then
+    -- Lot 6 : les 10 positions, indépendamment des options (L6-2).
+    insert into private.decision_anonymous_tallies (decision_id, slot, answer)
+    select new.id, c.slot, c.answer
+      from private.decision_anonymous_lot6_cells(new.vote_system) c;
+  else
+    insert into private.decision_anonymous_tallies (decision_id, slot, answer)
+    select new.id, s.slot, a.answer
+      from (
+        select 0::smallint as slot where new.vote_system = 'approve_reject'
+        union all
+        select g::smallint from generate_series(1, 30) g where new.vote_system <> 'approve_reject'
+      ) s
+      cross join lateral (
+        select x.answer
+          from unnest(case new.vote_system
+                        when 'approve_reject' then array['approve', 'reject', 'abstain']
+                        when 'availability' then array['yes', 'maybe', 'no']
+                        when 'choice' then array['selected']
+                        when 'rating' then array['1', '2', '3', '4', '5']
+                      end) as x(answer)
+      ) a
+     order by s.slot, a.answer;
+  end if;
 
   if not found then
     raise exception 'decision_privacy_system_unavailable'
       using errcode = '22023',
-            hint = 'Le vote anonyme existe pour Pour / Contre, Disponibilités, Choisir une option et Noter.';
+            hint = 'Le vote anonyme n''existe pas pour Valider un contenu.';
   end if;
 
   return null;
 end;
-$function$
-;
+$$;
+
+-- 20261230160000_multi_groupe_lot6 : les deux fonctions exposées du lot 6
+-- reprennent leur version du lot 6 (20261225020100).
+create or replace function public.decision_ballots_hidden(p_decision_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select not exists (
+    select 1 from public.decisions d
+     where d.id = p_decision_id
+       and (select public.is_active_user())
+       and (d.status <> 'draft' or d.created_by = (select auth.uid()))
+       and not (d.vote_system in ('majority_judgment', 'ranking', 'elimination')
+                and d.status <> 'closed'));
+$$;
+
+create or replace function public.decision_voters(p_decision_id uuid)
+returns table (voter_email text)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select vo.voter_email
+    from public.decisions d
+    join public.decision_votes vo
+      on vo.decision_id = d.id
+     and vo.version_id = public.decision_latest_version_id(d.id)
+   where d.id = p_decision_id
+     and (select public.is_active_user())
+     and (d.status <> 'draft' or d.created_by = (select auth.uid()))
+     and vo.voter_email is not null
+     and (d.vote_system = 'approve_reject' or public.decision_ballot_nonempty(vo.choice))
+   order by vo.voter_email;
+$$;
 
 -- Anciennes signatures (sans groupe) recréées, nouvelles retirées.
 create or replace function public.decision_element_content_changed(
