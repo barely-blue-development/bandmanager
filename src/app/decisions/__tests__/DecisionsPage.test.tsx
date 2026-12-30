@@ -279,6 +279,35 @@ describe('DecisionsPage — badge des décisions sans gabarit (BAR-198)', () => 
   })
 })
 
+describe('DecisionsPage — pastille du système, plus « Oui / Non » (BAR-807)', () => {
+  beforeEach(() => {
+    listAllDecisionParticipations.mockReset().mockResolvedValue([])
+  })
+
+  it('sujet « Oui / Non » : chaque carte porte son système ; Pour / Contre garde « Oui / Non », « Anonyme » reste', async () => {
+    // `decision()` : gabarit `binary`, sujet `question`, comme une décision créée avec le sujet « Oui / Non ».
+    listDecisions.mockResolvedValue([
+      decision('a', 'Affiche du concert'),
+      { ...decision('o', 'Morceau d’ouverture'), vote_system: 'choice' },
+      { ...decision('n', 'Visuels de l’affiche'), vote_system: 'rating' },
+      { ...decision('m', 'Salle de la release'), vote_system: 'majority_judgment' },
+      { ...decision('r', 'Ordre du rappel'), vote_system: 'ranking' },
+      { ...decision('e', 'Nom de l’album'), vote_system: 'elimination', privacy: 'anonymous' },
+    ])
+    renderPage()
+    await screen.findByRole('link', { name: /Nom de l’album/ })
+    const kindOf = (title: string) => within(screen.getByRole('link', { name: new RegExp(title) })).getByTestId('decision-kind')
+    expect(kindOf('Affiche du concert')).toHaveTextContent(/^Oui \/ Non$/)
+    expect(kindOf('Morceau d’ouverture')).toHaveTextContent(/^Choisir une option$/)
+    expect(kindOf('Visuels de l’affiche')).toHaveTextContent(/^Noter$/)
+    expect(kindOf('Salle de la release')).toHaveTextContent(/^Mentions$/)
+    expect(kindOf('Ordre du rappel')).toHaveTextContent(/^Classer$/)
+    expect(kindOf('Nom de l’album')).toHaveTextContent(/^Élimination$/)
+    expect(screen.getByRole('link', { name: /Nom de l’album/ })).toHaveTextContent('Anonyme')
+    expect(screen.getAllByTestId('decision-kind').filter((badge) => badge.textContent === 'Oui / Non')).toHaveLength(1)
+  })
+})
+
 describe('DecisionsPage — vote anonyme (BAR-413)', () => {
   const anonyme = (id: string, title: string, status: Decision['status'] = 'open'): Decision => ({
     ...decision(id, title, status),
