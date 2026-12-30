@@ -35,6 +35,10 @@ const FICHIER = '20261230200000_multi_groupe_fonctions_support.sql'
 const ROLLBACK = read('supabase/rollback/20261230200000_multi_groupe_fonctions_support_rollback.sql')
 const CORRECTIF = '20261230230000_creer_groupe_refus_sans_erreur.sql'
 const ROLLBACK_CORRECTIF = read('supabase/rollback/20261230230000_creer_groupe_refus_sans_erreur_rollback.sql')
+// BAR-1316 : redéfinit supprimer_groupe (rapprochement exact des comptes) ; son
+// retour arrière passe avant ceux de BAR-1193 (ordre inverse des migrations).
+const BAR1316 = '20261230235000_app_users_adresse_normalisee.sql'
+const ROLLBACK_BAR1316 = read('supabase/rollback/20261230235000_app_users_adresse_normalisee_rollback.sql')
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 
 const SCHEMAS_PLATEFORME = ['pg_catalog', 'information_schema', 'pg_toast', 'auth', 'extensions', 'storage', 'realtime', 'vault', 'graphql', 'graphql_public', 'net', 'cron', 'supabase_functions', 'pgsodium', 'pgsodium_masks', 'supabase_migrations']
@@ -928,12 +932,14 @@ describe('BAR-1193 : retour arrière', () => {
 
   it('le retour arrière du correctif rend exactement le schéma de 20261230200000, puis le correctif se rejoue', async () => {
     const avec = await nouvelleBase()
-    const sans = await nouvelleBase({ sauf: [CORRECTIF] })
+    const sans = await nouvelleBase({ sauf: [CORRECTIF, BAR1316] })
     try {
       const apres = await empreinteSchema(avec)
+      await avec.exec(ROLLBACK_BAR1316)
       await avec.exec(ROLLBACK_CORRECTIF)
       expect(await empreinteSchema(avec)).toEqual(await empreinteSchema(sans))
       await avec.exec(read(`supabase/migrations/${CORRECTIF}`))
+      await avec.exec(read(`supabase/migrations/${BAR1316}`))
       expect(await empreinteSchema(avec)).toEqual(apres)
     } finally {
       await avec.close()
@@ -943,13 +949,15 @@ describe('BAR-1193 : retour arrière', () => {
 
   it('le retour arrière de 20261230200000, appliqué après le correctif, rend le schéma d’avant les fonctions de support, puis les deux migrations se rejouent', async () => {
     const avec = await nouvelleBase()
-    const sans = await nouvelleBase({ sauf: [FICHIER, CORRECTIF] })
+    const sans = await nouvelleBase({ sauf: [FICHIER, CORRECTIF, BAR1316] })
     try {
       const apres = await empreinteSchema(avec)
+      await avec.exec(ROLLBACK_BAR1316)
       await avec.exec(ROLLBACK)
       expect(await empreinteSchema(avec)).toEqual(await empreinteSchema(sans))
       await avec.exec(read(`supabase/migrations/${FICHIER}`))
       await avec.exec(read(`supabase/migrations/${CORRECTIF}`))
+      await avec.exec(read(`supabase/migrations/${BAR1316}`))
       expect(await empreinteSchema(avec)).toEqual(apres)
     } finally {
       await avec.close()

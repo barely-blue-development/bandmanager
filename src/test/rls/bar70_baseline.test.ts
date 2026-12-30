@@ -171,16 +171,23 @@ const PROD_04_12 = {
 // (BAR-1172), pas encore dans dev : son empreinte relevée le 30/12/2026
 // (total e989341ba2345254078f638242613432) est exactement celle du rejeu de ce
 // dossier + 20261230180000.
+// Puis 20261230235000_app_users_adresse_normalisee (BAR-1316, revue Charles
+// BAR-1315) : contrainte app_users_email_normalisee et supprimer_groupe à
+// rapprochement exact ; seules « contraintes » et « fonctions » changent ; total
+// 951e2892e43c55f430f0b7900d527bbf (rejeu PGlite). Appliquée sur la base de test
+// le 30/12/2026 à la même version (CLI) : empreinte relevée
+// dcd0e5fd9ddf5a229542b0061f9af47c (1426 objets), exactement celle du rejeu de
+// ce dossier + 20261230180000, sur les 8 composantes.
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
-  contraintes: '9de857a480cf5a5ee611b1d0940fed99',
-  fonctions: '2dc10c08dc2cebd33d68996843f636a5',
+  contraintes: 'ac28a717704a14c75840fefa7f0097a6',
+  fonctions: '62d61c0bf7865b4fcd953a68a480054a',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
   triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'f3860cf34c1b99937058450a2843d3e8',
+  total: '951e2892e43c55f430f0b7900d527bbf',
 }
 
 async function baseVierge() {
