@@ -755,14 +755,14 @@ describe('DecisionDetailPage — Mentions, Classer, Élimination (lot 6, BAR-879
       await waitFor(() => expect(addDecisionVersion).toHaveBeenCalledTimes(1))
     }
 
-    it('participation inconnue : « Les votes éventuels ont été remis à zéro. », sans affirmer qu’il y en a eu', async () => {
+    it('participation inconnue : « Votes éventuels remis à zéro. », sans affirmer qu’il y en a eu', async () => {
       listDecisionVoters.mockRejectedValue(new Error('rpc decision_voters: 500'))
       await renderPage()
       await publishVersion3({ confirmReset: true })
       await waitFor(() =>
         expect(toast).toHaveBeenCalledWith({
           title: 'Version 3 publiée',
-          description: 'Les votes éventuels ont été remis à zéro.',
+          description: 'Votes éventuels remis à zéro.',
         })
       )
       expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ description: 'Votes remis à zéro.' }))

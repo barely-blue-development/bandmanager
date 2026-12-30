@@ -500,10 +500,11 @@ export default function DecisionDetailPage() {
       toast({
         title: `Version ${newVersion.version_number} publiée`,
         // Nombre inconnu (BAR-940) : la fenêtre a prévenu sans affirmer qu'il y avait des votes
-        // (« Des votes ont peut-être déjà été enregistrés », BAR-941) ; le toast non plus (BAR-1001).
+        // (« Des votes ont peut-être déjà été enregistrés », BAR-941) ; le toast non plus, sur le
+        // modèle du cas connu (texte de Zoé, BAR-1293).
         description:
           currentVoteCount === null
-            ? 'Les votes éventuels ont été remis à zéro.'
+            ? 'Votes éventuels remis à zéro.'
             : currentVoteCount > 0
               ? 'Votes remis à zéro.'
               : undefined,
