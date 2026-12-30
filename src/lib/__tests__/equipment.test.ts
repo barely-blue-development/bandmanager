@@ -18,6 +18,7 @@ function row(id: string, is_active: boolean | null): Equipment {
   return {
     id,
     name: id,
+    band_id: 'b1',
     description: null,
     category: 'amplification',
     owner_type: 'shared',

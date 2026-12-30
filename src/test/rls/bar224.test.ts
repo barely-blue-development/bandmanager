@@ -15,8 +15,17 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const MIGRATION = '20261216120000_decisions_revision_drive.sql'
 const RB = read('supabase/rollback/20261216120000_decisions_revision_drive_rollback.sql')
+// BAR-1168 : les fonctions de révision Drive prennent le groupe en premier
+// paramètre (drive-media le déduit du JWT, BAR-1172) ; les jeux de données de ce
+// fichier sont ceux de Barely Blue (un_groupe.sql).
+const BB = `(select id from public.bands where slug = 'barely-blue')`
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
   .sort()
@@ -63,7 +72,7 @@ async function observer(
   await db.exec('set role service_role')
   try {
     return (
-      await db.query<{ v: number }>(`select public.drive_media_record_revisions($1::jsonb) as v`, [
+      await db.query<{ v: number }>(`select public.drive_media_record_revisions(${BB}, $1::jsonb) as v`, [
         JSON.stringify(items),
       ])
     ).rows[0].v
@@ -170,6 +179,7 @@ async function base() {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of MIGRATIONS) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(MEMBRES)
   return db
 }
@@ -192,7 +202,7 @@ describe('BAR-224 : la révision vient du serveur, jamais du client', () => {
         /permission denied/
       )
       await refus(
-        db.query(`select public.drive_media_record_revisions($1::jsonb)`, [
+        db.query(`select public.drive_media_record_revisions(${BB}, $1::jsonb)`, [
           JSON.stringify([{ id: f, revision: 'h:faux' }]),
         ]),
         /permission denied/
@@ -200,7 +210,7 @@ describe('BAR-224 : la révision vient du serveur, jamais du client', () => {
     })
     await as(db, U_AUTEUR, () =>
       refus(
-        db.query(`select public.decision_element_content_changed($1, null, now())`, [f]),
+        db.query(`select public.decision_element_content_changed(${BB}, $1, null, now())`, [f]),
         /permission denied/
       )
     )
@@ -423,8 +433,8 @@ describe('BAR-224 : contenu modifié pendant la validation', () => {
     const legacy = await val<string>(
       db,
       `select public.decision_element_fingerprint(row(gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 'media', 1,
-         null, null, null, 'photo', 'post', 'https://example.org/a.jpg', null, null, null, null, null, null, '', now(), null)
-         ::public.decision_elements) as v`
+         null, null, null, 'photo', 'post', 'https://example.org/a.jpg', null, null, null, null, null, null, '', now(), null,
+         ${BB})::public.decision_elements) as v` // BAR-1168 : band_id, dernière colonne de la ligne
     )
     const attendu = await val<string>(
       db,
@@ -441,6 +451,7 @@ describe('BAR-224 : retour arrière', () => {
       const f = fichier()
       await observer(db, [{ id: f, revision: 'h:a' }])
       const { d } = await v1Validee(db, f)
+      await db.exec(ROLLBACK_MULTI_GROUPE)
       await db.exec(RB)
       expect(await val<boolean>(db, `select to_regclass('public.drive_file_revisions') is null as v`)).toBe(
         true

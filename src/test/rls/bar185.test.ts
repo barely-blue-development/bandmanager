@@ -16,6 +16,11 @@ import { messageErreurDecision } from '@/lib/decision-errors'
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8')
 const SHELL = read('supabase/tests/harness/supabase_shell.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 const MIGRATION = '20261212160000_decisions_votant_par_email.sql'
 const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
   .filter((f) => f.endsWith('.sql'))
@@ -64,6 +69,7 @@ async function base() {
   const d = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await d.exec(SHELL)
   for (const f of MIGRATIONS) await d.exec(read(`supabase/migrations/${f}`))
+  await d.exec(UN_GROUPE)
   await d.exec(MEMBRES)
   db = d
   return d
@@ -218,6 +224,7 @@ describe('BAR-185 : retour arrière', () => {
         `select count(*)::int as v from information_schema.columns
           where table_name = 'decision_current_votes' and column_name = 'voter_email'`,
       )
+    await d.exec(ROLLBACK_MULTI_GROUPE)
     await d.exec(ROLLBACK)
     expect(await colonne()).toBe(0)
     expect(await as(d, U_B, () => val<number>(d, `select count(*)::int as v from public.decision_current_votes`))).toBe(1)
