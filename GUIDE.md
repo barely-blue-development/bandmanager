@@ -244,14 +244,14 @@ Affiche <promise>PHASE_3_COMPLETE</promise> quand terminé." --max-iterations 40
 /ralph-loop "Implémente la Phase 3B de TASKS.md (Gestion du Matériel). Lis REQUIREMENTS.md MODULE 11.
 
 Tâches:
-- Migration tables equipment et concert_equipment avec Supabase MCP
+- Migration tables equipment et concert_equipment (fichier dans supabase/migrations/, appliqué avec supabase db push --linked)
 - Page inventaire matériel (Mon matériel / Matériel du groupe / Chez moi)
 - Formulaire matériel (personnel/partagé)
 - Page détails matériel
 - Vue 'Qui a quoi chez soi' (répartition)
 - RLS policies (personnel modifiable par propriétaire, partagé par admins)
 
-Mobile-first. Tests obligatoires. Utilise mcp__supabase-mcp pour les migrations.
+Mobile-first. Tests obligatoires. Migrations par la CLI uniquement (supabase migration new, puis supabase db push --linked --dry-run et supabase db push --linked) ; MCP Supabase en lecture seule.
 
 Affiche <promise>PHASE_3B_COMPLETE</promise> quand terminé." --max-iterations 30 --completion-promise "PHASE_3B_COMPLETE"
 ```
@@ -805,7 +805,7 @@ npm run build
 # Reset DB locale
 npm run supabase:reset
 
-# Ou recréer migration
+# Ou corriger par une nouvelle migration (jamais en SQL direct, BAR-1153)
 npx supabase migration new fix_schema
 ```
 
@@ -875,8 +875,7 @@ Ralph Loop **DOIT** utiliser les MCP servers connectés pour interagir avec les 
 
 | Tâche | MCP à utiliser | Au lieu de |
 |-------|----------------|------------|
-| Migrations Supabase | `mcp__supabase-mcp__apply_migration` | `npx supabase migration` |
-| Requêtes SQL | `mcp__supabase-mcp__execute_sql` | `psql` ou scripts SQL manuels |
+| Requêtes SQL de **lecture** (diagnostic, empreinte) | `mcp__supabase-mcp__execute_sql` | `psql` ou scripts SQL manuels |
 | Créer une PR | `mcp__github-mcp__create_pull_request` | `gh pr create` |
 | Gérer les issues | `mcp__github-mcp__create_issue` | `gh issue create` |
 | Déployer sur GCP | `mcp__gcloud-mcp__run_gcloud_command` | `gcloud` directement |
@@ -885,11 +884,18 @@ Ralph Loop **DOIT** utiliser les MCP servers connectés pour interagir avec les 
 
 #### MCP Supabase - Utilisation Détaillée
 
-```
-# Appliquer une migration (DDL)
-mcp__supabase-mcp__apply_migration(name: "create_users_table", query: "CREATE TABLE...")
+**Le MCP Supabase sert à lire, jamais à modifier une base (BAR-1153)**, sur la base de test comme en prod :
+- `execute_sql` (MCP ou Composio) en **lecture seule** : diagnostic, contrôles, empreinte du schéma. Jamais de DDL, de DML ni d'écriture dans l'historique des migrations par cette voie.
+- **Plus d'`apply_migration` MCP** : il enregistre sa propre version et désaligne l'historique.
+- Toute modification de base = un fichier `supabase/migrations/YYYYMMDDHHMMSS_nom.sql` (créé avec `npx supabase migration new <nom>` ou à la main, horodatage unique), relu en PR, puis appliqué avec la CLI depuis un dossier lié au bon projet : `supabase db push --linked --dry-run`, puis `supabase db push --linked`. Base de test d'abord, prod ensuite (procédure : `CLAUDE.md`, « Migration history »).
+- Un retour arrière = une **nouvelle migration qui annule**. Un historique faux (SQL inchangé) se corrige avec `supabase migration repair --linked` : autorisé sur la base de test ; en prod, seulement sur décision écrite de Hugo sur la tâche, `--dry-run` collé avant et après.
+- **Pas de SQL direct destructif** (`DROP`, `DELETE`, `TRUNCATE`, `UPDATE` sans `WHERE`) : Supabase ouvrirait une carte de confirmation à l'utilisateur et le travail resterait bloqué. Si un cas ne peut vraiment se faire qu'ainsi : l'écrire sur la tâche avec la raison, demander à Tom, regrouper le tout en une seule carte, ouverte seulement après sa réponse.
 
-# Exécuter une requête (DML)
+```
+# Créer une migration (puis la remplir, la relire en PR et l'appliquer avec supabase db push --linked)
+npx supabase migration new create_users_table
+
+# Exécuter une requête de lecture
 mcp__supabase-mcp__execute_sql(query: "SELECT * FROM users")
 
 # Consulter la documentation Supabase
@@ -931,7 +937,7 @@ mcp__gcloud-mcp__run_gcloud_command(args: ["run", "services", "list"])
 # GitHub MCP (pour PRs, issues)
 npm install -g @modelcontextprotocol/server-github
 
-# Supabase MCP (pour DB, migrations)
+# Supabase MCP (lecture : requêtes, advisors, types — pas les migrations)
 npm install -g @modelcontextprotocol/server-supabase
 
 # Google MCP (pour Drive, Gmail, Maps)
