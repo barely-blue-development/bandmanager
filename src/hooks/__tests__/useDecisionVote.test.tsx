@@ -16,9 +16,22 @@ vi.mock('@/lib/decisions', async (importOriginal) => {
   }
 })
 
-vi.mock('@/hooks/use-toast', () => ({ toast: (...args: unknown[]) => toastSpy(...args) }))
+// Appels enregistrés, et vraies notifications derrière : les tests « fiche quittée » (BAR-1014)
+// montent le `<Toaster />` de l'app pour vérifier laquelle se ferme.
+vi.mock('@/hooks/use-toast', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/hooks/use-toast')>()
+  return {
+    ...actual,
+    toast: (...args: Parameters<typeof actual.toast>) => {
+      toastSpy(...args)
+      return actual.toast(...args)
+    },
+  }
+})
 
+import { toast } from '@/hooks/use-toast'
 import { useDecisionVote } from '@/hooks/useDecisionVote'
+import { Toaster } from '@/components/ui/toaster'
 import { VoteCard } from '@/app/decisions/[id]/VoteCard'
 import type { DecisionVoteValue } from '@/lib/decisions'
 
@@ -224,6 +237,87 @@ describe('useDecisionVote', () => {
       await first
     })
     expect(result.current.vote).toBe('approve')
+  })
+})
+
+// BAR-1014 : la notification est globale (`<Toaster />` d'App.tsx), mais « Annuler » ne vaut que
+// sur la fiche où le vote a été retiré (BAR-112). Radix retire du DOM une notification fermée.
+describe('useDecisionVote — fiche quittée (BAR-1014)', () => {
+  const shownToast = () => screen.queryByTestId('toast')
+
+  it('quitter la fiche ferme « Vote retiré », et « Annuler » touché pendant la fermeture n’écrit plus rien', async () => {
+    render(<Toaster />)
+    const { result, unmount, onChanged } = setup('approve')
+    await act(() => result.current.remove())
+    const removed = lastToast()
+    expect(shownToast()).toHaveTextContent('Vote retiré')
+    toastSpy.mockClear()
+    onChanged.mockClear()
+
+    // « Retour aux décisions » : la fiche se démonte.
+    unmount()
+    expect(shownToast()).not.toBeInTheDocument()
+
+    // Au téléphone, le bouton reste touchable pendant l'animation de fermeture.
+    await act(async () => {
+      removed.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).not.toHaveBeenCalled()
+    expect(toastSpy).not.toHaveBeenCalled()
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
+  it('ne ferme que sa notification : celle affichée depuis, par la fiche ou un autre écran, reste', async () => {
+    render(<Toaster />)
+    const { result, unmount } = setup('approve')
+    await act(() => result.current.remove())
+    act(() => {
+      toast({ title: 'Commentaire supprimé' })
+    })
+    expect(shownToast()).toHaveTextContent('Commentaire supprimé')
+
+    unmount()
+    expect(shownToast()).toHaveTextContent('Commentaire supprimé')
+  })
+
+  it('la fiche affiche une autre décision : « Vote retiré » se ferme, son « Annuler » n’écrit plus rien', async () => {
+    render(<Toaster />)
+    const { result, rerender } = renderHook(
+      ({ decisionId }: { decisionId: string }) =>
+        useDecisionVote({ decisionId, userId: 'u1', versionId: 'v1', currentVote: 'approve' }),
+      { initialProps: { decisionId: 'd1' } }
+    )
+    await act(() => result.current.remove())
+    const removed = lastToast()
+
+    rerender({ decisionId: 'd2' })
+    expect(shownToast()).not.toBeInTheDocument()
+
+    await act(async () => {
+      removed.action!.props.onClick()
+    })
+    expect(upsertDecisionVote).not.toHaveBeenCalled()
+  })
+
+  it('fiche quittée pendant l’envoi du retrait : « Vote retiré » s’affiche, sans « Annuler »', async () => {
+    let resolve!: () => void
+    deleteDecisionVote.mockImplementationOnce(() => new Promise<void>((r) => (resolve = r)))
+    render(<Toaster />)
+    const { result, unmount } = setup('approve')
+    let removal!: Promise<void>
+    act(() => {
+      removal = result.current.remove()
+    })
+
+    unmount()
+    await act(async () => {
+      resolve()
+      await removal
+    })
+    expect(lastToast().title).toBe('Vote retiré')
+    expect(lastToast().action).toBeUndefined()
+    expect(shownToast()).toHaveTextContent('Vote retiré')
+    expect(screen.queryByRole('button', { name: 'Annuler' })).not.toBeInTheDocument()
   })
 })
 

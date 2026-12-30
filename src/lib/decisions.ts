@@ -1,6 +1,13 @@
 import { supabase } from '@/lib/supabase'
 import { isE2EMode } from '@/lib/e2e'
-import { e2eAddVersion, e2eCloseAnonymous, e2eCreateDecision, e2eRetractVote, readE2EDecisions } from '@/lib/e2e-decisions'
+import {
+  e2eAddVersion,
+  e2eCastNominativeVote,
+  e2eCloseAnonymous,
+  e2eCreateDecision,
+  e2eRetractVote,
+  readE2EDecisions,
+} from '@/lib/e2e-decisions'
 import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
@@ -141,8 +148,13 @@ export interface DecisionVote {
    * membre et par version, quel que soit le compte. Null : ancien membre sans identité.
    */
   voter_email: string | null
-  vote: DecisionVoteValue
-  /** Choix des systèmes futurs (lot 3) ; null pour approve_reject. */
+  /**
+   * Pour / Contre / Abstention : `approve_reject` seulement. Toujours null pour un bulletin
+   * (cast_decision_ballot), dont le choix est dans `choice` : pour savoir si quelqu'un a voté,
+   * tester la présence de la ligne, jamais cette valeur (BAR-954).
+   */
+  vote: DecisionVoteValue | null
+  /** Choix des systèmes à bulletin (lot 3) ; null pour approve_reject. */
   choice: Json | null
   created_at: string
   updated_at: string
@@ -466,7 +478,7 @@ export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
  * Le votant est l'utilisateur connecté (auth.uid()) : `_userId` n'est plus envoyé.
  * `versionId` (la version affichée) est obligatoire : null est refusé par la base
  * (decision_version_required). Codes de refus : voir DECISION_VOTE_REFUS
- * (decision-errors.ts).
+ * (decision-errors.ts). En `?__e2e`, le vote va dans le harnais (BAR-1003).
  */
 export async function upsertDecisionVote(
   decisionId: string,
@@ -474,6 +486,7 @@ export async function upsertDecisionVote(
   vote: DecisionVoteValue,
   versionId: string | null
 ): Promise<void> {
+  if (isE2EMode()) return e2eCastNominativeVote(decisionId, versionId as string, vote)
   const { error } = await supabase.rpc('cast_decision_vote', {
     p_decision_id: decisionId,
     p_vote: vote,

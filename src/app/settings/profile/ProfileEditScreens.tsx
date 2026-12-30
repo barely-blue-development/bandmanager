@@ -2,13 +2,13 @@
 // chaque écran remplace la page, sans feuille ni modale. Succès : retour au profil + « Enregistré ».
 import { EditScreen } from './profile-ui'
 import { InstrumentsForm, NameForm, PhoneForm } from './ProfileForms'
-import { useReturnToProfile, useScrollToTopOnMount } from './profile-return'
+import { useReturnToProfile, useScrollToTopOnMount, type ProfileRowKey } from './profile-return'
 import { showSavedToast } from './profile-toasts'
 
 const NBSP = '\u00a0'
 
-function useBackWithSavedToast() {
-  const returnToProfile = useReturnToProfile()
+function useBackWithSavedToast(row: ProfileRowKey) {
+  const returnToProfile = useReturnToProfile(row)
   return () => {
     returnToProfile()
     showSavedToast()
@@ -18,7 +18,7 @@ function useBackWithSavedToast() {
 /** Écrans 07 et 08. */
 export function ProfileNameScreen() {
   useScrollToTopOnMount()
-  const onSaved = useBackWithSavedToast()
+  const onSaved = useBackWithSavedToast('name')
   return (
     <EditScreen
       title="Nom affiché"
@@ -32,7 +32,7 @@ export function ProfileNameScreen() {
 /** Écrans 09 et 10. */
 export function ProfileInstrumentsScreen() {
   useScrollToTopOnMount()
-  const onSaved = useBackWithSavedToast()
+  const onSaved = useBackWithSavedToast('instruments')
   return (
     <EditScreen title="Instrument(s)" description="Choisissez tout ce que vous faites dans le groupe.">
       <InstrumentsForm layout="screen" onSaved={onSaved} />
@@ -43,7 +43,7 @@ export function ProfileInstrumentsScreen() {
 /** Écrans 11 et 12. */
 export function ProfilePhoneScreen() {
   useScrollToTopOnMount()
-  const onSaved = useBackWithSavedToast()
+  const onSaved = useBackWithSavedToast('phone')
   return (
     <EditScreen title="Téléphone" description="Facultatif. Pour qu’on puisse vous appeler en coulisses ou sur la route.">
       <PhoneForm layout="screen" onSaved={onSaved} />

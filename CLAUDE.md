@@ -29,11 +29,12 @@ npm run supabase:migrate  # supabase db push — prod only after --dry-run paste
 npm run supabase:gen-types  # Regenerate src/types/supabase.ts from local schema
 ```
 
-**Prefer MCP tools over bash for Supabase/GitHub/GCloud operations** (see `GUIDE.md` for the full matrix). Key examples:
-- DB migrations: `mcp__supabase-mcp__apply_migration` instead of `supabase migration new`
-- SQL queries: `mcp__supabase-mcp__execute_sql`
-- TypeScript types: `mcp__supabase-mcp__generate_typescript_types`
-- After any schema change: `mcp__supabase-mcp__get_advisors(type: "security")` to check RLS
+**Supabase: MCP tools read-only, every DB change through a CLI migration (BAR-1153).** Applies to the test DB and to prod alike:
+- MCP / Composio `execute_sql` is **read-only**: diagnostics, checks, schema fingerprint (`schema_fingerprint.sql`). Read-only MCP tools stay fine: `list_tables`, `list_migrations`, `get_advisors(type: "security")` after any schema change, `generate_typescript_types`, logs, docs.
+- **Never use the MCP `apply_migration` tool**, and never change a schema, data or the migration history through `execute_sql`.
+- Every DB change = a versioned file in `supabase/migrations/` (created with `supabase migration new <name>` or by hand, unique 14-digit timestamp), reviewed in a PR, then applied with the CLI from a folder linked to the right project: `supabase db push --linked --dry-run` first, then `supabase db push --linked`. Test DB (`fjicharmrcxzngaacgke`) first, then prod (procedure in "Migration history" below).
+- A rollback = a **new migration that reverses** the change: move forward, never rewrite history. The scripts in `supabase/rollback/` document the reversal; turn one into a migration if it really has to run. If only the **history** is wrong (e.g. a renumbered version whose SQL did not change), fix it with `supabase migration repair --linked`: allowed on the test DB; in prod only on Hugo's written decision on the task, with `migration list --linked` / `db push --linked --dry-run` pasted before and after.
+- **No destructive direct SQL** (`DROP`, `DELETE`, `TRUNCATE`, `UPDATE` without `WHERE` sent through `execute_sql`): Supabase then opens a confirmation card for the user ("Supabase for the organization needs your input") and the work stays blocked. If a case truly can only be done that way, write it on your task with the reason, ask Tom, and group everything into a **single** card, opened only after his answer. A destructive operation on real prod data is reported to Tom on the task **before** it runs.
 
 ## Architecture
 
@@ -120,7 +121,7 @@ Supabase PostgreSQL with RLS on every table. Migration files in `supabase/migrat
 Rules:
 - New migration = `supabase/migrations/YYYYMMDDHHMMSS_name.sql`, unique 14-digit version, later than every existing one. Never edit the baseline; never add files to the archive.
 - Replay check (no Docker needed): `node supabase/tests/harness/replay-migrations.mjs` replays the folder on PGlite and prints the schema fingerprint (`supabase/tests/harness/schema_fingerprint.sql`, read-only catalogue query, also runnable on any Supabase project via `execute_sql`). `src/test/rls/bar70_baseline.test.ts` pins the prod fingerprint (baseline) and the test-DB fingerprint (full folder): when a new migration changes the schema, update `BASE_TEST_08_12` with the fingerprint taken on the test DB after applying it there.
-- Apply on the test DB (`fjicharmrcxzngaacgke`) with the **same version** as the file name; the MCP `apply_migration` tool generates its own version, so prefer `supabase db push --db-url <test>` or record the mapping.
+- Apply on the test DB (`fjicharmrcxzngaacgke`) with the CLI only, so the recorded version is the file name: `supabase link --project-ref fjicharmrcxzngaacgke`, `supabase db push --linked --dry-run`, then `supabase db push --linked`. Never the MCP `apply_migration` tool (it records its own version and breaks the history) nor `execute_sql` for DDL/DML (BAR-1153).
 
 **Prod history repaired on 09/12/2026 (BAR-81)**: prod `supabase_migrations.schema_migrations` now holds only `20261204190919` (`baseline_prod`). The 12 legacy rows (`00001`, truncated `20260127` … `20260608`, `20261204190918`) were removed with `supabase migration repair --status reverted`, then the baseline was recorded with `--status applied 20261204190919`. Only the history table changed: the schema fingerprint was `f65599f54f5f2ce111d30af7ef591e3d` before and after.
 
@@ -138,13 +139,14 @@ supabase db push --linked
 # Re-run the fingerprint on prod and record the new value here (date + task) as the last known prod fingerprint.
 ```
 
-Last known prod fingerprint: `8d4d71035b81e0a480f37f05d212184b` (1133 objects, 24/12/2026, BAR-894): prod history ends at `20261224203000`, same value as the PGlite replay of `dev` and as `BASE_TEST_08_12`. Rollback target: `b3c5165def57a2227e037f18ceb56701` (1131 objects, prod after BAR-847 and BAR-842, history ending at `20261224180000`) after running `supabase/rollback/20261224203000_fiche_membre_desactive_rollback.sql` and deleting the `20261224203000` history row.
+Last known prod fingerprint: `8d4d71035b81e0a480f37f05d212184b` (1133 objects, 24/12/2026, BAR-894): prod history ends at `20261224203000`, same value as the PGlite replay of `dev` and as `BASE_TEST_08_12`. Rollback target: `b3c5165def57a2227e037f18ceb56701` (1131 objects, prod schema after BAR-847 and BAR-842): reached with a **new migration** built from `supabase/rollback/20261224203000_fiche_membre_desactive_rollback.sql` and pushed with the CLI; the history keeps `20261224203000` and gains the new version (BAR-1153: no history row deletion).
 
 Rules for a prod deploy (since 24/12/2026):
 - Covers: merging to `main`, `supabase db push` on prod, edge function deploys, Auth settings, non-secret Vercel variables.
 - Hugo decides alone, in writing on the task, once the circuit has passed: Victor's review, Rached's validation, + Charles for auth, RLS, secrets, edge functions or personal data, and the 4 required checks green (`npm run lint`, `npx tsc --noEmit`, `npm test -- --run`, `npm run build`). No human go-ahead card; Tom is informed afterwards. Hugo may lighten the circuit (e.g. a few-line fix); he says so on the task.
 - Hugo is read-only on Supabase (BAR-423): the push is run by Karim (migrations) or Jerome (releases), on Hugo's written decision.
-- Never use `--include-all`, never `migration repair` (BAR-81 was a one-off: if the history seems to need a repair, stop and report it on the task to Hugo).
+- Never use `--include-all`. `migration repair` in prod only to fix a wrong **history** (the SQL did not change), on Hugo's written decision on the task, with `migration list --linked` and `db push --linked --dry-run` pasted before and after; anything else (schema or data) goes through a new migration (BAR-1153).
+- Schema and data changes go only through `supabase db push --linked`: no MCP `apply_migration`, no writing `execute_sql`, no destructive direct SQL (see the Supabase rules at the top of this file).
 - Secrets (creation, rotation, deletion) stay with the user, who enters them in the Supabase dashboard or Paperclip Secrets: never in a task, PR, commit or log. Confirmation cards imposed by the platform (e.g. Supabase before destructive SQL) are answered by the user only.
 - After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
 - If prod breaks: fix forward or roll back immediately (rollback fingerprints above), then report to Tom.

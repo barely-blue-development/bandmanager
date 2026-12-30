@@ -133,12 +133,19 @@ export function ProfilePage() {
   const previousLogin = useLoadable(appUser?.email ?? null, fetchPreviousLogin, 'connexion précédente')
   const push = useLoadable('this-device', loadPushSubscribed, 'état des notifications')
 
-  // Retour d'un écran d'édition : même position de défilement, focus sur la ligne touchée (A7).
+  // Retour d'un écran d'édition : même position de défilement, focus sur la ligne touchée ou
+  // modifiée (A7). Écran ouvert sans la ligne (lien direct, page rechargée, BAR-997) : pas de
+  // position à rendre, le navigateur amène la ligne dans la vue si besoin.
   useEffect(() => {
     const back = profileReturn?.consume()
     if (!back) return
+    const row = rows.current[back.row]
+    if (back.scrollY === null) {
+      row?.focus()
+      return
+    }
     window.scrollTo({ top: back.scrollY })
-    rows.current[back.row]?.focus({ preventScroll: true })
+    row?.focus({ preventScroll: true })
   }, [profileReturn])
 
   // Bureau : à la fermeture de l'édition sur place, le focus revient sur la ligne.

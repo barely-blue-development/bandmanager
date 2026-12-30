@@ -1,5 +1,5 @@
 import { supabase } from '@/lib/supabase'
-import { E2E_OTHER_MEMBERS, getE2EAppUser, isE2EMode, isE2EProfileLoadFailing } from '@/lib/e2e'
+import { E2E_OTHER_MEMBERS, getE2EAppUser, getE2EProfileLoadError, isE2EMode } from '@/lib/e2e'
 import type { Database } from '@/types/supabase'
 
 export type AppUser = Database['public']['Tables']['app_users']['Row']
@@ -54,9 +54,10 @@ const NO_SINGLE_ROW_CODE = 'PGRST116'
 
 export async function fetchAppUserByEmail(email: string): Promise<AppUserLookup> {
   // Harnais E2E : `refreshAppUser()` relit le profil modifié dans le stockage local, ou échoue
-  // comme hors ligne tant que la clé de l'écran 05 est posée (BAR-843).
+  // tant que la clé de l'écran 05 est posée (BAR-843).
   if (isE2EMode()) {
-    if (isE2EProfileLoadFailing()) return { status: 'error', error: new Error('E2E : lecture du profil en échec') }
+    const e2eError = getE2EProfileLoadError()
+    if (e2eError) return { status: 'error', error: e2eError }
     return { status: 'found', appUser: getE2EAppUser() }
   }
   try {

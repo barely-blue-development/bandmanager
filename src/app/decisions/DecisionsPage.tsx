@@ -165,14 +165,16 @@ export default function DecisionsPage() {
     const p = anonymous
       ? computeParticipation(members.members, participationsAsVotes(parts), true)
       : computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
-    const mine = anonymous ? null : ((votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))?.vote ?? null)
+    // Mon bulletin sur la dernière version : sa présence dit « j'ai voté ». Sa valeur `vote` ne sert
+    // qu'au libellé « Ton vote : Pour » : elle est nulle pour tout bulletin, dont le choix est dans `choice` (BAR-954).
+    const mine = anonymous ? undefined : (votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))
     const result = results.get(d.id) ?? null
     return (
       <DecisionCard
         key={d.id}
         decision={d}
-        myVote={mine}
-        participated={anonymous && hasParticipated(parts, memberEmail)}
+        hasVoted={anonymous ? hasParticipated(parts, memberEmail) : !!mine}
+        myVote={mine?.vote ?? null}
         // Décision close : participation figée à la clôture.
         voted={result ? result.active_members_count - result.non_voters_count : p.voted}
         total={result ? result.active_members_count : p.total}

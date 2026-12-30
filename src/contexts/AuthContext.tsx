@@ -2,8 +2,9 @@ import { createContext, useContext, useEffect, useRef, useState, useCallback, ty
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app-users'
-import { getE2EAppUser, getE2EUser, isE2EMode, isE2EProfileLoadFailing } from '@/lib/e2e'
+import { getE2EAppUser, getE2EProfileLoadError, getE2EUser, isE2EMode } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
+import { isOfflineError } from '@/lib/network-errors'
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -17,6 +18,17 @@ function sleep(ms: number) {
 
 /** Délai avant de relire le profil après une erreur réseau, si l'événement `online` n'arrive pas avant. */
 const PROFILE_RETRY_DELAY_MS = 30_000
+
+/**
+ * Cause du dernier échec de lecture du profil, quand aucun profil n'est connu pour ce compte
+ * (écran 05) : `offline` pour un hors ligne avéré (`isOfflineError`), `server` pour tout autre
+ * échec (5xx, délai dépassé, cas inconnu). Zoé, BAR-999.
+ */
+type ProfileLoadFailure = 'offline' | 'server'
+
+function profileLoadFailureOf(error: unknown): ProfileLoadFailure {
+  return isOfflineError(error) ? 'offline' : 'server'
+}
 
 interface AuthState {
   session: Session | null
@@ -33,6 +45,12 @@ interface AuthState {
    * lecture aboutit (relecture automatique ou `refreshAppUser`).
    */
   profileLoadFailed: boolean
+  /**
+   * Le dernier échec de lecture du profil est un hors ligne avéré (`isOfflineError`) : l'écran 05
+   * dit alors « Vérifiez votre connexion », et sinon que le service ne répond pas (Zoé, BAR-999).
+   * Suit le dernier échec (relecture automatique ou `refreshAppUser`). Faux hors écran 05.
+   */
+  profileLoadOffline: boolean
 }
 
 interface AuthContextType extends AuthState {
@@ -55,7 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [appUser, setAppUser] = useState<AppUser | null>(null)
-  const [profileLoadFailed, setProfileLoadFailed] = useState(false)
+  // `null` tant que le profil est lu (ou qu'il n'y a pas de session) ; sinon la cause du dernier échec.
+  const [profileLoadFailure, setProfileLoadFailure] = useState<ProfileLoadFailure | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
   // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
@@ -83,13 +102,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const userId = user.id
     const token = syncTokenRef.current
     const result = await fetchAppUser(user.email)
-    // Erreur réseau : on garde l'état connu (le profil, ou l'écran 05). Réponse périmée (compte
-    // changé) : ignorée.
-    if (result.status === 'error' || token !== syncTokenRef.current) return
+    // Réponse périmée (compte changé, déconnexion) : ignorée.
+    if (token !== syncTokenRef.current) return
+    if (result.status === 'error') {
+      // Erreur réseau / serveur : on garde l'état connu (le profil, ou l'écran 05). L'écran 05
+      // prend la cause de ce nouvel échec : hors ligne, puis réseau revenu mais serveur en panne,
+      // il passe au texte serveur (Zoé, BAR-999).
+      const failure = profileLoadFailureOf(result.error)
+      setProfileLoadFailure((current) => (current ? failure : current))
+      return
+    }
     // Profil résolu pour ce compte : un SIGNED_IN ré-émis ne repasse plus en chargement (BAR-254).
     resolvedUserIdRef.current = userId
     setAppUser(result.status === 'found' ? result.appUser : null)
-    setProfileLoadFailed(false)
+    setProfileLoadFailure(null)
   }, [user?.id, user?.email, fetchAppUser])
 
   useEffect(() => {
@@ -133,7 +159,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!session || !currentUser || !email) {
         invalidateProfileSync()
         if (!cancelled) setAppUser(null)
-        if (!cancelled) setProfileLoadFailed(false)
+        if (!cancelled) setProfileLoadFailure(null)
         if (!cancelled) setIsAppUserResolved(true)
         return
       }
@@ -148,17 +174,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const applyLookup = (result: AppUserLookup) => {
         if (result.status === 'error') {
           if (resolvedUserIdRef.current !== currentUser.id) {
-            // Aucun profil connu pour ce compte : ni accès ni refus, l'écran 05 (BAR-843).
+            // Aucun profil connu pour ce compte : ni accès ni refus, l'écran 05 (BAR-843), qui dit
+            // la cause de ce dernier échec (Zoé, BAR-999).
             resolvedUserIdRef.current = null
             setAppUser(null)
-            setProfileLoadFailed(true)
+            setProfileLoadFailure(profileLoadFailureOf(result.error))
           }
           setIsAppUserResolved(true)
           scheduleProfileRetry(session)
           return
         }
         setAppUser(result.status === 'found' ? result.appUser : null)
-        setProfileLoadFailed(false)
+        setProfileLoadFailure(null)
         setIsAppUserResolved(true)
         resolvedUserIdRef.current = currentUser.id
       }
@@ -206,9 +233,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession({ user: e2eUser } as unknown as Session)
       setUser(e2eUser)
       // Harnais : lecture du profil en échec tant que la clé est posée (écran 05, BAR-843).
-      const profileFails = isE2EProfileLoadFailing()
-      setAppUser(profileFails ? null : getE2EAppUser())
-      setProfileLoadFailed(profileFails)
+      const profileError = getE2EProfileLoadError()
+      setAppUser(profileError ? null : getE2EAppUser())
+      setProfileLoadFailure(profileError ? profileLoadFailureOf(profileError) : null)
       setIsAppUserResolved(true)
       safeSetIsLoading(false)
       return
@@ -264,7 +291,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             setSession(null)
             setUser(null)
             setAppUser(null)
-            setProfileLoadFailed(false)
+            setProfileLoadFailure(null)
             setIsAppUserResolved(true)
           }
         }
@@ -292,7 +319,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           invalidateProfileSync()
           resolvedUserIdRef.current = null
           setAppUser(null)
-          setProfileLoadFailed(false)
+          setProfileLoadFailure(null)
           setIsAppUserResolved(true)
           return
         }
@@ -369,7 +396,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null)
       setUser(null)
       setAppUser(null)
-      setProfileLoadFailed(false)
+      setProfileLoadFailure(null)
       return
     }
     // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
@@ -382,7 +409,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncTokenRef.current += 1
     resolvedUserIdRef.current = null
     setAppUser(null)
-    setProfileLoadFailed(false)
+    setProfileLoadFailure(null)
   }
 
   const signOutEverywhere = async (options?: { skipLog?: boolean }) => {
@@ -391,7 +418,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(null)
       setUser(null)
       setAppUser(null)
-      setProfileLoadFailed(false)
+      setProfileLoadFailure(null)
       return
     }
     // Import dynamique : le module (et celui des notifications push) reste hors du chunk
@@ -402,13 +429,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     syncTokenRef.current += 1
     resolvedUserIdRef.current = null
     setAppUser(null)
-    setProfileLoadFailed(false)
+    setProfileLoadFailure(null)
   }
 
   const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
   const isLoading = isAuthLoading || (!!user?.email && !isAppUserResolved)
   const isActive = !!appUser?.is_active
   const isAdmin = appUser?.role === 'admin'
+  const profileLoadFailed = profileLoadFailure !== null
+  const profileLoadOffline = profileLoadFailure === 'offline'
 
   return (
     <AuthContext.Provider
@@ -421,6 +450,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isActive,
         isAdmin,
         profileLoadFailed,
+        profileLoadOffline,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

@@ -32,8 +32,15 @@ export const E2E_ADMINS_KEY = 'bm_e2e_admins'
  */
 export const E2E_PROFILE_LOAD_ERROR_KEY = 'bm_e2e_profile_load_error'
 
-export function isE2EProfileLoadFailing(): boolean {
-  return e2eStorageGet<boolean>(E2E_PROFILE_LOAD_ERROR_KEY, false) === true
+/**
+ * Erreur de la lecture du profil tant que la clé de l'écran 05 est posée, sinon `null` : la même
+ * pour la lecture au démarrage et pour « Réessayer ». Ce n'est pas un fetch rejeté : l'écran 05
+ * affiche le texte serveur, et « Vérifiez votre connexion » seulement si le navigateur se dit
+ * hors ligne (`isOfflineError`, BAR-998).
+ */
+export function getE2EProfileLoadError(): Error | null {
+  if (e2eStorageGet<boolean>(E2E_PROFILE_LOAD_ERROR_KEY, false) !== true) return null
+  return new Error('E2E : lecture du profil en échec')
 }
 
 export function getE2EUser(): User {

@@ -79,7 +79,7 @@ function PasswordForm({ email }: { email: string }) {
   const submitRef = useRef<HTMLButtonElement>(null)
   const alertRef = useRef<HTMLDivElement>(null)
   const focusAfterClose = useRef<FocusTarget | null>(null)
-  const returnToProfile = useReturnToProfile()
+  const returnToProfile = useReturnToProfile('password')
   const id = useId()
   const ruleId = `${id}-rule`
 
