@@ -1,7 +1,12 @@
 // Contrôle d'accès commun aux fonctions edge (Deno).
 // Ordre imposé : 1) JWT vérifié auprès de Supabase Auth, 2) fiche app_users
 // active (admin si demandé), 3) seulement ensuite, client service-role.
-import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
+// BAR-1172 (G12, G13) : le groupe de l'appelant est lu sur sa fiche app_users
+// active (jamais dans un paramètre, un en-tête ou user_metadata). La fonction
+// ne reçoit que `db`, le client service-role borné à ce groupe (bandScope.ts) :
+// le client brut ne sort pas de ce fichier.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.47.0'
+import { forBand, type BandScopedClient } from './bandScope.ts'
 import { buildCorsHeaders, decideAccess, isTestProjectUrl, parseAllowedOrigins } from './security.ts'
 
 const SUPABASE_URL = (Deno.env.get('SUPABASE_URL') ?? '').trim()
@@ -28,10 +33,10 @@ export function jsonResponse(req: Request, body: unknown, status = 200): Respons
   })
 }
 
-export type Caller = { authUid: string; email: string; role: string; name: string | null }
+export type Caller = { authUid: string; email: string; role: string; name: string | null; bandId: string }
 
 export type AuthResult =
-  | { ok: true; caller: Caller; admin: SupabaseClient }
+  | { ok: true; caller: Caller; db: BandScopedClient }
   | { ok: false; response: Response }
 
 export async function requireMember(req: Request, opts: { requireAdmin?: boolean } = {}): Promise<AuthResult> {
@@ -59,9 +64,12 @@ export async function requireMember(req: Request, opts: { requireAdmin?: boolean
   }
 
   const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, { auth: { persistSession: false } })
+  // Seule lecture hors groupe (liste commentée du test statique G13) : la fiche
+  // de l'appelant, par son e-mail vérifié, unique dans toute la base (G2). Elle
+  // donne le groupe ; tout le reste passe par forBand(admin, band_id).
   const { data: appUser, error: appUserError } = await admin
     .from('app_users')
-    .select('role, is_active, name')
+    .select('role, is_active, name, band_id')
     .eq('email', userData.user.email)
     .maybeSingle()
   if (appUserError) {
@@ -74,9 +82,17 @@ export async function requireMember(req: Request, opts: { requireAdmin?: boolean
     return { ok: false, response: jsonResponse(req, { error: decision.error }, decision.status) }
   }
 
+  // decideAccess a vérifié que band_id est un uuid.
+  const bandId = String(appUser?.band_id)
   return {
     ok: true,
-    caller: { authUid: userData.user.id, email: userData.user.email, role: String(appUser?.role), name: appUser?.name ?? null },
-    admin,
+    caller: {
+      authUid: userData.user.id,
+      email: userData.user.email,
+      role: String(appUser?.role),
+      name: appUser?.name ?? null,
+      bandId,
+    },
+    db: forBand(admin, bandId),
   }
 }

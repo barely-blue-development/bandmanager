@@ -184,9 +184,11 @@ describe('secret de la tâche planifiée', () => {
 })
 
 describe('décision d’accès (plusieurs utilisateurs)', () => {
-  const admin = { role: 'admin', is_active: true }
-  const membre = { role: 'member', is_active: true }
-  const inactif = { role: 'admin', is_active: false }
+  // BAR-1172 (G12) : la fiche porte son groupe.
+  const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
+  const admin = { role: 'admin', is_active: true, band_id: BAND }
+  const membre = { role: 'member', is_active: true, band_id: BAND }
+  const inactif = { role: 'admin', is_active: false, band_id: BAND }
   const confirme = '2026-12-01T10:00:00Z'
 
   it('anonyme → 401', () => {
@@ -223,5 +225,14 @@ describe('décision d’accès (plusieurs utilisateurs)', () => {
 
   it('admin actif : tout est autorisé', () => {
     expect(decideAccess({ email: 'a@x.test', email_confirmed_at: confirme }, admin, true)).toEqual({ ok: true })
+  })
+
+  it('BAR-1172 (G12) : fiche active sans groupe lisible → 403 (échec fermé), même admin', () => {
+    const a = { email: 'a@x.test', email_confirmed_at: confirme }
+    for (const band_id of [undefined, null, '', 'barely-blue', 'pas-un-uuid', 42]) {
+      const fiche = { role: 'admin', is_active: true, band_id } as unknown as Parameters<typeof decideAccess>[1]
+      expect(decideAccess(a, fiche, false)).toEqual({ ok: false, status: 403, error: 'Forbidden' })
+      expect(decideAccess(a, fiche, true)).toEqual({ ok: false, status: 403, error: 'Forbidden' })
+    }
   })
 })

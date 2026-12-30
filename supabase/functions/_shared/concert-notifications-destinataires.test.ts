@@ -11,6 +11,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 
+// BAR-1172 : un seul groupe ici (les cas à deux groupes sont dans multi-groupe-edge.test.ts).
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
+const CONCERT = '3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b'
 const ALICE = 'alice@groupe.test' // membre actif, deux appareils (appelante)
 const BOB = 'bob@groupe.test' // membre actif, un appareil
 const CARL = 'carl@groupe.test' // membre désactivé, deux appareils
@@ -197,13 +200,14 @@ function notify(token = 'tok-alice') {
         Origin: 'https://band-manager.org',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ action: 'concert-created', concertId: 'concert-1' }),
+      body: JSON.stringify({ action: 'concert-created', concertId: CONCERT }),
     })
   )
 }
 
 const sub = (id: string, email: string) => ({
   id,
+  band_id: BAND,
   app_user_email: email,
   endpoint: `https://push.test/${id}`,
   p256dh: 'k',
@@ -217,10 +221,10 @@ const INACTIVE_ENDPOINTS = ['https://push.test/carl-1', 'https://push.test/carl-
 beforeEach(async () => {
   state.db = {
     app_users: [
-      { email: ALICE, name: 'Alice', role: 'member', is_active: true },
-      { email: BOB, name: 'Bob', role: 'admin', is_active: true },
-      { email: CARL, name: 'Carl', role: 'member', is_active: false },
-      { email: DAN, name: 'Dan', role: 'member', is_active: null },
+      { email: ALICE, name: 'Alice', role: 'member', is_active: true, band_id: BAND },
+      { email: BOB, name: 'Bob', role: 'admin', is_active: true, band_id: BAND },
+      { email: CARL, name: 'Carl', role: 'member', is_active: false, band_id: BAND },
+      { email: DAN, name: 'Dan', role: 'member', is_active: null, band_id: BAND },
     ],
     push_subscriptions: [
       sub('alice-1', ALICE),
@@ -230,8 +234,8 @@ beforeEach(async () => {
       sub('bob-1', BOB),
       sub('carl-2', CARL),
     ],
-    concerts: [{ id: 'concert-1', date_start: '2027-03-12T20:00:00Z', venue_id: 'v1' }],
-    venues: [{ id: 'v1', name: 'La Cigale' }],
+    concerts: [{ id: CONCERT, date_start: '2027-03-12T20:00:00Z', venue_id: 'v1', band_id: BAND }],
+    venues: [{ id: 'v1', name: 'La Cigale', band_id: BAND }],
   }
   state.users = {
     'tok-alice': { id: 'uid-alice', email: ALICE, email_confirmed_at: '2026-01-01T00:00:00Z' },
@@ -269,7 +273,11 @@ describe('concert-notifications : destinataires limités aux membres actifs (BAR
     const reads = subscriptionReads()
     expect(reads).toHaveLength(1)
     expect(reads[0].select).toContain('app_users!push_subscriptions_app_user_email_fkey!inner(is_active)')
-    expect(reads[0].filters).toEqual([['app_users.is_active', true]])
+    // BAR-1172 (G17) : groupe de l'appelant d'abord (client borné), puis membres actifs.
+    expect(reads[0].filters).toEqual([
+      ['band_id', BAND],
+      ['app_users.is_active', true],
+    ])
     // La fonction ne reçoit jamais les abonnements (ni les endpoints) d'un membre inactif.
     const emails = state.returned.push_subscriptions.map((r) => r.app_user_email)
     expect(new Set(emails)).toEqual(new Set([ALICE, BOB]))

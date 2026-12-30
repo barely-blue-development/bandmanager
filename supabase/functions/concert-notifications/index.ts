@@ -2,10 +2,14 @@
 // BAR-24 : contrôle d'accès via _shared/auth.ts (JWT → e-mail confirmé → membre
 // actif → client service-role) et CORS limité aux origines autorisées.
 // BAR-847 : destinataires limités aux abonnements de membres actifs.
+// BAR-1172 (G13, G17) : client borné au groupe de l'appelant (requireMember → db).
+// Le concert doit être un concert de ce groupe (sinon 404, comme un concert
+// inexistant) et seuls les membres actifs de ce groupe reçoivent la notification.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.47.0";
 import webpush from "npm:web-push@3.6.7";
 import { corsHeadersFor, jsonResponse, requireMember } from "../_shared/auth.ts";
+import type { BandScopedClient } from "../_shared/bandScope.ts";
+import { isUuid } from "../_shared/validation.ts";
 
 const WEB_PUSH_PUBLIC_KEY = Deno.env.get("WEB_PUSH_PUBLIC_KEY") ?? "";
 const WEB_PUSH_PRIVATE_KEY = Deno.env.get("WEB_PUSH_PRIVATE_KEY") ?? "";
@@ -19,7 +23,8 @@ type RequestBody = { action: "concert-created"; concertId: string };
 
 const SUBSCRIPTION_COLUMNS = "id,app_user_email,endpoint,expiration_time,p256dh,auth";
 // Jointure interne nommée par sa clé étrangère : reste non ambiguë si une autre
-// relation vers app_users apparaît un jour.
+// relation vers app_users apparaît un jour. Depuis BAR-1168, cette clé est
+// composite (app_user_email, band_id) : la jointure reste dans le groupe.
 const ACTIVE_MEMBER_JOIN = "app_users!push_subscriptions_app_user_email_fkey!inner(is_active)";
 
 function formatConcertDate(dateStart: string) {
@@ -38,8 +43,8 @@ function formatConcertDate(dateStart: string) {
   }
 }
 
-async function markSubscriptionSuccess(supabase: SupabaseClient, subscriptionId: string) {
-  await supabase
+async function markSubscriptionSuccess(db: BandScopedClient, subscriptionId: string) {
+  await db
     .from("push_subscriptions")
     .update({
       last_success_at: new Date().toISOString(),
@@ -49,8 +54,8 @@ async function markSubscriptionSuccess(supabase: SupabaseClient, subscriptionId:
     .eq("id", subscriptionId);
 }
 
-async function markSubscriptionFailure(supabase: SupabaseClient, subscriptionId: string, errorMessage: string) {
-  await supabase
+async function markSubscriptionFailure(db: BandScopedClient, subscriptionId: string, errorMessage: string) {
+  await db
     .from("push_subscriptions")
     .update({
       last_failure_at: new Date().toISOString(),
@@ -59,8 +64,8 @@ async function markSubscriptionFailure(supabase: SupabaseClient, subscriptionId:
     .eq("id", subscriptionId);
 }
 
-async function deleteSubscription(supabase: SupabaseClient, subscriptionId: string) {
-  await supabase.from("push_subscriptions").delete().eq("id", subscriptionId);
+async function deleteSubscription(db: BandScopedClient, subscriptionId: string) {
+  await db.from("push_subscriptions").delete().eq("id", subscriptionId);
 }
 
 Deno.serve(async (req) => {
@@ -74,7 +79,7 @@ Deno.serve(async (req) => {
 
   const auth = await requireMember(req);
   if (!auth.ok) return auth.response;
-  const { admin: supabase } = auth;
+  const { db } = auth;
 
   if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
     return jsonResponse(req, { error: "Missing web push env" }, 500);
@@ -87,18 +92,28 @@ Deno.serve(async (req) => {
     return jsonResponse(req, { error: "Invalid JSON body" }, 400);
   }
 
-  if (body.action !== "concert-created" || !body.concertId?.trim()) {
+  if (!body || typeof body !== "object" || body.action !== "concert-created" || typeof body.concertId !== "string" || !body.concertId.trim()) {
     return jsonResponse(req, { error: "Unsupported action" }, 400);
   }
+  const concertId = body.concertId.trim();
+  if (!isUuid(concertId)) {
+    return jsonResponse(req, { error: "Invalid concertId" }, 400);
+  }
 
-  const { data: concert, error: concertError } = await supabase
+  // G13 / G17 : concert cherché dans le groupe de l'appelant seulement. Un
+  // concert d'un autre groupe et un concert inexistant donnent la même réponse.
+  const { data: concert, error: concertError } = await db
     .from("concerts")
     .select("id,date_start,venue_id,venues(name)")
-    .eq("id", body.concertId)
+    .eq("id", concertId)
     .maybeSingle();
 
-  if (concertError || !concert) {
-    return jsonResponse(req, { error: concertError?.message ?? "Concert not found" }, 500);
+  // Message fixe (BAR-21) : ni détail Postgres ni identifiant.
+  if (concertError) {
+    return jsonResponse(req, { error: "Concert notification unavailable" }, 500);
+  }
+  if (!concert) {
+    return jsonResponse(req, { error: "Concert not found" }, 404);
   }
 
   const venueName = Array.isArray(concert.venues)
@@ -119,13 +134,15 @@ Deno.serve(async (req) => {
   // interne sur app_users par la clé étrangère app_user_email → email) : les
   // abonnements d'un membre désactivé ne sont jamais lus, donc ni envoyés, ni
   // comptés dans `delivered`, ni modifiés (last_success_at…).
-  const { data: subscriptions, error: subscriptionsError } = await supabase
+  // BAR-1172 (G17) : abonnements du groupe du concert (= celui de l'appelant)
+  // seulement ; la jointure suit la clé composite (app_user_email, band_id).
+  const { data: subscriptions, error: subscriptionsError } = await db
     .from("push_subscriptions")
     .select(`${SUBSCRIPTION_COLUMNS},${ACTIVE_MEMBER_JOIN}`)
     .eq("app_users.is_active", true);
 
   if (subscriptionsError) {
-    return jsonResponse(req, { error: subscriptionsError.message }, 500);
+    return jsonResponse(req, { error: "Concert notification unavailable" }, 500);
   }
 
   let delivered = 0;
@@ -143,15 +160,15 @@ Deno.serve(async (req) => {
         JSON.stringify(payload),
       );
       delivered += 1;
-      await markSubscriptionSuccess(supabase, subscription.id);
+      await markSubscriptionSuccess(db, subscription.id);
     } catch (error) {
       const statusCode = (error as { statusCode?: number }).statusCode;
       const message = (error as Error).message;
 
       if (statusCode === 404 || statusCode === 410) {
-        await deleteSubscription(supabase, subscription.id);
+        await deleteSubscription(db, subscription.id);
       } else {
-        await markSubscriptionFailure(supabase, subscription.id, message);
+        await markSubscriptionFailure(db, subscription.id, message);
       }
     }
   }

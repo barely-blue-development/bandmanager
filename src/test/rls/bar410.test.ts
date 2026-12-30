@@ -272,10 +272,13 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
     expect(fonctions.rows).toEqual([])
     // Lot 6 (BAR-877) : + 3 fonctions de calcul pures (IMMUTABLE), qui ne lisent aucune table,
     // + la liste des cases des compteurs anonymes (IMMUTABLE, aucune table lue).
+    // BAR-1172 : + le déclencheur « un dossier Drive racine, un seul groupe »
+    // (band_drive_roots), sans droit d'exécution pour l'API (contrôle ci-dessus).
     const fonctionsPrivees = await db.query<{ proname: string }>(
       `select proname from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
     expect(fonctionsPrivees.rows.map((r) => r.proname)).toEqual([
+      'band_drive_roots_un_seul_groupe',
       'band_id_immutable',
       'decision_anonymous_lot6_cells',
       'decision_anonymous_open',

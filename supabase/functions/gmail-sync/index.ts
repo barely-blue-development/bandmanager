@@ -8,6 +8,8 @@
 // - jeton Gmail lu dans integration_tokens via _shared/gmailToken.ts (plus
 //   de GMAIL_REFRESH_TOKEN) ;
 // - CORS limité aux origines autorisées.
+// BAR-1172 (G13, G14) : jeton, lecture et écriture des fils du groupe de
+// l'appelant seulement (client borné au groupe) ; upsert sur (band_id, thread_id).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { corsHeadersFor, jsonResponse, requireMember } from '../_shared/auth.ts'
 import { GMAIL_NOT_CONNECTED, getGmailAccessToken, gmailOAuthEnv, type TokenStore } from '../_shared/gmailToken.ts'
@@ -141,14 +143,15 @@ Deno.serve(async (req: Request) => {
 
   const auth = await requireMember(req)
   if (!auth.ok) return auth.response
-  const supabaseAdmin = auth.admin
+  const db = auth.db
 
   try {
     console.log(`[gmail-sync:${requestId}] start caller=${auth.caller.authUid}`)
 
     // BAR-22 : jeton lu dans integration_tokens (source unique, écrite par
     // gmail-auth), avec le client service-role obtenu après requireMember().
-    const accessToken = await getGmailAccessToken(auth.admin as unknown as TokenStore, {
+    // BAR-1172 (G14) : jeton du groupe de l'appelant seulement (client borné au groupe).
+    const accessToken = await getGmailAccessToken(auth.db as unknown as TokenStore, {
       ...gmailOAuthEnv((k) => Deno.env.get(k)),
       timeoutMs: GOOGLE_REQUEST_TIMEOUT_MS,
     })
@@ -205,7 +208,7 @@ Deno.serve(async (req: Request) => {
     // Preserve existing link state.
     const existingByThreadId = new Map<string, { contact_email: string | null; is_processed: boolean }>()
     if (previews.length > 0) {
-      const { data, error } = await supabaseAdmin
+      const { data, error } = await db
         .from('gmail_threads')
         .select('thread_id,contact_email,is_processed')
         .in(
@@ -236,7 +239,9 @@ Deno.serve(async (req: Request) => {
       }
     })
 
-    const { error: upsertError } = await supabaseAdmin.from('gmail_threads').upsert(payload, { onConflict: 'thread_id' })
+    const { error: upsertError } = await db
+      .from('gmail_threads')
+      .upsert(payload, { onConflict: 'band_id,thread_id' })
 
     if (upsertError) throw new Error(upsertError.message)
 

@@ -20,6 +20,7 @@ import {
   driveMimeType,
   driveRevision,
   toCheckResult,
+  type DriveMediaCaller,
   type DriveMediaLogEntry,
   type DriveRevisionRecord,
 } from './driveMedia'
@@ -56,31 +57,48 @@ type Setup = {
   tokens?: TokenProvider | null
   /** BAR-224 : null = dépendance absente ; défaut = enregistrement réussi. */
   record?: ((items: DriveRevisionRecord[]) => Promise<void>) | null
+  /** BAR-1172 (G16) : racines connues de la base ; défaut = ROOT, racine du groupe. */
+  roots?: ((folderIds: string[]) => Promise<Map<string, boolean>>) | null
+}
+
+/**
+ * BAR-1172 (G16) : dossier racine du groupe de l'appelant. Un fichier simulé
+ * sans `parents` est rangé dessous ; la lecture du dossier n'est pas comptée
+ * dans `calls` (les cas ci-dessous comptent les appels sur le fichier).
+ */
+const ROOT = 'dossierRacineGroupeA_0001'
+
+/** Ajoute `parents: [ROOT]` à une réponse JSON 200 qui n'en a pas. */
+async function underRoot(res: Response): Promise<Response> {
+  if (res.status !== 200 || !(res.headers.get('Content-Type') ?? '').includes('json')) return res
+  const body = await res.clone().json().catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || 'parents' in body) return res
+  return jsonRes({ ...body, parents: [ROOT] }, 200)
 }
 
 function setup(opts: Setup = {}) {
   const calls: Call[] = []
+  const folderCalls: string[] = []
   const logs: DriveMediaLogEntry[] = []
   const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const auth = new Headers(init?.headers).get('Authorization')
-    calls.push({ url, auth, redirect: init?.redirect })
     if (url.startsWith(DRIVE_FILES_ENDPOINT)) {
       const id = decodeURIComponent(url.slice(DRIVE_FILES_ENDPOINT.length).split('?')[0])
-      return opts.meta ? opts.meta(id) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })
+      if (id === ROOT) {
+        folderCalls.push(url)
+        return jsonRes({ id: ROOT })
+      }
+      calls.push({ url, auth, redirect: init?.redirect })
+      return underRoot(await (opts.meta ? opts.meta(id) : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB })))
     }
+    calls.push({ url, auth, redirect: init?.redirect })
     return opts.thumb ? opts.thumb(url) : imageRes()
   }) as unknown as typeof fetch
   const tokens: TokenProvider =
     opts.tokens === undefined
       ? { getToken: vi.fn(async () => SA_TOKEN), invalidate: vi.fn() }
       : (opts.tokens as TokenProvider)
-  const authenticate = vi.fn(async (req: Request) => {
-    const h = req.headers.get('Authorization')
-    if (h === 'Bearer membre') return null
-    if (h === 'Bearer inactif' || h === 'Bearer non-confirme') return jsonRes({ error: 'Forbidden' }, 403)
-    return jsonRes({ error: 'Unauthorized' }, 401)
-  })
   const recorded: DriveRevisionRecord[][] = []
   const recordRevisions =
     opts.record === null
@@ -89,15 +107,29 @@ function setup(opts: Setup = {}) {
           recorded.push(items)
           if (opts.record) await opts.record(items)
         })
+  const rootOwners = vi.fn(
+    opts.roots ?? (async (ids: string[]) => new Map(ids.filter((id) => id === ROOT).map((id) => [id, true])))
+  )
+  const caller: DriveMediaCaller = { rootOwners, ...(recordRevisions ? { recordRevisions } : {}) }
+  const authenticate = vi.fn(async (req: Request): Promise<Response | DriveMediaCaller> => {
+    const h = req.headers.get('Authorization')
+    if (h === 'Bearer membre') return caller
+    if (h === 'Bearer inactif' || h === 'Bearer non-confirme') return jsonRes({ error: 'Forbidden' }, 403)
+    return jsonRes({ error: 'Unauthorized' }, 401)
+  })
   const handler = createDriveMediaHandler({
     allowedOrigins: [ORIGIN],
     authenticate,
     tokens: opts.tokens === null ? null : tokens,
     fetchImpl,
-    recordRevisions,
     log: (e) => logs.push(e),
   })
-  return { handler, calls, logs, tokens, fetchImpl, authenticate, recorded, recordRevisions }
+  return { handler, calls, folderCalls, logs, tokens, fetchImpl, authenticate, recorded, recordRevisions, rootOwners }
+}
+
+/** Appelant minimal pour les gestionnaires construits à la main. */
+const CALLER: DriveMediaCaller = {
+  rootOwners: async (ids) => new Map(ids.filter((id) => id === ROOT).map((id) => [id, true])),
 }
 
 function get(query: string, token: string | null = 'membre', origin = ORIGIN) {
@@ -646,7 +678,7 @@ describe('GET : miniature', () => {
     ) as unknown as typeof fetch
     const handler = createDriveMediaHandler({
       allowedOrigins: [ORIGIN],
-      authenticate: async () => null,
+      authenticate: async () => CALLER,
       tokens: s.tokens,
       fetchImpl: hanging,
       log: () => {},
@@ -763,7 +795,7 @@ describe('POST /check (B5)', () => {
     ) as unknown as typeof fetch
     const handler = createDriveMediaHandler({
       allowedOrigins: [ORIGIN],
-      authenticate: async () => null,
+      authenticate: async () => CALLER,
       tokens: { getToken: async () => SA_TOKEN, invalidate: () => {} },
       fetchImpl: hanging,
       log: () => {},
@@ -990,5 +1022,112 @@ describe('BAR-466 : type MIME lu côté serveur et enregistré avec la révision
     const s = setup({ meta: (id) => jsonRes({ id, thumbnailLink: THUMB }) })
     await s.handler(post(JSON.stringify([ID])))
     expect(s.recorded).toEqual([[{ id: ID, revision: null, mime_type: null }]])
+  })
+})
+
+// ─── BAR-1172 (G16) : périmètre du groupe ─────────────────────────────────────
+
+describe('BAR-1172 (G16) : un fichier hors des dossiers du groupe = non partagé', () => {
+  const ROOT_B = 'dossierRacineGroupeB_0001'
+  const SOUS = 'sousDossierPartage_0001'
+  const MON_DRIVE = 'monDriveInvisible_0001'
+
+  /** Fichier rangé sous `parents`, dossiers simulés selon `folders` (absent = invisible). */
+  function inTree(parents: string[], folders: Record<string, Response | string[]> = {}) {
+    return (id: string) => {
+      if (id === ID || id === ID2) return jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: 'r1', parents })
+      const f = folders[id]
+      if (f instanceof Response) return f
+      return f ? jsonRes({ id, parents: f }) : googleError(404, 'notFound')
+    }
+  }
+  const ownersAB = async (ids: string[]) =>
+    new Map(ids.filter((id) => id === ROOT || id === ROOT_B).map((id) => [id, id === ROOT]))
+
+  it('sous-dossier de la racine du groupe → servi', async () => {
+    const s = setup({ meta: inTree([SOUS], { [SOUS]: [ROOT] }), roots: ownersAB })
+    expect((await s.handler(get(`?file=${ID}`))).status).toBe(200)
+    expect(s.rootOwners).toHaveBeenCalledWith([SOUS, ROOT])
+  })
+
+  it.each([
+    ['sous la racine d’un autre groupe', [SOUS], { [SOUS]: [ROOT_B] }],
+    ['partagé un à un (parent invisible)', [MON_DRIVE], {}],
+    ['sans parent lisible', ['../x'], {}],
+    ['sous les deux racines (échec fermé)', [ROOT, ROOT_B], {}],
+  ])('%s → miniature : même réponse que non partagé, rien lu ni enregistré', async (_l, parents, folders) => {
+    const s = setup({ meta: inTree(parents as string[], folders as Record<string, string[]>), roots: ownersAB })
+    const res = await s.handler(get(`?file=${ID}`))
+    const ref = await setup({ meta: () => googleError(404, 'notFound') }).handler(get(`?file=${ID}`))
+    expect(res.status).toBe(ref.status)
+    expect(await res.json()).toEqual(await ref.json())
+    expect(s.calls.some((c) => !c.url.startsWith(DRIVE_FILES_ENDPOINT))).toBe(false)
+    expect(s.recordRevisions).not.toHaveBeenCalled()
+  })
+
+  it('hors périmètre → /check : non_partage, sans révision ni enregistrement ; le reste est servi', async () => {
+    const s = setup({
+      meta: (id) =>
+        id === ID
+          ? jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: 'r1', parents: [ROOT_B] })
+          : jsonRes({ id, mimeType: 'image/jpeg', thumbnailLink: THUMB, headRevisionId: 'r2' }),
+      roots: ownersAB,
+    })
+    const { results } = await (await s.handler(post(JSON.stringify([ID, ID2])))).json()
+    expect(results).toEqual([
+      { id: ID, status: 'non_partage' },
+      expect.objectContaining({ id: ID2, status: 'ok', revision: 'enregistree' }),
+    ])
+    expect(s.recorded).toEqual([[expect.objectContaining({ id: ID2 })]])
+    // Un seul appel à la base pour le périmètre de tous les fichiers.
+    expect(s.rootOwners).toHaveBeenCalledTimes(1)
+  })
+
+  it('dossier hors périmètre en corbeille : non partagé (pas « introuvable »)', async () => {
+    const s = setup({ meta: (id) => jsonRes({ id, trashed: true, parents: [ROOT_B] }), roots: ownersAB })
+    const res = await s.handler(get(`?file=${ID}`))
+    expect(await res.json()).toEqual({ error: 'not_shared' })
+  })
+
+  it('base en panne pour le périmètre → indisponible, jamais servi', async () => {
+    const roots = async () => {
+      throw new Error('db down')
+    }
+    const s = setup({ roots })
+    expect((await s.handler(get(`?file=${ID}`))).status).toBe(503)
+    const { results } = await (await s.handler(post(JSON.stringify([ID])))).json()
+    expect(results).toEqual([{ id: ID, status: 'indisponible' }])
+    expect(s.recordRevisions).not.toHaveBeenCalled()
+  })
+
+  it('Google en panne sur un dossier parent → indisponible', async () => {
+    const s = setup({ meta: inTree([SOUS], { [SOUS]: googleError(500, 'backendError') }) })
+    expect((await s.handler(get(`?file=${ID}`))).status).toBe(503)
+  })
+
+  it('chaîne trop profonde → hors périmètre, nombre de lectures borné', async () => {
+    const chain = Array.from({ length: 20 }, (_, i) => `profond_${String(i).padStart(6, '0')}`)
+    const folders = Object.fromEntries(chain.map((id, i) => [id, i + 1 < chain.length ? [chain[i + 1]] : [ROOT]]))
+    const s = setup({ meta: inTree([chain[0]], folders) })
+    expect((await s.handler(get(`?file=${ID}`))).status).toBe(404)
+    // 1 lecture du fichier + 12 dossiers au plus.
+    expect(s.calls).toHaveLength(13)
+  })
+
+  it('dossiers parents en cache entre deux requêtes', async () => {
+    const s = setup({ meta: inTree([SOUS], { [SOUS]: [ROOT] }) })
+    await s.handler(get(`?file=${ID}`))
+    const first = s.calls.length
+    await s.handler(get(`?file=${ID}`))
+    // Deuxième requête : fichier relu (+ miniature), dossiers non relus.
+    expect(s.calls.length - first).toBe(2)
+    expect(s.folderCalls).toHaveLength(1)
+  })
+
+  it('lecture d’un dossier : champs minimaux seulement', async () => {
+    const s = setup({ meta: inTree([SOUS], { [SOUS]: [ROOT] }) })
+    await s.handler(get(`?file=${ID}`))
+    const folderUrl = s.calls.find((c) => c.url.includes(SOUS))?.url ?? ''
+    expect(new URL(folderUrl).searchParams.get('fields')).toBe('id,parents,driveId')
   })
 })

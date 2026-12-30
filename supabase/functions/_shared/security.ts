@@ -138,7 +138,9 @@ export function isAuthorizedSchedulerCall(params: {
   return Boolean(serviceRoleKey && bearer && timingSafeEqual(bearer, serviceRoleKey))
 }
 
-export type AppUserRecord = { role: string | null; is_active: boolean | null } | null
+export type AppUserRecord = { role: string | null; is_active: boolean | null; band_id?: string | null } | null
+
+const BAND_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export type AccessDecision = { ok: true } | { ok: false; status: 401 | 403; error: string }
 
@@ -147,6 +149,8 @@ export type AccessDecision = { ok: true } | { ok: false; status: 401 | 403; erro
  * Un e-mail non confirmé ne donne aucun droit (même règle que le trigger
  * app_user_identities, BAR-6) : sinon, n'importe qui pourrait s'inscrire avec
  * l'adresse d'un membre et appeler les fonctions edge sous son identité.
+ * BAR-1172 (G12) : la fiche doit porter un band_id valide ; c'est le seul
+ * groupe que la fonction edge servira à l'appelant.
  */
 export function decideAccess(
   authUser: { email?: string | null; email_confirmed_at?: string | null } | null,
@@ -156,6 +160,10 @@ export function decideAccess(
   if (!authUser?.email) return { ok: false, status: 401, error: 'Unauthorized' }
   if (!authUser.email_confirmed_at) return { ok: false, status: 403, error: 'Email not confirmed' }
   if (!appUser || appUser.is_active !== true) return { ok: false, status: 403, error: 'Forbidden' }
+  // BAR-1172 (G12) : sans groupe lisible, aucun droit (échec fermé).
+  if (typeof appUser.band_id !== 'string' || !BAND_ID_PATTERN.test(appUser.band_id)) {
+    return { ok: false, status: 403, error: 'Forbidden' }
+  }
   if (requireAdmin && appUser.role !== 'admin') return { ok: false, status: 403, error: 'Admin only' }
   return { ok: true }
 }

@@ -410,6 +410,7 @@ async function semer(db: PGlite, g: G): Promise<Decisions> {
     insert into public.app_settings (key, value) values ('reglage-commun', 'valeur ${g}');
     insert into public.drive_file_revisions (drive_file_id, revision, mime_type) values
       ('fichierCommun_0001', 'h:rev1', 'image/jpeg'), ('fichierPhoto_${g}_0001', 'h:rev1', 'image/jpeg');
+    insert into public.band_drive_roots (folder_id, label) values ('dossierRacine_${g}_0001', 'Dossier ${g}');
     insert into public.publications (id, type, platform, author_id) values ('${i.publication}', 'post', 'instagram', '${m.admin}');
     insert into public.publication_versions (id, publication_id, version_group_id, version_number, created_by)
       values ('${i.pubVersion}', '${i.publication}', gen_random_uuid(), 1, '${m.admin}');
@@ -1272,6 +1273,7 @@ const PRIVEES_SANS_USAGE = ['private.decision_anonymous_tallies']
 /** Tables qu'aucun membre ni admin ne lit directement (par conception, avant le multi-groupe). */
 const INVISIBLES_PAR_CONCEPTION = [
   'private.decision_anonymous_tallies', // décomptes anonymes : lus seulement par les fonctions de clôture
+  'public.band_drive_roots', // dossiers racine Drive (BAR-1172, G16) : écrits en SQL, lus par drive-media (service_role) seulement
   'public.drive_file_revisions', // cache des révisions Drive : écrit et lu par drive-media (service_role) seulement
   'public.integration_tokens', // jetons OAuth : service_role seulement
 ].sort()

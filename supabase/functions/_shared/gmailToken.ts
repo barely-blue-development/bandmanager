@@ -6,6 +6,11 @@
 // client service-role obtenu APRÈS requireMember() : plus de variable
 // GMAIL_REFRESH_TOKEN, donc une reconnexion depuis l'UI s'applique partout.
 //
+// BAR-1172 (G14) : un jeton par groupe, clé (band_id, service). `store` est le
+// client borné au groupe de l'appelant (requireMember → db, bandScope.ts) : la
+// lecture et le rafraîchissement ne visent que la ligne (groupe, 'gmail'), et
+// tokenRowFromExchange ne porte pas de band_id (le client borné le pose).
+//
 // Le client OAuth est celui qui a émis le jeton (GMAIL_CLIENT_ID /
 // GMAIL_CLIENT_SECRET, utilisés par gmail-auth) : un refresh token Google n'est
 // valable qu'avec le client qui l'a délivré.
@@ -32,7 +37,10 @@ export type GmailTokenRow = {
 
 type DbError = { message: string } | null
 
-/** Sous-ensemble du client supabase-js utilisé ici (facilite les tests). */
+/**
+ * Sous-ensemble du client borné au groupe (bandScope.ts) utilisé ici : chaque
+ * requête y est déjà filtrée par band_id. Facilite les tests.
+ */
 export type TokenStore = {
   from(table: 'integration_tokens'): {
     select(columns: string): {
@@ -61,9 +69,13 @@ export function isAccessTokenFresh(row: GmailTokenRow, now: number): boolean {
   return Boolean(row.access_token) && Number.isFinite(expiresAt) && expiresAt > now + REFRESH_MARGIN_MS
 }
 
+/** Cible de conflit de l'upsert du jeton (clé primaire (band_id, service), G6). */
+export const TOKEN_ON_CONFLICT = 'band_id,service'
+
 /**
  * Valeurs à enregistrer après l'échange d'un code OAuth. Google ne renvoie pas
  * toujours de refresh_token : on ne l'écrase alors pas (la colonne est omise).
+ * Sans band_id : le client borné au groupe le pose (upsert sur TOKEN_ON_CONFLICT).
  */
 export function tokenRowFromExchange(
   tokens: { access_token?: string; refresh_token?: string; expires_in?: number },
@@ -101,7 +113,8 @@ async function postWithTimeout(fetchFn: typeof fetch, body: URLSearchParams, tim
 /**
  * Renvoie un jeton d'accès Gmail valide, en le rafraîchissant si besoin à
  * partir du refresh token stocké dans integration_tokens. `store` doit être le
- * client service-role, obtenu après le contrôle d'accès de l'appelant.
+ * client borné au groupe de l'appelant (requireMember → db), obtenu après le
+ * contrôle d'accès : jamais le jeton d'un autre groupe.
  *
  * Erreurs : GMAIL_NOT_CONNECTED (aucune ligne / pas de refresh token),
  * GMAIL_AUTH (jeton révoqué ou expiré côté Google), GMAIL_OAUTH_CONFIG

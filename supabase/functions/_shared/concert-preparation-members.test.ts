@@ -13,6 +13,9 @@ type Row = Record<string, unknown>
 const ALICE = 'alice@groupe.test'
 const BOB = 'bob@groupe.test'
 const CONCERT_ID = '3f2b8c1e-9a4d-4e5f-8b6a-1c2d3e4f5a6b'
+// BAR-1172 : chaque ligne porte son groupe (un seul groupe ici ; les cas à deux
+// groupes sont dans multi-groupe-edge.test.ts).
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
 
 const state = vi.hoisted(() => ({
   db: {} as Record<string, Record<string, unknown>[]>,
@@ -120,11 +123,12 @@ function silenceConsole() {
 beforeEach(async () => {
   state.db = {
     app_users: [
-      { email: ALICE, name: 'Alice', role: 'member', is_active: true },
-      { email: BOB, name: 'Bob', role: 'member', is_active: true },
+      { email: ALICE, name: 'Alice', role: 'member', is_active: true, band_id: BAND },
+      { email: BOB, name: 'Bob', role: 'member', is_active: true, band_id: BAND },
     ],
+    concerts: [{ id: CONCERT_ID, band_id: BAND }],
     concert_preparation_member_statuses: [
-      { id: 'row-bob', concert_id: CONCERT_ID, member_email: BOB, completed_at: '2026-12-20T10:00:00.000Z' },
+      { id: 'row-bob', concert_id: CONCERT_ID, member_email: BOB, completed_at: '2026-12-20T10:00:00.000Z', band_id: BAND },
     ],
   }
   state.users = {
@@ -163,7 +167,8 @@ describe('concert-preparation-members : fonctionnement normal', () => {
     expect(res.status).toBe(200)
     expect((await res.json()).status).toMatchObject({ memberEmail: ALICE, isCompleted: true })
     const alice = state.db.concert_preparation_member_statuses.find((r) => r.member_email === ALICE)
-    expect(alice).toMatchObject({ concert_id: CONCERT_ID })
+    // BAR-1172 : rangée sous le groupe de l'appelant (posé par le client borné).
+    expect(alice).toMatchObject({ concert_id: CONCERT_ID, band_id: BAND })
     // La ligne de Bob est intacte.
     expect(state.db.concert_preparation_member_statuses.find((r) => r.member_email === BOB)?.completed_at).toBe(
       '2026-12-20T10:00:00.000Z'

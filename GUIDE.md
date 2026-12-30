@@ -125,6 +125,8 @@ Les miniatures Drive des décisions sont lues **côté serveur** par un compte d
 
 Le code ne demande que le scope `drive.readonly` et n'appelle que `files.get` sur un id précis : jamais de liste ni de recherche dans le Drive.
 
+5. **Enregistrer le dossier racine du groupe (multi-groupe, BAR-1172).** Le compte de service lit les Drive de tous les groupes : `drive-media` ne sert donc un fichier que s'il est rangé sous un dossier racine **du groupe de l'appelant** (et sous aucun dossier racine d'un autre groupe). Hors de ce périmètre, il répond exactement comme pour un fichier non partagé. Les racines sont enregistrées dans `public.band_drive_roots`, **en SQL seulement** (l'application n'y a aucun droit) : ouvrir `supabase/ops/bar1172_drive_racine.sql`, y remplacer, dans la ligne `values`, le slug du groupe et le lien du dossier partagé, puis l'exécuter dans le SQL Editor du projet (test ou production). Un dossier déjà racine d'un autre groupe est refusé. Tant qu'un groupe n'a pas de racine, aucun de ses fichiers Drive ne s'affiche. Les identifiants de dossiers ne vont jamais dans le dépôt (public). Un fichier partagé un à un avec le compte de service, hors du dossier, n'est plus servi : le ranger dans le dossier.
+
 ---
 
 ## Lancer Ralph Loop

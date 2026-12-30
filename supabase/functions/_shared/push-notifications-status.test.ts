@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 type Row = Record<string, unknown>
 
+// BAR-1172 : chaque ligne porte son groupe (un seul groupe ici).
+const BAND = 'b1ae0b1e-0000-4000-8000-000000000001'
 const ALICE = 'alice@groupe.test' // appelante, deux appareils (téléphone, ordinateur)
 const BOB = 'bob@groupe.test' // partage le navigateur de l'ordinateur d'Alice
 const PHONE = 'https://push.test/alice-telephone'
@@ -114,12 +116,12 @@ function subscriptionReads() {
 beforeEach(async () => {
   state.db = {
     app_users: [
-      { email: ALICE, name: 'Alice', role: 'member', is_active: true },
-      { email: BOB, name: 'Bob', role: 'member', is_active: true },
+      { email: ALICE, name: 'Alice', role: 'member', is_active: true, band_id: BAND },
+      { email: BOB, name: 'Bob', role: 'member', is_active: true, band_id: BAND },
     ],
     push_subscriptions: [
-      { id: 'sub-1', app_user_email: ALICE, endpoint: PHONE },
-      { id: 'sub-2', app_user_email: ALICE, endpoint: LAPTOP },
+      { id: 'sub-1', app_user_email: ALICE, endpoint: PHONE, band_id: BAND },
+      { id: 'sub-2', app_user_email: ALICE, endpoint: LAPTOP, band_id: BAND },
       // Bob n'a plus de ligne pour l'ordinateur partagé (purgée), Alice si.
     ],
   }
@@ -163,15 +165,18 @@ describe('push-notifications status : état de CET appareil (BAR-849)', () => {
     expect((await status('tok-alice', { endpoint: LAPTOP })).body.subscribed).toBe(true)
   })
 
-  it('chaque lecture de push_subscriptions est filtrée par l’e-mail de l’appelant, jamais par l’endpoint seul', async () => {
+  it('chaque lecture de push_subscriptions est filtrée par le groupe et l’e-mail de l’appelant, jamais par l’endpoint seul', async () => {
     await status('tok-bob', { endpoint: LAPTOP })
     const reads = subscriptionReads()
     expect(reads).toHaveLength(2)
     for (const q of reads) {
       expect(q.op).toBe('select')
+      // BAR-1172 (G13) : le groupe d'abord (client borné), puis l'appelant.
+      expect(q.filters[0]).toEqual(['band_id', BAND])
       expect(q.filters).toContainEqual(['app_user_email', BOB])
     }
     expect(reads.map((q) => q.filters)).toContainEqual([
+      ['band_id', BAND],
       ['app_user_email', BOB],
       ['endpoint', LAPTOP],
     ])
