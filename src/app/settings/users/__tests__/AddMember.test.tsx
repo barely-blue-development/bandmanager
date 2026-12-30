@@ -182,6 +182,43 @@ describe('Utilisateurs — « Ajouter un membre » (BAR-1191)', () => {
     expect(screen.getByRole('dialog', { name: 'Ajouter un membre' })).toBeInTheDocument()
   })
 
+  // Les deux contraintes répondent 23514 : seul le nom de la contrainte, dans le message de la
+  // base, dit quel champ est refusé. Celle de l'adresse vient de BAR-1316.
+  async function submitRefusedByCheck(constraint: string) {
+    const user = userEvent.setup()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    mocks.single.mockResolvedValueOnce({
+      data: null,
+      error: { code: '23514', message: `new row for relation "app_users" violates check constraint "${constraint}"` },
+    })
+    const dialog = await openForm(user)
+    await user.type(within(dialog).getByLabelText('Nom'), 'Max')
+    await user.type(within(dialog).getByLabelText('Adresse e-mail'), 'max@exemple.fr')
+    await user.click(within(dialog).getByRole('button', { name: 'Ajouter' }))
+    return dialog
+  }
+
+  async function expectOnlyFieldRefused(dialog: HTMLElement, field: 'Nom' | 'Adresse e-mail', message: string) {
+    const input = within(dialog).getByLabelText(field)
+    await waitFor(() => expect(input).toHaveAccessibleDescription(message))
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveFocus()
+    expect(within(dialog).getByLabelText(field === 'Nom' ? 'Adresse e-mail' : 'Nom')).not.toHaveAttribute('aria-invalid')
+    expect(within(dialog).queryByTestId('add-member-alert')).not.toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Nom')).toHaveValue('Max')
+    expect(within(dialog).getByLabelText('Adresse e-mail')).toHaveValue('max@exemple.fr')
+  }
+
+  it('adresse refusée par sa contrainte en base (BAR-1316) : message sous « Adresse e-mail », qui prend le focus, la saisie reste', async () => {
+    const dialog = await submitRefusedByCheck('app_users_email_normalisee')
+    await expectOnlyFieldRefused(dialog, 'Adresse e-mail', ADD_MEMBER_MESSAGES.emailInvalid)
+  })
+
+  it('nom refusé par sa contrainte en base : message sous « Nom », qui prend le focus, la saisie reste', async () => {
+    const dialog = await submitRefusedByCheck('app_users_name_check')
+    await expectOnlyFieldRefused(dialog, 'Nom', ADD_MEMBER_MESSAGES.nameRejected)
+  })
+
   it('pendant l’envoi : « Ajout… », boutons inactifs, et Échap ne ferme pas', async () => {
     const user = userEvent.setup()
     let answer: ((value: unknown) => void) | undefined

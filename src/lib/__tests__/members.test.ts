@@ -120,8 +120,18 @@ describe('classifyAddMemberError', () => {
   })
 
   it('nom refusé par la base (23514, 23502) : sous le champ « Nom »', () => {
+    const nameCheck = { code: '23514', message: 'new row for relation "app_users" violates check constraint "app_users_name_check"' }
+    expect(classifyAddMemberError(nameCheck)).toEqual({ field: 'name', message: PROFILE_SAVE_MESSAGES.invalid.name })
     expect(classifyAddMemberError({ code: '23514' })).toEqual({ field: 'name', message: PROFILE_SAVE_MESSAGES.invalid.name })
     expect(classifyAddMemberError({ code: '23502' })).toEqual({ field: 'name', message: PROFILE_SAVE_MESSAGES.invalid.name })
+  })
+
+  it('adresse refusée par sa contrainte en base (23514 sur `app_users_email_normalisee`, BAR-1316) : sous le champ « Adresse e-mail »', () => {
+    const emailCheck = {
+      code: '23514',
+      message: 'new row for relation "app_users" violates check constraint "app_users_email_normalisee"',
+    }
+    expect(classifyAddMemberError(emailCheck)).toEqual({ field: 'email', message: ADD_MEMBER_MESSAGES.emailInvalid })
   })
 
   it('droits refusés (42501) : message général, sans parler de la base', () => {

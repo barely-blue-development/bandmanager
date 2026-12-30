@@ -117,6 +117,9 @@ function AddMemberForm({
       if (failure.field === 'name') {
         setErrors({ name: failure.message })
         nameRef.current?.focus()
+      } else if (failure.field === 'email') {
+        setErrors({ email: failure.message })
+        emailRef.current?.focus()
       } else {
         setFormError(failure.message)
       }

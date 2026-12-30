@@ -39,6 +39,7 @@ export function AccessDeniedPage() {
       if (result === null) {
         // Plus de session (déconnecté ailleurs) : retour à la connexion. Sinon, une connexion
         // ou une déconnexion est en cours : AuthContext décide de la suite.
+        // Voulu : `user` est celui du rendu du clic, la valeur même qu'a lue `refreshAppUser`.
         if (!user) navigate('/login', { replace: true })
         return
       }

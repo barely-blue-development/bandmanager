@@ -130,17 +130,37 @@ export async function addMember(input: NewMemberInput): Promise<AddMemberResult>
 }
 
 /**
+ * Contrainte de l'adresse en base (BAR-1316) : en minuscules, sans caractère blanc. Elle répond
+ * 23514, comme celle du nom : seul le message de la base, qui la nomme, les distingue.
+ */
+const EMAIL_CONSTRAINT = 'app_users_email_normalisee'
+
+const errorMessage = (error: unknown): string => {
+  const message = typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : undefined
+  return typeof message === 'string' ? message : ''
+}
+
+/**
  * Échec d'un ajout (hors adresse déjà inscrite) → ce que montre le formulaire, la saisie gardée :
- * - `name` : contrainte du nom (23514 / 23502), un écart entre le formulaire et la base ;
+ * - `email` : contrainte de l'adresse (23514 sur `app_users_email_normalisee`). Le formulaire
+ *   normalise l'adresse avant l'envoi : c'est un écart entre sa normalisation et celle de la base ;
+ * - `name` : contrainte du nom (autre 23514, ou 23502), le même écart pour le nom ;
  * - `form` : droits refusés (42501 : plus admin, ou compte désactivé entre-temps), hors ligne
  *   avéré, ou tout autre échec.
  */
-export type AddMemberFailure = { field: 'name'; message: string } | { field: 'form'; message: string }
+export type AddMemberFailure =
+  | { field: 'email'; message: string }
+  | { field: 'name'; message: string }
+  | { field: 'form'; message: string }
 
 export function classifyAddMemberError(error: unknown): AddMemberFailure {
   if (isOfflineError(error)) return { field: 'form', message: ADD_MEMBER_MESSAGES.offline }
   switch (errorCode(error)) {
     case '23514':
+      if (errorMessage(error).includes(EMAIL_CONSTRAINT)) {
+        return { field: 'email', message: ADD_MEMBER_MESSAGES.emailInvalid }
+      }
+      return { field: 'name', message: ADD_MEMBER_MESSAGES.nameRejected }
     case '23502':
       return { field: 'name', message: ADD_MEMBER_MESSAGES.nameRejected }
     case '42501':
