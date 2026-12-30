@@ -220,6 +220,9 @@ export default function DecisionDetailPage() {
       listDecisionVoteHistory(id),
       listDecisionOptions(id),
       isAnonymous ? listDecisionParticipations(id) : Promise.resolve(null),
+      // Condition sur la décision d'avant : les lectures partent ensemble. Si la relecture découvre la
+      // clôture, cet appel est de trop mais sans effet (une décision close n'utilise plus la liste).
+      // L'attendre de getDecision ajouterait un aller-retour à chaque relecture (BAR-1001).
       needsVoterList(decision) ? listDecisionVoters(id) : Promise.resolve(null),
     ])
     if (seq !== reloadSeq.current) return
@@ -452,6 +455,7 @@ export default function DecisionDetailPage() {
       kind: 'close' as const,
       // Participation inconnue (BAR-940) : on confirme quand même, sans dire combien manquent.
       missing: participation ? participation.total - participation.voted : null,
+      // Lu par la seule règle anonyme, où la participation est toujours connue : ce 0 n'est jamais lu.
       voters: participation?.voted ?? 0,
       total: activeMembers.members.length,
       anonymous: isAnonymous,
@@ -495,8 +499,15 @@ export default function DecisionDetailPage() {
       // Les votes de la version précédente ne comptent plus (BAR-140).
       toast({
         title: `Version ${newVersion.version_number} publiée`,
-        // Nombre inconnu (BAR-940) : la fenêtre a prévenu de la remise à zéro, on la confirme.
-        description: currentVoteCount !== 0 ? 'Votes remis à zéro.' : undefined,
+        // Nombre inconnu (BAR-940) : la fenêtre a prévenu sans affirmer qu'il y avait des votes
+        // (« Des votes ont peut-être déjà été enregistrés », BAR-941) ; le toast non plus, sur le
+        // modèle du cas connu (texte de Zoé, BAR-1293).
+        description:
+          currentVoteCount === null
+            ? 'Votes éventuels remis à zéro.'
+            : currentVoteCount > 0
+              ? 'Votes remis à zéro.'
+              : undefined,
       })
       setIsAddVersionOpen(false)
       setActiveVersionId(newVersion.id)
