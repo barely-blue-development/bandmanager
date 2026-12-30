@@ -364,5 +364,14 @@ describe('ProtectedRoute', () => {
       expect(replaceLocation).toHaveBeenCalledWith('https://demo.band-manager.org/settings/users?autre-groupe=1')
       expect(screen.queryByText('Accueil')).not.toBeInTheDocument()
     })
+
+    it('lien « mot de passe oublié » ouvert sur l’adresse d’un autre groupe : on y reste, nouveau mot de passe d’abord (BAR-1182)', () => {
+      // Adresse du groupe non autorisée dans Supabase Auth : le lien revient sur band-manager.org.
+      // La session ne suit pas d'une adresse à l'autre : un renvoi ferait perdre le lien, à usage unique.
+      Object.assign(auth, { band: DEMO, isPasswordRecovery: true })
+      renderAt('/settings/profile')
+      expect(screen.getByText('Nouveau mot de passe')).toBeInTheDocument()
+      expect(replaceLocation).not.toHaveBeenCalled()
+    })
   })
 })

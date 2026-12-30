@@ -28,9 +28,12 @@ export function ProtectedRoute({ children, requireAdmin = false }: ProtectedRout
 
   // Compte actif connecté sur l'adresse d'un autre groupe (BAR-1173) : renvoyé vers l'adresse du
   // sien. Pur confort : la RLS borne déjà les données au groupe du compte, quelle que soit
-  // l'adresse ; sans groupe lisible, pas de redirection.
+  // l'adresse ; sans groupe lisible, pas de redirection. Jamais pendant une session de lien
+  // d'e-mail (BAR-1182) : elle ne suit pas d'une adresse à l'autre, le nouveau mot de passe se
+  // choisit donc là où le lien l'a ouverte (Supabase renvoie vers la Site URL si l'adresse du
+  // groupe n'est pas autorisée). Le renvoi vient à la connexion suivante.
   const bandRedirect =
-    !isLoading && isAuthenticated && isActive && !profileLoadFailed
+    !isLoading && isAuthenticated && !isPasswordRecovery && isActive && !profileLoadFailed
       ? bandRedirectUrl({ hostBand, accountBand: band, origin: window.location.origin, pathname: location.pathname })
       : null
 
