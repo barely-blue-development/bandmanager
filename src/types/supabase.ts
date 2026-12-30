@@ -2673,6 +2673,10 @@ export type Database = {
         Returns: boolean
       }
       decision_ballot_nonempty: { Args: { p_choice: Json }; Returns: boolean }
+      decision_ballots_hidden: {
+        Args: { p_decision_id: string }
+        Returns: boolean
+      }
       decision_choice_error: {
         Args: {
           p_allow_multiple: boolean
@@ -2833,6 +2837,12 @@ export type Database = {
       decision_version_verrouillee: {
         Args: { p_version_id: string }
         Returns: boolean
+      }
+      decision_voters: {
+        Args: { p_decision_id: string }
+        Returns: {
+          voter_email: string
+        }[]
       }
       decisions_close_due: { Args: Record<PropertyKey, never>; Returns: number }
       drive_media_record_revisions: { Args: { p_items: Json }; Returns: number }
@@ -2997,6 +3007,9 @@ export type Database = {
         | "choice"
         | "rating"
         | "element_review"
+        | "majority_judgment"
+        | "ranking"
+        | "elimination"
       decision_vote_value: "approve" | "reject" | "abstain"
       equipment_category:
         | "instrument"
@@ -3226,6 +3239,9 @@ export const Constants = {
         "choice",
         "rating",
         "element_review",
+        "majority_judgment",
+        "ranking",
+        "elimination",
       ],
       decision_vote_value: ["approve", "reject", "abstain"],
       equipment_category: [

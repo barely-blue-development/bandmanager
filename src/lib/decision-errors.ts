@@ -42,11 +42,14 @@ export const DECISION_VOTE_REFUS = [
   'decision_choice_required',
   'decision_choice_unknown_option',
   'decision_choice_invalid_value',
-  'decision_choice_incomplete', // plus émis depuis les règles rév. 2 ; gardé pour les anciens clients
+  'decision_choice_incomplete', // lots 2-3 : plus émis depuis les règles rév. 2 ; lot 6 (BAR-877) : bulletin Mentions, Classer ou Élimination incomplet (B3)
   'decision_choice_single_only',
   'decision_rating_out_of_range',
   'decision_options_missing',
   'decision_options_invalid',
+  // Lot 6 (BAR-877, note de conception §7) : Mentions, Classer, Élimination (bulletin complet, B3).
+  'decision_mention_out_of_range',
+  'decision_ranking_duplicate',
 ] as const
 export type DecisionVoteRefus = (typeof DECISION_VOTE_REFUS)[number]
 
@@ -152,6 +155,10 @@ const PAR_IDENTIFIANT: Array<[string, string]> = [
   ['decision_choice_single_only', 'Une seule réponse est possible pour cette décision.'],
   ['decision_rating_out_of_range', 'Chaque note doit aller de 1 à 5 étoiles.'],
   ['decision_options_missing', "Cette version n'a aucune date ni option : le vote est impossible."],
+  // Lot 6 (BAR-877, note de conception §7). Textes provisoires, à valider par Zoé.
+  ['decision_mention_out_of_range', 'Chaque option reçoit une mention, de « À rejeter » à « Très bien ».'],
+  ['decision_ranking_duplicate', 'Chaque option ne se classe qu’une seule fois.'],
+  ['decision_options_bounds', 'Ce système de vote demande de 3 à 10 options.'],
   ['decision_options_invalid', 'Les dates ou options ne correspondent pas au système de vote.'],
   ['decision_options_required', 'Ajoute au moins 2 dates ou options.'],
   ['decision_options_too_many', '30 dates ou options au maximum.'],

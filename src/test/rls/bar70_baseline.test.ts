@@ -123,16 +123,25 @@ const PROD_04_12 = {
 // de push_subscriptions (SELECT seul pour authenticated, rien pour anon) et une
 // seule politique SELECT ; « politiques » et « rls+droits tables » changent ; total
 // 7f914bf0ccc1efd73594710c9a71d9fe (rejeu PGlite, après BAR-894).
+// Puis 20261225020000_decisions_lot6_types, 20261225020100_decisions_lot6_nominatif
+// et 20261225020200_decisions_lot6_anonyme (BAR-877) : trois valeurs de
+// decision_vote_system, bornes, bulletins, calcul, lecture des bulletins (L6-9) et
+// vote anonyme par compteurs ; « contraintes », « fonctions », « politiques » et
+// « types » changent ; total f91d27022d3f870ec8c9c4235c8dd6b1 (rejeu PGlite, après
+// BAR-916), valeur relevée aussi sur la base de test le 30/12/2026 (BAR-932).
+// D'abord numérotées 20261224200000 à 20261224200200, renumérotées le 25/12/2026
+// après 20261224203000, passée en prod la première (BAR-894) : la renumérotation
+// ne change que les noms et des commentaires hors des corps, pas l'empreinte.
 const BASE_TEST_08_12 = {
   colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
-  contraintes: '4a9952ca3de795b6a883ce536305e270',
-  fonctions: '3e3252cf78961142e89de51ab7d25c98',
+  contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',
+  fonctions: 'ebe85820ede8780b5b57e591d790ddc0',
   index: '94a12defe3106a195b0fe061df04d835',
-  politiques: '28ae4bccff03cd2a59a097aacf5d0db6',
+  politiques: 'e43c2af68b92d5361775738a56a49156',
   'rls+droits tables': 'b272171cd340c5395912946460e67f30',
   triggers: '62179f42a7b3a9df3cfa89844104a68b',
-  types: '3a94e311e0476b707d75bcc1103dab9d',
-  total: '7f914bf0ccc1efd73594710c9a71d9fe',
+  types: 'ce96baa7c60d1873794128a36267ea1a',
+  total: 'f91d27022d3f870ec8c9c4235c8dd6b1',
 }
 
 async function baseVierge() {

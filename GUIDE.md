@@ -767,6 +767,10 @@ La protection des compteurs reste le `REVOKE` de C2 (schéma non exposé, aucun 
 
 Aucun changement des réglages de journalisation de Postgres ni des délais des rôles de l'API Data sans revue sécurité de Charles.
 
+### Bulletins Mentions, Classer et Élimination (lot 6, BAR-877)
+
+Mêmes bulletins en nominatif (`cast_decision_ballot`) et en anonyme (`cast_anonymous_ballot`) : `{"mentions": {"<option_id>": 0..5}}` pour Mentions, `{"ranking": ["<option_id>", …]}` pour Classer et Élimination, toujours complets (toutes les options). **Clés JSON en double** dans un bulletin Mentions : le type `jsonb` les fusionne avant l'appel et garde la dernière valeur, l'option reçoit donc une seule mention. C'est accepté (avis sécurité BAR-878 §4) : la base ne peut pas les voir, et elles ne donnent aucun poids en plus. Même règle pour les nombres `1e0` et `-0`, lus `1` et `0` ; `1.0`, `"1"`, `true` et un identifiant écrit autrement que sa forme canonique sont refusés.
+
 ### Document interne : limites et accès à la prod
 
 Les limites du vote anonyme et la liste des accès au projet Supabase de production ne sont pas dans le dépôt. Elles sont tenues dans un document interne : tâche **BAR-411**, document **`acces-prod-vote-anonyme`**. Tom le met à jour à chaque changement : nouvel agent, nouvelle connexion, nouveau membre de l'organisation ou changement de plan. Ces informations ne reviennent pas dans le dépôt.
