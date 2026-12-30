@@ -7,9 +7,14 @@ die() { echo "ERREUR : $*" >&2; exit 1; }
 # B5 / E1 (BAR-1180) : un fichier de données ne s'écrit ni dans un dépôt git, quel
 # qu'il soit (pas seulement celui d'où tourne le script), ni dans un espace de
 # travail Paperclip (/paperclip/instances/*/projects), ni dans le dossier du dépôt
-# courant. On remonte jusqu'au premier dossier existant du chemin résolu, puis on
-# demande à git s'il est dans un dépôt (arbre de travail ou dossier .git) ; les
-# variables GIT_* qui pourraient fausser la réponse sont neutralisées.
+# courant. On remonte jusqu'au premier dossier existant du chemin résolu, puis :
+# - E2 : en pur shell, sans dépendre de git ni de l'état du dépôt, on refuse dès
+#   qu'un dossier de ce chemin ou l'un de ses parents jusqu'à / contient une
+#   entrée .git (dossier ou fichier) ou a la forme d'un dépôt nu (HEAD, objects/,
+#   refs/) ;
+# - on demande en plus à git s'il est dans un dépôt (arbre de travail ou dossier
+#   .git), les variables GIT_* qui pourraient fausser la réponse étant
+#   neutralisées. git est obligatoire : s'il manque, on refuse.
 # Usage : hors_depot <chemin> <libellé>   (meurt si le chemin est refusé)
 hors_depot() {
   local chemin=$1 libelle=$2 reel anc depot
@@ -17,12 +22,31 @@ hors_depot() {
   depot=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)
   case "$reel/" in "$depot"/*) die "$libelle ne doit pas être dans le dépôt ($depot)";; esac
   case "$reel/" in /paperclip/instances/*/projects/*) die "$libelle ne doit pas être dans l'espace de travail partagé ($reel)";; esac
+  command -v git >/dev/null || die "git introuvable : il sert au contrôle B5 (sortie hors de tout dépôt)"
   anc=$reel
   while [ ! -d "$anc" ]; do anc=$(dirname "$anc"); done
+  local d=$anc
+  while :; do
+    if [ -e "$d/.git" ] || [ -L "$d/.git" ] \
+       || { [ -f "$d/HEAD" ] && [ -d "$d/objects" ] && [ -d "$d/refs" ]; }; then
+      die "$libelle ne doit pas être dans un dépôt git ($d)"
+    fi
+    [ "$d" = / ] && break
+    d=$(dirname "$d")
+  done
   if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES -u GIT_DISCOVERY_ACROSS_FILESYSTEM \
        git -C "$anc" rev-parse --git-dir >/dev/null 2>&1; then
     die "$libelle ne doit pas être dans un dépôt git ($anc)"
   fi
+}
+
+# Résumé d'un journal d'erreurs psql (VERBOSITY=verbose) sans aucune donnée :
+# SQLSTATE et noms de contraintes seulement. Usage : erreur_courte <fichier>
+erreur_courte() {
+  local codes cons
+  codes=$(sed -nE 's/.*ERROR: +([0-9A-Z]{5}):.*/\1/p' "$1" | head -3 | paste -sd' ' -)
+  cons=$(grep -oE 'constraint "[A-Za-z0-9_]+"' "$1" | head -3 | paste -sd' ' -)
+  echo "SQLSTATE ${codes:-inconnu}${cons:+, $cons} (texte de l'erreur non affiché : il peut citer des données)"
 }
 
 # Binaires PostgreSQL 17 (pg_dump doit être de même version majeure que le serveur).

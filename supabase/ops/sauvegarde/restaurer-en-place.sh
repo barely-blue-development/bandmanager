@@ -120,10 +120,13 @@ fi
 if [ "$executer" != 1 ]; then
   echo "→ validation à blanc du plan (transaction annulée)"
   connect
-  { cat "$plan"; echo "rollback;"; } | psql -X -q -v ON_ERROR_STOP=1 -c "begin" -f - >/dev/null 2> "$work/err" \
+  # Le message d'erreur de PostgreSQL peut citer une valeur de la ligne fautive
+  # (ex. « invalid input syntax for type …: "<valeur>" ») : on n'affiche que le
+  # SQLSTATE et le nom de la contrainte, jamais le texte de l'erreur (BAR-1180).
+  { cat "$plan"; echo "rollback;"; } | psql -X -q -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -c "begin" -f - >/dev/null 2> "$work/err" \
     || { grep -q 'is not present in table "users"' "$work/err" \
            && echo "  → compte supprimé depuis la sauvegarde : voir README, « Compte supprimé depuis la sauvegarde »" >&2
-         die "le plan échoue (rien n'a changé) : $(grep -m3 ERROR "$work/err")"; }
+         die "le plan échoue (rien n'a changé) : $(erreur_courte "$work/err")"; }
   echo "✓ plan valide (transaction annulée, rien n'a changé). Relance avec --executer pour l'appliquer."
   exit 0
 fi
