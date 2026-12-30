@@ -3,11 +3,11 @@ import { chromium } from '@playwright/test'
 /**
  * Vérification avant les tests E2E (BAR-1019) : Chromium a-t-il au moins une police locale ?
  *
- * Sans aucune police, Chromium ignore la saisie de Playwright (`fill`, `type`, `press`) dans un
- * champ tant que la police web de l'appli (Inter, Google Fonts) n'y est pas appliquée : aucun
- * événement `input`, la valeur ne change pas, et le test échoue 30 s plus tard, par exemple sur
- * un bouton « Enregistrer » resté désactivé. Les tests sans saisie passent : les échecs ont l'air
- * instables et sans rapport avec le code.
+ * Sans aucune police locale, Chromium ignore la saisie de Playwright (`fill`, `type`, `press`) dans
+ * un champ : aucun événement `input`, la valeur ne change pas, et le test échoue 30 s plus tard,
+ * par exemple sur un bouton « Enregistrer » resté désactivé. Les tests sans saisie passent : les
+ * échecs ont l'air instables et sans rapport avec le code. Les polices web de l'appli n'y changent
+ * rien : le cas se reproduit à l'identique depuis qu'Inter et Outfit sont servies par l'app (BAR-1192).
  *
  * Cela arrive dans un run d'agent quand on ne pose que `LD_LIBRARY_PATH` : le conteneur n'a ni
  * `/etc/fonts` ni `/usr/share/fonts`, et `FONTCONFIG_FILE` manque. On mesure donc, sur une page

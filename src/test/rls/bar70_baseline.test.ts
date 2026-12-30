@@ -150,24 +150,29 @@ const PROD_04_12 = {
 // Puis 20261230200000_multi_groupe_fonctions_support (BAR-1193) : creer_groupe,
 // releve_beta et supprimer_groupe (postgres et service_role seulement) ; seules
 // « fonctions » changent ; total 1d9b846141fd34669aa5273b867f1b18 (rejeu PGlite).
+// Puis 20261230220000_fiche_inactive_sans_telephone (BAR-921, d'abord numérotée
+// 20261225030000) : déclencheur app_users_clear_phone_on_deactivation élargi
+// (INSERT, UPDATE OF is_active, phone) et contrainte app_users_phone_inactive_check ;
+// seules « contraintes » et « triggers » changent ; total
+// 52275194a6a9fb15425230e38e45e3f0 (rejeu PGlite, après BAR-1193 ;
+// c37dbe2ea923ea90c87dcc79825c77b2 sans lui).
 // Puis 20261230230000_creer_groupe_refus_sans_erreur (BAR-1193, revue Charles
 // BAR-1251) : creer_groupe renvoie (resultat, band_id) sans erreur pour un
 // refus ; service_role ne garde que releve_beta ; seules « fonctions »
-// changent ; total 7bd3ba3769eaf59fe420d3f1f7784e0e (rejeu PGlite).
+// changent ; total 546ff823d1f8f2e560631cbd30b9217c (rejeu PGlite).
 // La base de test porte en plus 20261230180000_multi_groupe_drive_racines
-// (BAR-1172) et 20261230220000_fiche_inactive_sans_telephone (BAR-921), pas
-// encore dans dev : son empreinte diffère de celle-ci tant qu'elles ne sont pas
-// fusionnées.
+// (BAR-1172), pas encore dans dev : son empreinte diffère de celle-ci tant
+// qu'elle n'est pas fusionnée (total c36f678e2d540147ad17d5234851bcb1 avec elle).
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
-  contraintes: '131debaea432b07a93414f2fd23e23bf',
+  contraintes: '9de857a480cf5a5ee611b1d0940fed99',
   fonctions: '74f553bfe27701cf37b57c2920dd4166',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
-  triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
+  triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '7bd3ba3769eaf59fe420d3f1f7784e0e',
+  total: '546ff823d1f8f2e560631cbd30b9217c',
 }
 
 async function baseVierge() {

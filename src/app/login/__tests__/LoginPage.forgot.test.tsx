@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation, type Location } from 'react-router-dom'
 import { AuthApiError, AuthRetryableFetchError } from '@supabase/supabase-js'
 
 const mocks = vi.hoisted(() => ({ resetPasswordForEmail: vi.fn() }))
@@ -198,6 +198,32 @@ describe('arrivée sur /login après un lien d’e-mail', () => {
     expect(screen.getByText(PASSWORD_RESET_NOTICE)).toBeInTheDocument()
     expect(screen.getByLabelText('Adresse email')).toHaveValue('membre@bandmanager.test')
     expect(screen.getByRole('button', { name: 'Se connecter' })).toBeInTheDocument()
+  })
+
+  it('nouveau mot de passe enregistré : le message ne revient pas au rechargement de la page', () => {
+    let current: Location | undefined
+    function LocationProbe() {
+      current = useLocation()
+      return null
+    }
+    const { unmount } = render(
+      <MemoryRouter initialEntries={[{ pathname: '/login', state: { notice: 'password-reset', email: 'membre@bandmanager.test' } }]}>
+        <LoginPage />
+        <LocationProbe />
+      </MemoryRouter>
+    )
+    // Affiché à l'arrivée, puis retiré de l'historique.
+    expect(screen.getByText(PASSWORD_RESET_NOTICE)).toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('membre@bandmanager.test')
+    expect(current?.pathname).toBe('/login')
+    expect(current?.state).toBeNull()
+
+    // Rechargement : le navigateur rend l'entrée d'historique telle qu'elle est désormais.
+    unmount()
+    const { pathname, hash, state } = current as Location
+    renderLogin({ pathname, hash, state })
+    expect(screen.queryByText(PASSWORD_RESET_NOTICE)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Adresse email')).toHaveValue('')
   })
 
   it('lien de confirmation d’inscription ouvert : adresse confirmée, remplie, note lue une seule fois', () => {

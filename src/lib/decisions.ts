@@ -4,7 +4,10 @@ import {
   e2eAddVersion,
   e2eCastNominativeVote,
   e2eCloseAnonymous,
+  e2eClosePreference,
   e2eCreateDecision,
+  e2eListVoters,
+  e2eReadableVotes,
   e2eRetractVote,
   readE2EDecisions,
 } from '@/lib/e2e-decisions'
@@ -12,7 +15,7 @@ import { e2eSetDeadline, e2eWithdraw } from '@/lib/e2e-publications'
 import type { ActiveMember } from '@/lib/app-users'
 import { CODE_REFUS_SILENCIEUX } from '@/lib/decision-errors'
 import type { Json } from '@/types/supabase'
-import type { DecisionOptionDraft, VoteSystem } from '@/lib/decision-systems'
+import { isPreferenceSystem, type DecisionOptionDraft, type VoteSystem } from '@/lib/decision-systems'
 
 export type DecisionTemplateType = 'story' | 'post' | 'reel' | 'date' | 'binary' | 'google_drive'
 /** `draft` : publication jamais envoyée (lot 4), visible de son auteur seul. */
@@ -315,8 +318,11 @@ export async function updateDecision(
  */
 export async function closeDecision(id: string): Promise<DecisionResult> {
   if (isE2EMode()) {
-    // Harnais E2E : vote anonyme sous le seuil (BAR-412, E2E 11), sinon clôture d'une publication.
-    if (readE2EDecisions().decisions.find((d) => d.id === id)?.privacy === 'anonymous') return e2eCloseAnonymous(id)
+    // Harnais E2E : vote anonyme sous le seuil (BAR-412, E2E 11), lot 6 nominatif sans vote
+    // (`no_result`, même décompte vide que la base), sinon clôture d'une publication.
+    const decision = readE2EDecisions().decisions.find((d) => d.id === id)
+    if (decision?.privacy === 'anonymous') return e2eCloseAnonymous(id)
+    if (decision && isPreferenceSystem(decision.vote_system)) return e2eClosePreference(id)
     e2eWithdraw(id)
     return readE2EDecisions().results.find((r) => r.decision_id === id) as DecisionResult
   }
@@ -401,7 +407,7 @@ export async function deleteDecisionVersion(id: string): Promise<void> {
 
 /** Votes qui comptent : ceux de la dernière version (vue decision_current_votes, BAR-140). */
 export async function listDecisionVotes(decisionId: string): Promise<DecisionVote[]> {
-  if (isE2EMode()) return readE2EDecisions().votes.filter((v) => v.decision_id === decisionId)
+  if (isE2EMode()) return e2eReadableVotes(decisionId)
   const { data, error } = await supabase
     .from('decision_current_votes')
     .select('*')
@@ -411,11 +417,34 @@ export async function listDecisionVotes(decisionId: string): Promise<DecisionVot
 }
 
 /**
+ * Lot 6 (BAR-877 §3, L6-9) : e-mails des membres qui ont un bulletin sur la dernière version,
+ * **sans le contenu**. Pour Mentions, Classer et Élimination, la base ne rend à chacun que son
+ * propre bulletin tant que la décision est ouverte (B7) : « x/5 ont voté » et « A voté »
+ * viennent donc de cette RPC, et non de `listDecisionVotes`.
+ */
+export async function listDecisionVoters(decisionId: string): Promise<string[]> {
+  if (isE2EMode()) return e2eListVoters(decisionId)
+  const { data, error } = await supabase.rpc('decision_voters', { p_decision_id: decisionId })
+  if (error) throw error
+  return (data ?? []).map((row) => row.voter_email).filter((email): email is string => typeof email === 'string')
+}
+
+/**
+ * Décision du lot 6 en nominatif, pas encore close : sa participation ne se lit que par
+ * `listDecisionVoters` (L6-9, B7). Si cette liste n'a pas pu être lue, la participation est
+ * **inconnue** : on ne la remplace jamais par les bulletins lisibles, qui se réduisent au tien
+ * (« 1/5 ont voté » au lieu de 5/5, BAR-940).
+ */
+export function needsVoterList(d: Pick<Decision, 'privacy' | 'status' | 'vote_system'> | null | undefined): boolean {
+  return !!d && d.privacy !== 'anonymous' && d.status !== 'closed' && isPreferenceSystem(d.vote_system)
+}
+
+/**
  * Tous les votes de la décision, toutes versions (historique, lecture seule) :
  * ex. « Vous aviez voté Pour sur la v2 ».
  */
 export async function listDecisionVoteHistory(decisionId: string): Promise<DecisionVote[]> {
-  if (isE2EMode()) return readE2EDecisions().votes.filter((v) => v.decision_id === decisionId)
+  if (isE2EMode()) return e2eReadableVotes(decisionId)
   const { data, error } = await supabase
     .from('decision_votes')
     .select('*')
@@ -467,7 +496,8 @@ export function isOwnVote(
 
 /** Votes qui comptent (dernière version), une ligne par votant et par décision — sert à la liste. */
 export async function listAllDecisionVotes(): Promise<DecisionVoteSummary[]> {
-  if (isE2EMode()) return readE2EDecisions().votes
+  // Harnais E2E : comme la base, un bulletin du lot 6 reste privé tant que la décision est ouverte (L6-9).
+  if (isE2EMode()) return e2eReadableVotes()
   const { data, error } = await supabase.from('decision_current_votes').select('decision_id, user_id, voter_email, vote')
   if (error) throw error
   return (data ?? []) as DecisionVoteSummary[]

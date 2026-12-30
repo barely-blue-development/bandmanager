@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, useState, type MouseEvent } from 'react'
 import { Info } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -6,21 +6,27 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { AnonymousBallotState } from '@/hooks/useAnonymousBallot'
 import type { AnonymousDraft } from '@/lib/decision-participations'
 import type { DecisionOption } from '@/lib/decision-systems'
-import { cn } from '@/lib/utils'
 import { ANONYMOUS_LABELS } from '../../decision-ui'
 import { PrivacyBadge } from '../../PrivacyBadge'
 import { BallotActionBar } from '../ballots/BallotActionBar'
+import { ballotFocus, centerInView, FOCUS_OPTIONS, fromKeyboard, type BallotRevealHandle } from '../ballots/ballot-focus'
 import { ApproveRejectBallot, AvailabilityBallot, ChoiceBallot, RatingBallot } from '../ballots/BallotInputs'
+import { isPreferenceBallot, preferenceInstruction, preferenceMissingHint } from '../ballots/preference-ballot'
+import { PreferenceBallotFields, SubmitHint } from '../ballots/PreferenceBallotFields'
 import { AnonymousConfirmSheet } from './AnonymousConfirmSheet'
 import { AnonymousSendError } from './AnonymousSendError'
 import { AnonymousVoteStatus } from './AnonymousVoteStatus'
 
-/** Consigne sous le titre : celle du lot 3, sans « enregistrée aussitôt » (rien ne part au tap). */
-function instruction(draft: AnonymousDraft, allowMultiple: boolean): string | null {
-  if (draft.system === 'availability') return 'Pour chaque date, dis si tu es dispo.'
-  if (draft.system === 'rating') return 'Note les options de 1 à 5 ★.'
-  if (draft.system === 'choice') return allowMultiple ? 'Coche toutes celles qui te vont.' : 'Choisis une option.'
-  return null
+/**
+ * Consigne sous le titre : celle du lot 3, sans « enregistrée aussitôt » (rien ne part au tap),
+ * ou celle du lot 6, identique dans les deux modes.
+ */
+function instruction(draft: AnonymousDraft, allowMultiple: boolean): string[] {
+  if (draft.system === 'availability') return ['Pour chaque date, dis si tu es dispo.']
+  if (draft.system === 'rating') return ['Note les options de 1 à 5 ★.']
+  if (draft.system === 'choice') return [allowMultiple ? 'Coche toutes celles qui te vont.' : 'Choisis une option.']
+  if (isPreferenceBallot(draft)) return preferenceInstruction(draft.system)
+  return []
 }
 
 interface BallotFieldsProps {
@@ -29,10 +35,28 @@ interface BallotFieldsProps {
   allowMultiple: boolean
   disabled: boolean
   onChange: (draft: AnonymousDraft) => void
+  /** Lot 6 : « Valider » touché avec des trous. */
+  showMissing: boolean
+  /** Lot 6 : le bulletin vient d'être complété, le focus va sur « Valider mon vote » (`keyboard` : voir `ballotFocus`). */
+  onComplete: (keyboard: boolean) => void
+  revealRef: React.Ref<BallotRevealHandle>
 }
 
-/** Les saisies des lots 1 et 3, en sélection locale : un tap ne fait que sélectionner (spec Susan §4.2). */
-function BallotFields({ draft, options, allowMultiple, disabled, onChange }: BallotFieldsProps) {
+/** Les saisies des lots 1, 3 et 6, en sélection locale : un tap ne fait que sélectionner (spec Susan §4.2). */
+function BallotFields({ draft, options, allowMultiple, disabled, onChange, showMissing, onComplete, revealRef }: BallotFieldsProps) {
+  if (isPreferenceBallot(draft)) {
+    return (
+      <PreferenceBallotFields
+        ballot={draft}
+        options={options}
+        disabled={disabled}
+        showMissing={showMissing}
+        onChange={onChange}
+        onComplete={onComplete}
+        handleRef={revealRef}
+      />
+    )
+  }
   if (draft.system === 'approve_reject') {
     return <ApproveRejectBallot value={draft.vote} disabled={disabled} onSelect={(vote) => onChange({ system: 'approve_reject', vote })} />
   }
@@ -57,6 +81,7 @@ function BallotFields({ draft, options, allowMultiple, disabled, onChange }: Bal
       />
     )
   }
+  if (draft.system !== 'rating') return null
   return (
     <RatingBallot
       options={options}
@@ -70,19 +95,6 @@ function BallotFields({ draft, options, allowMultiple, disabled, onChange }: Bal
       }}
     />
   )
-}
-
-/**
- * `focusVisible` : l'anneau de focus s'affiche aussi après un tap. Sans cette option, Chromium ne
- * le montre pas quand le focus est déplacé par script après un tap ou un clic (vérifié à 375 px).
- * Un navigateur qui ne connaît pas l'option fait un focus simple. Absente de lib.dom (TS 5.9).
- * `preventScroll` : le défilement est fait à part, voir `focusRatingRow`.
- */
-const FOCUS_OPTIONS: FocusOptions & { focusVisible?: boolean } = { focusVisible: true, preventScroll: true }
-
-/** Mouvement réduit demandé dans les réglages du téléphone : pas de défilement animé. */
-function prefersReducedMotion() {
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 /**
@@ -100,8 +112,7 @@ function focusRatingRow(container: HTMLElement | null, optionId: string) {
   const star = row?.querySelector<HTMLElement>('[role="radio"][tabindex="0"]')
   if (!row || !star) return
   star.focus(FOCUS_OPTIONS)
-  // jsdom n'a pas scrollIntoView (même garde que DecisionDetailPage).
-  row.scrollIntoView?.({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+  centerInView(row)
 }
 
 interface AnonymousBallotCardProps {
@@ -125,17 +136,34 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
   // Refus définitif : le bulletin se ferme, seul le message reste (renvoyer échouerait toujours).
   const denied = error?.kind === 'denied'
   const composing = !closed && !voted && !denied
-  const hint = composing ? instruction(draft, allowMultiple) : null
-  const describedBy = progress.label ? 'anonymous-final-hint ballot-progress' : 'anonymous-final-hint'
+  const hints = composing ? instruction(draft, allowMultiple) : []
+  const preference = isPreferenceBallot(draft)
+  const describedBy = [
+    'anonymous-final-hint',
+    progress.label && 'ballot-progress',
+    preference && 'ballot-submit-hint',
+  ]
+    .filter(Boolean)
+    .join(' ')
   const contentRef = useRef<HTMLDivElement>(null)
+  const revealRef = useRef<BallotRevealHandle>(null)
+  // Lot 6 : « Valider » touché avec des trous (message sous le bouton, « ⚠ À évaluer »).
+  const [attempted, setAttempted] = useState(false)
+  const missingHint = preference && attempted && !progress.complete ? preferenceMissingHint(draft, options.map((o) => o.id)) : null
 
   // R1 (Zoé, BAR-408) : en Noter, toutes les options doivent être notées (S3 de Charles). Un tap
   // sur « Valider mon vote » avant la fin amène le focus sur la première option non notée, au
   // lieu de ne rien faire. Rien ne s'ouvre et rien n'est envoyé. Autres systèmes : inchangé.
   const firstUnrated = draft.system === 'rating' ? options.find((o) => draft.ratings[o.id] === undefined) : undefined
-  const onSubmit = () => {
+  const onSubmit = (event: MouseEvent<HTMLButtonElement>) => {
     if (!progress.complete && firstUnrated) {
       focusRatingRow(contentRef.current, firstUnrated.id)
+      return
+    }
+    // Lot 6 (B3, spec Susan §2.4 et §3.4) : rien ne s'ouvre ; le focus va sur ce qui manque.
+    if (!progress.complete && preference) {
+      setAttempted(true)
+      revealRef.current?.revealFirstMissing(fromKeyboard(event))
       return
     }
     state.openSheet()
@@ -151,9 +179,22 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           <PrivacyBadge privacy="anonymous" className="shrink-0" />
         </CardHeader>
         <CardContent ref={contentRef} className="space-y-3 p-4 pt-0">
-          {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
+          {hints.map((hint) => (
+            <p key={hint} className="text-sm text-muted-foreground">
+              {hint}
+            </p>
+          ))}
           {composing && (
-            <BallotFields draft={draft} options={options} allowMultiple={allowMultiple} disabled={sending} onChange={state.setDraft} />
+            <BallotFields
+              draft={draft}
+              options={options}
+              allowMultiple={allowMultiple}
+              disabled={sending}
+              onChange={state.setDraft}
+              showMissing={attempted}
+              onComplete={(keyboard) => state.submitRef.current?.focus(ballotFocus(keyboard, { preventScroll: true }))}
+              revealRef={revealRef}
+            />
           )}
           {error && (
             <AnonymousSendError error={error} onRetry={state.retry} retryRef={state.retryRef} containerRef={state.errorRef} />
@@ -176,7 +217,9 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           <Button
             ref={state.submitRef}
             size="lg"
-            className={cn('h-12 w-full md:w-auto', !progress.complete && 'opacity-50')}
+            // Incomplet : variante secondaire plutôt qu'une opacité, libellé lisible en sombre (BAR-941).
+            variant={progress.complete ? 'default' : 'secondary'}
+            className="h-12 w-full md:w-auto"
             // Pas `disabled` : le bouton reste atteignable et annonce son état (maquettes du lot 3).
             aria-disabled={!progress.complete || undefined}
             aria-describedby={describedBy}
@@ -185,6 +228,7 @@ export function AnonymousBallotCard({ allowMultiple, options, state, votesClosed
           >
             {ANONYMOUS_LABELS.submit}
           </Button>
+          {preference && <SubmitHint text={missingHint} />}
         </BallotActionBar>
       )}
 

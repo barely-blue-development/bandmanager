@@ -16,8 +16,10 @@ import {
   groupDecisionsForUser,
   listAllDecisionVotes,
   listDecisionResults,
+  listDecisionVoters,
   listDecisions,
   listMyDecisionVoteHistory,
+  needsVoterList,
   TEMPLATE_CONFIG,
   type Decision,
   type DecisionResult,
@@ -53,6 +55,9 @@ export default function DecisionsPage() {
   const [votedBefore, setVotedBefore] = useState<Set<string>>(new Set())
   // Lot 5 (BAR-413) : votes anonymes, qui a voté (jamais quoi).
   const [participations, setParticipations] = useState<DecisionParticipationSummary[]>([])
+  // Lot 6 (B7) : Mentions, Classer, Élimination en nominatif ouvert — la base ne renvoie que ton
+  // bulletin ; « 3/5 ont voté » vient de decision_voters (qui a voté, jamais quoi).
+  const [voterLists, setVoterLists] = useState<Map<string, string[]>>(new Map())
   const [isLoading, setIsLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
@@ -75,7 +80,8 @@ export default function DecisionsPage() {
       setLoadError(null)
       try {
         const [d, v, m] = await Promise.all([listDecisions(), listAllDecisionVotes(), listActiveMembers()])
-        const [pa, [r, h]] = await Promise.all([
+        const preferenceOpen = d.filter(needsVoterList)
+        const [pa, [r, h], vl] = await Promise.all([
           // Vote anonyme : la participation remplace les votes. Bloquante comme eux : sans elle,
           // une décision déjà votée s'afficherait « À voter ». Une seule requête de plus, et
           // seulement s'il existe une décision anonyme.
@@ -85,9 +91,19 @@ export default function DecisionsPage() {
             listDecisionResults(),
             userId ? listMyDecisionVoteHistory(userId, memberEmail) : Promise.resolve([]),
           ]),
+          // Non bloquant : sans la liste, la carte n'affiche pas de compteur (BAR-940).
+          Promise.allSettled(preferenceOpen.map((x) => listDecisionVoters(x.id))),
         ])
         if (cancelled) return
         setParticipations(pa)
+        setVoterLists(
+          new Map(
+            preferenceOpen.flatMap((x, i) => {
+              const res = vl[i]
+              return res?.status === 'fulfilled' ? [[x.id, res.value] as const] : []
+            })
+          )
+        )
         setResults(new Map((r.status === 'fulfilled' ? r.value : []).map((x) => [x.decision_id, x])))
         setVotedBefore(new Set((h.status === 'fulfilled' ? h.value : []).map((x) => x.decision_id)))
         setDecisions(d)
@@ -159,14 +175,24 @@ export default function DecisionsPage() {
     </section>
   )
 
+  // Participation d'une carte. `null` : inconnue — lot 6 nominatif ouvert dont la liste des votants
+  // n'a pas pu être lue ; les bulletins lisibles se réduisent au tien, « 1/5 » serait faux (BAR-940).
+  const cardParticipation = (d: Decision, parts: DecisionParticipationSummary[]) => {
+    if (d.privacy === 'anonymous') return computeParticipation(members.members, participationsAsVotes(parts), true)
+    if (!needsVoterList(d)) return computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
+    const voters = voterLists.get(d.id)
+    if (!voters) return null
+    const rows = voters.map((email) => ({ user_id: '', voter_email: email, vote: null }))
+    return computeParticipation(members.members, rows, members.identitiesComplete)
+  }
+
   const renderCard = (d: Decision, highlight = false) => {
     const anonymous = d.privacy === 'anonymous'
     const parts = participationsByDecision.get(d.id) ?? []
-    const p = anonymous
-      ? computeParticipation(members.members, participationsAsVotes(parts), true)
-      : computeParticipation(members.members, votesByDecision.get(d.id) ?? [], members.identitiesComplete)
+    const p = cardParticipation(d, parts)
     // Mon bulletin sur la dernière version : sa présence dit « j'ai voté ». Sa valeur `vote` ne sert
     // qu'au libellé « Ton vote : Pour » : elle est nulle pour tout bulletin, dont le choix est dans `choice` (BAR-954).
+    // Lot 6 nominatif ouvert : la base ne renvoie que ton bulletin (L6-9), il reste donc visible ici.
     const mine = anonymous ? undefined : (votesByDecision.get(d.id) ?? []).find((v) => isOwnVote(v, user?.id, memberEmail))
     const result = results.get(d.id) ?? null
     return (
@@ -176,8 +202,8 @@ export default function DecisionsPage() {
         hasVoted={anonymous ? hasParticipated(parts, memberEmail) : !!mine}
         myVote={mine?.vote ?? null}
         // Décision close : participation figée à la clôture.
-        voted={result ? result.active_members_count - result.non_voters_count : p.voted}
-        total={result ? result.active_members_count : p.total}
+        voted={result ? result.active_members_count - result.non_voters_count : (p?.voted ?? null)}
+        total={result ? result.active_members_count : members.members.length}
         highlight={highlight}
         result={result}
         revote={!mine && votedBefore.has(d.id)}

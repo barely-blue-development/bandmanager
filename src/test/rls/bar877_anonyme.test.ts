@@ -30,6 +30,9 @@ const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 // BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
 // réaliste d'un retour arrière), avant celui du lot 6.
 const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= '20261230120000')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000878${String(n).padStart(3, '0')}`
@@ -1003,6 +1006,7 @@ describe('BAR-877 anonyme : retour arrière', () => {
       await db.exec('rollback')
       await db.query(`delete from public.decisions where id = $1`, [d.id])
 
+      await db.exec(ROLLBACK_BAR921)
       await db.exec(ROLLBACK_MULTI_GROUPE)
       await db.exec(RB_ANONYME)
       expect(await empreinte(db)).toEqual(await empreinte(avant))

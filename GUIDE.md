@@ -632,11 +632,11 @@ npx playwright test e2e/profile.spec.ts --reporter=list
 
 - **Ne posez jamais `LD_LIBRARY_PATH` seul**, par exemple vers des bibliothèques extraites à la
   main dans `/tmp` par un autre run. Chromium démarre, mais sans aucune police. Il ignore alors
-  la saisie (`fill`, `type`, `press`) dans un champ tant que la police web Inter n'y est pas
-  appliquée : aucun événement `input`, la valeur ne change pas, et le test échoue 30 s plus tard,
-  par exemple sur un bouton « Enregistrer » resté désactivé. Les tests sans saisie passent : les
-  échecs ont l'air instables. C'est la cause de BAR-1019 (6 échecs sur `profile.spec.ts` en
-  local, alors que la CI était verte).
+  la saisie (`fill`, `type`, `press`) dans un champ, même avec les polices web de l'app (Inter et
+  Outfit, servies par l'app depuis BAR-1192) : aucun événement `input`, la valeur ne change pas, et
+  le test échoue 30 s plus tard, par exemple sur un bouton « Enregistrer » resté désactivé. Les
+  tests sans saisie passent : les échecs ont l'air instables. C'est la cause de BAR-1019 (6 échecs
+  sur `profile.spec.ts` en local, alors que la CI était verte).
 - `e2e/global-setup.ts` le vérifie avant les tests : sans police locale, le run s'arrête tout de
   suite avec ce rappel.
 - La CI n'est pas concernée : elle installe les dépendances système de Chromium, polices
@@ -858,6 +858,14 @@ Règle :
 - **Par défaut**, la recette Drive se fait sur l'alias stable de `dev` après fusion de la PR (`https://bandmanager-git-dev-mathieusabs-projects.vercel.app`). Sur la préversion de branche, on recette tout le reste et on note « recette Google : après fusion » dans la PR. Pour Gmail, la recette se fait sur une origine dont Tom a confirmé la présence dans les deux réglages ci-dessus. À défaut, sur `band-manager.org` ou en local.
 - **Exception** : si une recette Google doit précéder la fusion, demander à Tom (action humaine) d'ajouter l'origine exacte de la préversion. Pour Drive, il l'ajoute aux origines JavaScript. Pour Gmail, il renseigne dans `ALLOWED_ORIGINS` la **liste complète** (valeur actuelle, ou origines par défaut si le secret est vide, + l'origine de la préversion) — n'y mettre que la préversion casserait Gmail en production — et ajoute l'URI de redirection `/settings/gmail-callback`. Une fois la recette faite, retirer ces ajouts et remettre `ALLOWED_ORIGINS` à sa valeur précédente.
 - Aucun agent ne modifie la console Google, les secrets Supabase ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
+
+### Liens d'e-mail de connexion : vérification sur la base de test, sans e-mail (BAR-1182)
+
+`scripts/verif-liens-email-test.mjs` rejoue dans Chromium, avec de **vrais liens**, les sessions ouvertes par « mot de passe oublié » et par la confirmation d'inscription : aiguillage vers le nouveau mot de passe, fermeture de la session du lien, jeton de rafraîchissement refusé ensuite. Les liens viennent de l'API d'administration de Supabase Auth (`generate_link`), sans envoi d'e-mail : la vérification ne dépend donc pas du fournisseur d'envoi.
+
+- **Base de test seulement** (ou Supabase local) : le script refuse toute autre base. Il lui faut la clé service de Test, donc un agent qui écrit dans Supabase (Karim, Jerome). La clé reste en mémoire ; le script n'affiche ni jeton, ni clé, ni mot de passe.
+- L'appli est servie en local par `scripts/with-vite.sh`, branchée sur Test (les préversions Vercel demandent une connexion Vercel). Commande complète en tête du script ; étapes Chromium dans « Tests E2E (Playwright) dans un run d'agent ».
+- Deux comptes jetables `@example.com` sont créés puis supprimés, même en cas d'échec. Le script indique aussi l'adresse de retour retenue par le serveur : la Site URL veut dire que `redirect_to` n'est pas dans les URL de redirection autorisées.
 
 ### Tests échouent
 
