@@ -22,9 +22,17 @@ import type { Json } from '@/types/supabase'
 
 // --- Systèmes ---
 
-export type VoteSystem = 'approve_reject' | 'availability' | 'choice' | 'rating'
-/** Systèmes à options (lot 3). */
-export type OptionSystem = Exclude<VoteSystem, 'approve_reject'>
+export type VoteSystem =
+  | 'approve_reject'
+  | 'availability'
+  | 'choice'
+  | 'rating'
+  // Lot 6 (BAR-877 / BAR-879) : Mentions, Classer, Élimination.
+  | 'majority_judgment'
+  | 'ranking'
+  | 'elimination'
+/** Systèmes à options du lot 3 (bulletin enregistré au tap ou par « Valider », résultat provisoire). */
+export type OptionSystem = 'availability' | 'choice' | 'rating'
 
 export const OPTION_SYSTEMS: readonly OptionSystem[] = ['availability', 'choice', 'rating']
 
@@ -33,10 +41,46 @@ export function isOptionSystem(system: string | null | undefined): system is Opt
 }
 
 /**
- * Systèmes qui acceptent le vote anonyme (lot 5, contrainte `decisions_anonymous_systems` de
- * BAR-410) : la publication (`element_review`) et les systèmes du lot 6 restent nominatifs.
+ * Systèmes du lot 6 (cadrage BAR-874) : Mentions, Classer, Élimination. Bulletin **complet**,
+ * composé puis envoyé par « Valider mon vote » (B3), de 3 à 10 options (B4), et **aucun résultat
+ * avant la clôture**, même en nominatif (B7, imposé par la base).
  */
-export const ANONYMOUS_SYSTEMS: readonly VoteSystem[] = ['approve_reject', 'availability', 'choice', 'rating']
+export type PreferenceSystem = 'majority_judgment' | 'ranking' | 'elimination'
+
+export const PREFERENCE_SYSTEMS: readonly PreferenceSystem[] = ['majority_judgment', 'ranking', 'elimination']
+
+export function isPreferenceSystem(system: string | null | undefined): system is PreferenceSystem {
+  return PREFERENCE_SYSTEMS.includes(system as PreferenceSystem)
+}
+
+/** Classer et Élimination : même bulletin, un classement complet (B2). */
+export type RankingSystem = Exclude<PreferenceSystem, 'majority_judgment'>
+
+export function isRankingSystem(system: string | null | undefined): system is RankingSystem {
+  return system === 'ranking' || system === 'elimination'
+}
+
+/** Systèmes à options (lots 3 et 6) : un bulletin `choice` porte sur les options de la version. */
+export type BallotSystem = OptionSystem | PreferenceSystem
+
+export function isBallotSystem(system: string | null | undefined): system is BallotSystem {
+  return isOptionSystem(system) || isPreferenceSystem(system)
+}
+
+/**
+ * Systèmes qui acceptent le vote anonyme (contrainte `decisions_anonymous_systems` de la base) :
+ * ceux du lot 5, et ceux du lot 6 depuis BAR-877 (L6-6). La publication (`element_review`)
+ * reste nominative.
+ */
+export const ANONYMOUS_SYSTEMS: readonly VoteSystem[] = [
+  'approve_reject',
+  'availability',
+  'choice',
+  'rating',
+  'majority_judgment',
+  'ranking',
+  'elimination',
+]
 
 export function isAnonymousSystem(system: string | null | undefined): system is VoteSystem {
   return ANONYMOUS_SYSTEMS.includes(system as VoteSystem)
@@ -45,6 +89,13 @@ export function isAnonymousSystem(system: string | null | undefined): system is 
 /** Nombre d'options (ou de dates) autorisé à la création (maquettes BAR-167 §1.1). */
 export const MIN_OPTIONS = 2
 export const MAX_OPTIONS = 10
+/** Lot 6 (B4) : de 3 à 10 options pour Mentions, Classer et Élimination, imposé par la base. */
+export const PREFERENCE_MIN_OPTIONS = 3
+
+/** Nombre minimal d'options du système (2, ou 3 pour les systèmes du lot 6). */
+export function minOptions(system: string | null | undefined): number {
+  return isPreferenceSystem(system) ? PREFERENCE_MIN_OPTIONS : MIN_OPTIONS
+}
 
 // --- Options ---
 
@@ -151,33 +202,72 @@ export async function optionSystemsAvailable(): Promise<boolean> {
   }
 }
 
+/**
+ * La base connaît-elle les systèmes du lot 6 ? Sondage sans lecture de bulletin : la RPC
+ * `decision_voters` (BAR-877) n'existe qu'avec la migration du lot 6. Seule son absence avérée
+ * donne `false` (« Plus de systèmes » est alors masqué) ; hors ligne, on ne cache rien.
+ */
+export async function preferenceSystemsAvailable(): Promise<boolean> {
+  if (isE2EMode()) return true
+  try {
+    const { error } = await supabase.rpc('decision_voters', { p_decision_id: '00000000-0000-0000-0000-000000000000' })
+    if (!error) return true
+    return !(error.code === 'PGRST202' || error.code === '42883' || /could not find the function|does not exist/i.test(error.message ?? ''))
+  } catch {
+    return true
+  }
+}
+
 // --- Bulletins ---
 
 export type Availability = 'yes' | 'maybe' | 'no'
 export const AVAILABILITY_ORDER: readonly Availability[] = ['yes', 'maybe', 'no']
 export const AVAILABILITY_LABEL: Record<Availability, string> = { yes: 'Oui', maybe: 'Si besoin', no: 'Non' }
 
+/**
+ * Mention (lot 6) telle que la base la stocke : un entier de 0 (À rejeter) à 5 (Très bien),
+ * note de conception BAR-877 §2. Les libellés et couleurs sont dans `decision-ui.ts`.
+ */
+export type MentionValue = 0 | 1 | 2 | 3 | 4 | 5
+
+export function isMentionValue(x: unknown): x is MentionValue {
+  return Number.isInteger(x) && (x as number) >= 0 && (x as number) <= 5
+}
+
 export type Ballot =
   | { system: 'availability'; answers: Record<string, Availability> }
   | { system: 'choice'; selected: string[] }
   | { system: 'rating'; ratings: Record<string, number> }
+  // Lot 6 (BAR-877 §2) : bulletin complet, envoyé en une fois (B3).
+  | { system: 'majority_judgment'; mentions: Record<string, MentionValue> }
+  | { system: 'ranking'; ranking: string[] }
+  | { system: 'elimination'; ranking: string[] }
 
-export function emptyBallot(system: OptionSystem): Ballot {
+export function emptyBallot(system: BallotSystem): Ballot {
   if (system === 'availability') return { system, answers: {} }
   if (system === 'choice') return { system, selected: [] }
+  if (system === 'majority_judgment') return { system, mentions: {} }
+  if (system === 'ranking' || system === 'elimination') return { system, ranking: [] }
   return { system, ratings: {} }
 }
 
 export function isBallotEmpty(ballot: Ballot): boolean {
   if (ballot.system === 'availability') return Object.keys(ballot.answers).length === 0
   if (ballot.system === 'choice') return ballot.selected.length === 0
+  if (ballot.system === 'majority_judgment') return Object.keys(ballot.mentions).length === 0
+  if (ballot.system === 'ranking' || ballot.system === 'elimination') return ballot.ranking.length === 0
   return Object.keys(ballot.ratings).length === 0
 }
 
-/** Bulletin → `decision_votes.choice` (contrat BAR-168). */
+/**
+ * Bulletin → `decision_votes.choice` (contrat BAR-168) ou `p_ballot` anonyme. Lot 6 (BAR-877 §2) :
+ * `{"mentions": {id: 0..5}}` ou `{"ranking": [id, …]}`, une seule clé.
+ */
 export function encodeBallot(ballot: Ballot): Json {
   if (ballot.system === 'availability') return { availability: { ...ballot.answers } }
   if (ballot.system === 'choice') return { options: [...ballot.selected] }
+  if (ballot.system === 'majority_judgment') return { mentions: { ...ballot.mentions } }
+  if (ballot.system === 'ranking' || ballot.system === 'elimination') return { ranking: [...ballot.ranking] }
   return { ratings: { ...ballot.ratings } }
 }
 
@@ -189,11 +279,20 @@ function isRecord(x: unknown): x is Record<string, unknown> {
  * `decision_votes.choice` → bulletin, en ne gardant que les options connues (une valeur
  * inattendue est ignorée plutôt que d'afficher un état incohérent).
  */
-export function decodeBallot(system: OptionSystem, choice: Json | null | undefined, optionIds: readonly string[]): Ballot {
+export function decodeBallot(system: BallotSystem, choice: Json | null | undefined, optionIds: readonly string[]): Ballot {
   const known = new Set(optionIds)
   const ballot = emptyBallot(system)
   if (!isRecord(choice)) return ballot
-  if (ballot.system === 'availability' && isRecord(choice.availability)) {
+  if (ballot.system === 'majority_judgment' && isRecord(choice.mentions)) {
+    for (const [id, value] of Object.entries(choice.mentions)) {
+      if (known.has(id) && isMentionValue(value)) ballot.mentions[id] = value
+    }
+  } else if ((ballot.system === 'ranking' || ballot.system === 'elimination') && Array.isArray(choice.ranking)) {
+    // Ordre du membre conservé ; une option inconnue ou répétée est ignorée.
+    for (const id of choice.ranking) {
+      if (typeof id === 'string' && known.has(id) && !ballot.ranking.includes(id)) ballot.ranking.push(id)
+    }
+  } else if (ballot.system === 'availability' && isRecord(choice.availability)) {
     for (const [id, value] of Object.entries(choice.availability)) {
       if (known.has(id) && AVAILABILITY_ORDER.includes(value as Availability)) ballot.answers[id] = value as Availability
     }
@@ -217,6 +316,9 @@ function normalize(ballot: Ballot): Ballot {
   const sortKeys = <T,>(r: Record<string, T>) => Object.fromEntries(Object.entries(r).sort(([x], [y]) => x.localeCompare(y)))
   if (ballot.system === 'availability') return { system: ballot.system, answers: sortKeys(ballot.answers) }
   if (ballot.system === 'choice') return { system: ballot.system, selected: [...ballot.selected].sort() }
+  if (ballot.system === 'majority_judgment') return { system: ballot.system, mentions: sortKeys(ballot.mentions) }
+  // Classement : l'ordre est le bulletin, il ne se trie jamais.
+  if (ballot.system === 'ranking' || ballot.system === 'elimination') return ballot
   return { system: ballot.system, ratings: sortKeys(ballot.ratings) }
 }
 
@@ -239,13 +341,25 @@ export interface BallotProgress {
  */
 export function ballotProgress(ballot: Ballot, optionIds: readonly string[], allowMultiple = false): BallotProgress {
   const total = optionIds.length
+  if (ballot.system === 'majority_judgment') {
+    // Lot 6 (B3) : une mention pour chaque option avant « Valider mon vote ».
+    const answered = optionIds.filter((id) => ballot.mentions[id] !== undefined).length
+    const label = `${answered} option${answered > 1 ? 's' : ''} sur ${total} évaluée${answered > 1 ? 's' : ''}`
+    return { answered, total, complete: total > 0 && answered === total, label }
+  }
+  if (ballot.system === 'ranking' || ballot.system === 'elimination') {
+    // Lot 6 (B2, B3) : toutes les options classées, dans Classer comme dans Élimination.
+    const answered = ballot.ranking.filter((id) => optionIds.includes(id)).length
+    const label = `${answered} option${answered > 1 ? 's' : ''} sur ${total} classée${answered > 1 ? 's' : ''}`
+    return { answered, total, complete: total > 0 && answered === total, label }
+  }
   if (ballot.system === 'choice') {
     const n = ballot.selected.filter((id) => optionIds.includes(id)).length
     const complete = allowMultiple ? n >= 1 : n === 1
     const label = allowMultiple ? `${n} option${n > 1 ? 's' : ''} cochée${n > 1 ? 's' : ''}` : n ? '1 option choisie' : 'Aucune option choisie'
     return { answered: n, total, complete, label }
   }
-  const values = ballot.system === 'availability' ? ballot.answers : ballot.ratings
+  const values: Record<string, unknown> = ballot.system === 'availability' ? ballot.answers : ballot.ratings
   const answered = optionIds.filter((id) => values[id] !== undefined).length
   const label =
     ballot.system === 'availability'
@@ -266,6 +380,20 @@ export function ballotSummary(ballot: Ballot, options: readonly DecisionOption[]
   if (ballot.system === 'choice') {
     const names = options.filter((o) => ballot.selected.includes(o.id)).map((o) => optionLabel(o))
     return names.join(', ')
+  }
+  if (ballot.system === 'majority_judgment') {
+    const n = Object.keys(ballot.mentions).length
+    return `${n} mention${n > 1 ? 's' : ''} donnée${n > 1 ? 's' : ''}`
+  }
+  if (ballot.system === 'ranking' || ballot.system === 'elimination') {
+    const byId = new Map(options.map((o) => [o.id, o]))
+    return ballot.ranking
+      .map((id, i) => {
+        const option = byId.get(id)
+        return option ? `${i + 1}. ${optionLabel(option)}` : null
+      })
+      .filter(Boolean)
+      .join(' · ')
   }
   const n = Object.keys(ballot.ratings).length
   return `${n} note${n > 1 ? 's' : ''} donnée${n > 1 ? 's' : ''}`
@@ -373,7 +501,7 @@ export function provisionalTally(
       }
     } else if (ballot.system === 'choice') {
       for (const id of ballot.selected) rows.get(id)!.votes++
-    } else {
+    } else if (ballot.system === 'rating') {
       for (const [id, v] of Object.entries(ballot.ratings)) {
         const r = rows.get(id)!
         r.count++

@@ -8,7 +8,16 @@ import { Textarea } from '@/components/ui/textarea'
 import { useGoogleDrivePicker, type DriveFile } from '@/hooks/useGoogleDrivePicker'
 import { TEMPLATE_CONFIG, type DecisionTemplateType } from '@/lib/decisions'
 import type { DraftDateOption } from '@/lib/decision-draft'
-import { MIN_OPTIONS, parisDateParts, parisDateToIso, type DecisionOption, type DecisionOptionDraft, type OptionSystem } from '@/lib/decision-systems'
+import {
+  isPreferenceSystem,
+  MIN_OPTIONS,
+  minOptions,
+  parisDateParts,
+  parisDateToIso,
+  type BallotSystem,
+  type DecisionOption,
+  type DecisionOptionDraft,
+} from '@/lib/decision-systems'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DatesEditor, OptionsEditor } from './new/OptionsEditor'
 
@@ -26,7 +35,7 @@ export interface VersionDraft {
   content_text: string
   music: string
   tags: string
-  /** Systèmes à options (lot 3) : dates ou options de la nouvelle version. */
+  /** Systèmes à options (lots 3 et 6) : dates ou options de la nouvelle version. */
   options?: DecisionOptionDraft[]
 }
 
@@ -38,10 +47,16 @@ interface Props {
   versionNumber: number
   onSubmit: (draft: VersionDraft) => Promise<void>
   isSubmitting: boolean
-  /** Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). */
-  currentVotes?: number
-  /** Système à options de la décision (lot 3), ou null pour Pour / Contre. */
-  optionSystem?: OptionSystem | null
+  /**
+   * Votes déjà exprimés sur la version en cours : ils seront remis à zéro (BAR-141). `null` :
+   * nombre inconnu (participation illisible, BAR-940) ; on prévient quand même, sans chiffre.
+   */
+  currentVotes?: number | null
+  /**
+   * Système à options de la décision (lot 3, ou Mentions, Classer, Élimination du lot 6), ou
+   * null pour Pour / Contre.
+   */
+  optionSystem?: BallotSystem | null
   /** Options de la version en cours : point de départ de la nouvelle version. */
   currentOptions?: readonly DecisionOption[]
 }
@@ -52,14 +67,38 @@ function toDates(options: readonly DecisionOption[]): DraftDateOption[] {
   return dates
 }
 
-function toLabels(options: readonly DecisionOption[]): string[] {
+/** Libellés de départ, complétés de lignes vides jusqu'au minimum du système (3 au lot 6). */
+function toLabels(options: readonly DecisionOption[], min: number): string[] {
   const labels = options.map((o) => o.label ?? '').filter(Boolean)
-  while (labels.length < MIN_OPTIONS) labels.push('')
+  while (labels.length < min) labels.push('')
   return labels
 }
 
 function votesLabel(n: number): string {
   return `${n} vote${n > 1 ? 's' : ''}`
+}
+
+/**
+ * Nombre de votes inconnu (participation illisible) : on reste prudent, sans chiffre et sans
+ * affirmer qu'il y a des votes (BAR-941, suite de BAR-940).
+ */
+const MAYBE_VOTES = 'Des votes ont peut-être déjà été enregistrés'
+
+/** Phrase de l'encart : chiffrée si l'on connaît le nombre de votants (parcours Zoé §3). */
+function revoteLine(currentVotes: number | null): string {
+  if (currentVotes === null) return `${MAYBE_VOTES} : ceux qui ont voté devront revoter.`
+  return currentVotes > 1 ? `Les ${currentVotes} membres qui ont voté devront revoter.` : 'Le membre qui a voté devra revoter.'
+}
+
+/** Texte de la confirmation : sans chiffre si le nombre est inconnu, au singulier pour un seul vote. */
+function resetDescription(currentVotes: number | null, versionNumber: number): string {
+  const erased =
+    currentVotes === null
+      ? `${MAYBE_VOTES} : ils seront effacés.`
+      : currentVotes > 1
+        ? `Les ${currentVotes} votes déjà exprimés seront effacés.`
+        : 'Le vote déjà exprimé sera effacé.'
+  return `${erased} Chacun devra revoter sur la version ${versionNumber}.`
 }
 
 const isSocial = (t: DecisionTemplateType | null) => t === 'story' || t === 'post' || t === 'reel'
@@ -76,6 +115,8 @@ export function AddVersionDialog({
   currentOptions = [],
 }: Props) {
   const [confirmReset, setConfirmReset] = useState(false)
+  // Nombre inconnu : avant une remise à zéro, mieux vaut prévenir pour rien que se taire (BAR-940).
+  const mayResetVotes = currentVotes === null || currentVotes > 0
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [mediaUrl, setMediaUrl] = useState('')
@@ -88,13 +129,14 @@ export function AddVersionDialog({
   const [music, setMusic] = useState('')
   const [tags, setTags] = useState('')
   const [dates, setDates] = useState<DraftDateOption[]>(() => toDates(currentOptions))
-  const [labels, setLabels] = useState<string[]>(() => toLabels(currentOptions))
+  const min = minOptions(optionSystem)
+  const [labels, setLabels] = useState<string[]>(() => toLabels(currentOptions, min))
 
   // À chaque ouverture, on repart des dates / options de la version en cours (départage, BAR-163).
   useEffect(() => {
     if (!open) return
     setDates(toDates(currentOptions))
-    setLabels(toLabels(currentOptions))
+    setLabels(toLabels(currentOptions, min))
     // eslint-disable-next-line react-hooks/exhaustive-deps -- seulement à l'ouverture
   }, [open])
 
@@ -107,7 +149,8 @@ export function AddVersionDialog({
       : optionSystem
         ? labels.map((l) => l.trim()).filter(Boolean).map((label) => ({ label }))
         : []
-  const missingOptions = !!optionSystem && optionDrafts.length < MIN_OPTIONS
+  // Lot 6 (B4) : 3 options au moins ; la base refuse aussi (`decision_options_bounds`).
+  const missingOptions = !!optionSystem && optionDrafts.length < min
 
   const { openPicker } = useGoogleDrivePicker()
   const pickerActiveRef = useRef(false)
@@ -155,7 +198,7 @@ export function AddVersionDialog({
 
   // Des votes existent : confirmation chiffrée avant de les remettre à zéro (parcours Zoé §3).
   const requestSubmit = () => {
-    if (currentVotes > 0) setConfirmReset(true)
+    if (mayResetVotes) setConfirmReset(true)
     else void handleSubmit()
   }
 
@@ -190,7 +233,7 @@ export function AddVersionDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          {currentVotes > 0 && (
+          {mayResetVotes && (
             <div
               role="status"
               data-testid="version-votes-reset-warning"
@@ -198,10 +241,7 @@ export function AddVersionDialog({
             >
               <RotateCcw className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <p>
-                Publier une nouvelle version <strong>remet tous les votes à zéro</strong>.{' '}
-                {currentVotes > 1
-                  ? `Les ${currentVotes} membres qui ont voté devront revoter.`
-                  : 'Le membre qui a voté devra revoter.'}
+                Publier une nouvelle version <strong>remet tous les votes à zéro</strong>. {revoteLine(currentVotes)}
               </p>
             </div>
           )}
@@ -228,7 +268,9 @@ export function AddVersionDialog({
           )}
 
           {optionSystem === 'availability' && <DatesEditor dates={dates} onChange={setDates} />}
-          {(optionSystem === 'choice' || optionSystem === 'rating') && <OptionsEditor options={labels} onChange={setLabels} />}
+          {(optionSystem === 'choice' || optionSystem === 'rating' || isPreferenceSystem(optionSystem)) && (
+            <OptionsEditor options={labels} onChange={setLabels} system={optionSystem} />
+          )}
 
           {templateType === 'date' && optionSystem !== 'availability' && (
             <div className="space-y-2">
@@ -373,8 +415,8 @@ export function AddVersionDialog({
       <ConfirmDialog
         open={confirmReset}
         onOpenChange={setConfirmReset}
-        title={`Remettre ${votesLabel(currentVotes)} à zéro ?`}
-        description={`Les ${votesLabel(currentVotes)} déjà exprimés seront effacés. Chacun devra revoter sur la version ${versionNumber}.`}
+        title={currentVotes === null ? 'Remettre les votes à zéro ?' : `Remettre ${votesLabel(currentVotes)} à zéro ?`}
+        description={resetDescription(currentVotes, versionNumber)}
         confirmLabel="Publier et remettre à zéro"
         onConfirm={() => void handleSubmit()}
       />
