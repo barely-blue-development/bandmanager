@@ -9,6 +9,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from '@/hooks/use-toast'
+import { useBandName } from '@/hooks/useBandName'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { listContacts, type Contact } from '@/lib/contacts'
 import {
@@ -52,6 +53,8 @@ function statusVariant(status: ConcertStatus): 'default' | 'secondary' | 'destru
 
 
 export default function ConcertsPage() {
+  // « Notre groupe » de la programmation créée avec un concert : le groupe du compte (BAR-1173).
+  const bandName = useBandName()
   const [concerts, setConcerts] = useState<Concert[]>([])
   const [venues, setVenues] = useState<Venue[]>([])
   const [contacts, setContacts] = useState<Contact[]>([])
@@ -182,7 +185,7 @@ export default function ConcertsPage() {
   const submitConcert = async (draft: ConcertDraft) => {
     setIsSaving(true)
     try {
-      await createConcert(draft)
+      await createConcert(draft, { bandName })
       toast({ title: 'Concert créé' })
       setIsCreateOpen(false)
       await load()

@@ -15,6 +15,12 @@ test.describe('Authentication (E2E mode)', () => {
     await expect(page.getByRole('heading', { name: 'Concerts' })).toBeVisible()
   })
 
+  test('header shows the band of the signed-in account (BAR-1173)', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 667 })
+    await page.goto('/concerts?__e2e')
+    await expect(page.getByTestId('header-band-name')).toHaveText('Barely Blue')
+  })
+
   test('protected routes are accessible in E2E mode', async ({ page }) => {
     const routes = ['/concerts', '/equipment', '/calendar', '/map', '/contacts', '/venues', '/settings']
     for (const route of routes) {

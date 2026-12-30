@@ -382,6 +382,37 @@ describe('AuthContext', () => {
 
       expect(screen.getByTestId('profile')).toHaveTextContent('none')
     })
+
+    describe('G20 — données du compte dans le navigateur (BAR-1170, BAR-1173)', () => {
+      const accountKeys = ['bm:decision-draft:user-1', 'bm_publication_draft:user-1:new', 'drive_picker_last_folder']
+
+      beforeEach(() => {
+        localStorage.clear()
+      })
+
+      it('déconnexion (ici, partout ou session révoquée) : brouillons et dossier Drive effacés, thème gardé', async () => {
+        const trace: boolean[] = []
+        await signedInAsA(trace)
+        for (const key of accountKeys) localStorage.setItem(key, '{}')
+        localStorage.setItem('theme', 'dark')
+
+        await emit('SIGNED_OUT', null)
+
+        for (const key of accountKeys) expect(localStorage.getItem(key), key).toBeNull()
+        expect(localStorage.getItem('theme')).toBe('dark')
+      })
+
+      it('rafraîchissement du jeton ou retour au premier plan : rien n’est effacé', async () => {
+        const trace: boolean[] = []
+        await signedInAsA(trace)
+        for (const key of accountKeys) localStorage.setItem(key, '{}')
+
+        await emit('TOKEN_REFRESHED', { user: userA })
+        await emit('SIGNED_IN', { user: userA })
+
+        for (const key of accountKeys) expect(localStorage.getItem(key), key).toBe('{}')
+      })
+    })
   })
 
   describe('profil illisible sans profil connu : écran 05, ni accès ni refus (BAR-843, recette BAR-905)', () => {

@@ -354,7 +354,10 @@ export async function syncGmailThreadToDb(thread: ThreadSummary, isProcessed: bo
             is_processed: isProcessed,
             updated_at: new Date().toISOString()
         }, {
-            onConflict: 'thread_id'
+            // Multi-groupe (BAR-1168 / BAR-1173) : un fil est unique dans son groupe, pas dans
+            // toute la base (chaque groupe a sa boîte Gmail). `band_id` prend la valeur par
+            // défaut de la base, le groupe du compte connecté.
+            onConflict: 'band_id,thread_id'
         });
 
     if (error) {

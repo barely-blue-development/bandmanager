@@ -4,7 +4,7 @@ import { Coins, Receipt, User } from 'lucide-react'
 
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { summarizeTransactions } from '@/lib/finances'
-import { getBandDisplayName } from '@/lib/group-settings'
+import { useBandName } from '@/hooks/useBandName'
 import { formatDateTime, formatMoney, listAllTransactions, listConcerts, type Concert, type ConcertTransaction } from '@/lib/concerts'
 import { listVenues, type Venue } from '@/lib/venues'
 
@@ -22,7 +22,7 @@ export default function FinancesPage() {
   const [transactions, setTransactions] = useState<ConcertTransaction[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const bandName = useMemo(() => getBandDisplayName(), [])
+  const bandName = useBandName()
 
   useEffect(() => {
     let cancelled = false

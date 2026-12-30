@@ -9,6 +9,7 @@ import {
   getConcertTotalExpenses,
   getParking,
   listExpenses,
+  listLineup,
   upsertParkingWithExpense,
   updateCaptationWithExpense,
   type Concert,
@@ -63,6 +64,49 @@ describe('concerts sync (E2E mode)', () => {
     window.localStorage.clear()
     window.sessionStorage.clear()
     window.history.pushState({}, '', '/?__e2e')
+  })
+
+  // BAR-1173 : « notre groupe » de la programmation créée avec le concert = groupe du compte.
+  it('creates the "our band" lineup row with the band name it is given', async () => {
+    localStorage.setItem('band_name', 'Nom saisi sur cet appareil')
+    const concert = await createConcert(
+      {
+        date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
+        date_end: null,
+        doors_time: null,
+        soundcheck_time: null,
+        concert_start_time: null,
+        status: 'accepted',
+        venue_id: null,
+        contact_id: null,
+        cachet: 0,
+        notes: null,
+      },
+      { bandName: 'Démo' }
+    )
+
+    const lineup = await listLineup(concert.id)
+    expect(lineup).toHaveLength(1)
+    expect(lineup[0]).toMatchObject({ artist_name: 'Démo', is_our_band: true, order_index: 0 })
+  })
+
+  it('without a band name, falls back to the name saved on this device', async () => {
+    localStorage.setItem('band_name', 'Nom saisi sur cet appareil')
+    const concert = await createConcert({
+      date_start: new Date('2030-01-01T20:00:00Z').toISOString(),
+      date_end: null,
+      doors_time: null,
+      soundcheck_time: null,
+      concert_start_time: null,
+      status: 'accepted',
+      venue_id: null,
+      contact_id: null,
+      cachet: 0,
+      notes: null,
+    })
+
+    const lineup = await listLineup(concert.id)
+    expect(lineup[0]).toMatchObject({ artist_name: 'Nom saisi sur cet appareil', is_our_band: true })
   })
 
   it('syncs parking price with a transaction', async () => {

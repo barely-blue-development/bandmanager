@@ -202,11 +202,21 @@ export async function getConcert(id: string) {
   return data as Concert
 }
 
-export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'> & { contact_ids?: string[] }) {
+export async function createConcert(
+  input: Omit<ConcertInsert, 'id' | 'created_at' | 'updated_at'> & { contact_ids?: string[] },
+  options: {
+    /**
+     * Nom de « notre groupe » dans la programmation créée avec le concert : celui du groupe du
+     * compte (`useBandName`, BAR-1173). Par défaut, le nom saisi sur l'appareil.
+     */
+    bandName?: string
+  } = {}
+) {
   // Déstructuration plutôt que `delete` : le type de `dbInput` n'a plus `contact_ids`, que
   // supabase-js ≥ 2.10x refuse (propriété en trop) dans `insert` (BAR-843).
   const { contact_ids, ...dbInput } = input
   const contactIds = contact_ids || []
+  const bandName = options.bandName?.trim() || getBandDisplayName()
 
   if (isE2EMode()) {
     const rows = e2eStorageGet<Concert[]>(E2E_CONCERTS_KEY, [])
@@ -232,8 +242,6 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
     e2eStorageSet(E2E_CONCERTS_KEY, [concert, ...rows])
     await setConcertContacts(concert.id, contactIds)
 
-    const bandName = getBandDisplayName()
-
     // Auto-create lineup entry for our band
     await addLineupItem({
       concert_id: concert.id,
@@ -256,8 +264,6 @@ export async function createConcert(input: Omit<ConcertInsert, 'id' | 'created_a
   if (error) throw error
 
   await setConcertContacts((data as Concert).id, contactIds)
-
-  const bandName = getBandDisplayName()
 
   // Auto-create lineup entry for our band
   await addLineupItem({

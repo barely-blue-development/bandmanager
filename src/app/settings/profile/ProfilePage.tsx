@@ -162,7 +162,8 @@ export function ProfilePage() {
   const instruments = formatInstruments(appUser.instruments)
   const color = appUser.color?.trim() || null
   const methods = signInMethods(user)
-  const bandName = getStoredBandName()
+  // Groupe du compte (BAR-1173), sinon le nom saisi sur cet appareil (page Groupe, avant le multi-groupe).
+  const bandName = appUser.band?.name || getStoredBandName()
   const avatarUrl = typeof user?.user_metadata?.avatar_url === 'string' ? user.user_metadata.avatar_url : undefined
   const openInline = isDesktop ? inline : null
 

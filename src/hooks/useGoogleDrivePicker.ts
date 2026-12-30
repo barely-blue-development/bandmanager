@@ -14,7 +14,8 @@ export interface DriveFile {
 const API_KEY = import.meta.env.VITE_GOOGLE_API_KEY as string | undefined
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly'
-const LAST_FOLDER_KEY = 'drive_picker_last_folder'
+// Effacé à la déconnexion (G20, `account-device-data.ts`).
+export const DRIVE_PICKER_LAST_FOLDER_KEY = 'drive_picker_last_folder'
 
 let gapiPickerReady = false
 let gisReady = false
@@ -75,7 +76,7 @@ export function useGoogleDrivePicker() {
             return
           }
 
-          const lastFolder = localStorage.getItem(LAST_FOLDER_KEY) ?? 'root'
+          const lastFolder = localStorage.getItem(DRIVE_PICKER_LAST_FOLDER_KEY) ?? 'root'
 
           const view = new goog.picker.DocsView()
           view.setIncludeFolders(true)
@@ -96,7 +97,7 @@ export function useGoogleDrivePicker() {
             .setCallback((data: { action: string; docs?: Array<{ id: string; name: string; mimeType: string; parentId?: string }> }) => {
               if (data.action === goog.picker.Action.PICKED && data.docs?.[0]) {
                 const { id, name, mimeType, parentId } = data.docs[0]
-                if (parentId) localStorage.setItem(LAST_FOLDER_KEY, parentId)
+                if (parentId) localStorage.setItem(DRIVE_PICKER_LAST_FOLDER_KEY, parentId)
                 onPick({ id, name, mimeType })
               } else if (data.action === 'cancel') {
                 onCancel?.()

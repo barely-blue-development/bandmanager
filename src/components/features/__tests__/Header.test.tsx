@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 let auth: {
   user: { email?: string; user_metadata?: Record<string, unknown> } | null
   appUser: { name: string | null; role: string } | null
+  band?: { id: string; slug: string; name: string } | null
   signOut: () => void
 }
 
@@ -76,5 +77,22 @@ describe('Header — menu Bêta', () => {
       'beta-menu-trigger',
       'Se déconnecter',
     ])
+  })
+})
+
+// BAR-1173 : multi-groupe, le nom du groupe du compte connecté est visible dans l'en-tête.
+describe('Header — groupe du compte', () => {
+  it('affiche le nom du groupe du compte', () => {
+    auth.appUser = { name: 'Nina Robert', role: 'member' }
+    auth.band = { id: 'b2', slug: 'demo', name: 'Démo' }
+    render(<Header />)
+    expect(screen.getByTestId('header-band-name')).toHaveTextContent('Démo')
+    expect(screen.queryByText('Band Manager')).not.toBeInTheDocument()
+  })
+
+  it('groupe pas encore connu ou illisible : le nom du produit, comme avant', () => {
+    auth.band = null
+    render(<Header />)
+    expect(screen.getByTestId('header-band-name')).toHaveTextContent('Band Manager')
   })
 })

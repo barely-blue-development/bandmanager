@@ -17,6 +17,11 @@ interface ImportMetaEnv {
   readonly VITE_BETA_FEEDBACK_URL?: string
   readonly VITE_BETA_TERMS_URL?: string
   readonly VITE_WEB_PUSH_PUBLIC_KEY?: string
+  /**
+   * Groupe de l'adresse en préversion et en local (slug, ex. `demo`), BAR-1173. Non secrète.
+   * Ignorée sur `band-manager.org` et ses sous-domaines ; `?groupe=<slug>` l'emporte.
+   */
+  readonly VITE_BAND_SLUG?: string
 }
 
 interface ImportMeta {

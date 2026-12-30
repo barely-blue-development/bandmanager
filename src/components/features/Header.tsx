@@ -7,18 +7,21 @@ import { LogOut, Music } from 'lucide-react'
 import { BetaMenu } from './BetaMenu'
 
 export function Header() {
-  const { user, appUser, signOut } = useAuth()
+  const { user, appUser, band, signOut } = useAuth()
 
   const initials = nameInitials(appUser?.name, user?.email?.[0]?.toUpperCase() || '?')
 
   return (
     <header className="glass-header">
-      <div className="flex h-14 items-center justify-between px-4">
-        <div className="flex items-center gap-2">
-          <Music className="h-6 w-6 text-primary" />
-          <span className="font-semibold">Band Manager</span>
+      <div className="flex h-14 items-center justify-between gap-3 px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <Music className="h-6 w-6 shrink-0 text-primary" />
+          {/* Groupe du compte connecté (BAR-1173) ; le nom du produit tant qu'il n'est pas connu. */}
+          <span className="truncate font-semibold" data-testid="header-band-name">
+            {band?.name || 'Band Manager'}
+          </span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-3">
           {/* Liens de la bêta fermée (BAR-1186) : absent sans adresse configurée. */}
           <BetaMenu />
           <div className="hidden text-right text-sm sm:block">
