@@ -147,16 +147,21 @@ const PROD_04_12 = {
 // decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
 // seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
 // PGlite).
+// Puis 20261230180000_multi_groupe_drive_racines (BAR-1172) : table
+// band_drive_roots, déclencheur « un dossier, un seul groupe »,
+// drive_media_root_owners ; tout change sauf « types » ; total
+// b2bac0e10f5f76c4a2a1df0d32b19336 (1421 objets), identique sur le rejeu PGlite
+// et sur la base de test le 30/12/2026 après la migration (CLI, db push).
 const BASE_TEST_08_12 = {
-  colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
-  contraintes: '131debaea432b07a93414f2fd23e23bf',
-  fonctions: '9d89ed93e97943b8af2dfb858682a432',
-  index: 'cdbe3b086876bf9bce48e677fb1d2d37',
-  politiques: 'c597390c25fdeca22959058570dbfbab',
-  'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
-  triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
+  colonnes: '0c9789fcc0ba5079f4d753195e41c54e',
+  contraintes: 'b7bffe41152c6effb9f84447bce35356',
+  fonctions: '9b7421c57aad9c2b208f945c78a1f5e3',
+  index: '1b1e4b6f0370771f901bdb21e208c4a3',
+  politiques: '97b50d1aee0e786b921f04008a3b7562',
+  'rls+droits tables': '8031bb3fbf465b033207cfa2c3ead926',
+  triggers: '04f0e53ae580a6e0188f884c76a441d4',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '9ed71611e7ec93ab3e3e40567aaea8d5',
+  total: 'b2bac0e10f5f76c4a2a1df0d32b19336',
 }
 
 async function baseVierge() {
