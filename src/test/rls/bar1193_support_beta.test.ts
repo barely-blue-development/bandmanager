@@ -1,6 +1,8 @@
 // @vitest-environment node
 // BAR-1193 : fonctions de support de la bêta multi-groupe (creer_groupe,
-// releve_beta, supprimer_groupe), migration 20261230200000.
+// releve_beta, supprimer_groupe), migrations 20261230200000 et 20261230230000
+// (revue Charles, BAR-1251 : un refus de creer_groupe se renvoie sans erreur,
+// pour que Postgres ne journalise pas le nom et l'adresse saisis).
 //
 // Un vrai Postgres (PGlite) reçoit la coquille Supabase puis toutes les
 // migrations. Deux groupes A et B ont chacun au moins une ligne dans CHAQUE table
@@ -12,7 +14,10 @@
 //     et refuse barely-blue ;
 //   - supprimer_groupe vide tout le groupe, ne touche aucune ligne de l'autre
 //     groupe et refuse barely-blue ;
-//   - creer_groupe refuse un slug réservé ou déjà pris.
+//   - creer_groupe refuse un slug réservé ou déjà pris ;
+//   - (BAR-1251) un refus de creer_groupe renvoie son code, ne lève pas
+//     d'erreur et ne crée rien ; seul postgres (éditeur SQL) peut créer ou
+//     supprimer un groupe, service_role ne garde que le relevé.
 import { PGlite } from '@electric-sql/pglite'
 import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto'
 import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
@@ -28,6 +33,8 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 
 const FICHIER = '20261230200000_multi_groupe_fonctions_support.sql'
 const ROLLBACK = read('supabase/rollback/20261230200000_multi_groupe_fonctions_support_rollback.sql')
+const CORRECTIF = '20261230230000_creer_groupe_refus_sans_erreur.sql'
+const ROLLBACK_CORRECTIF = read('supabase/rollback/20261230230000_creer_groupe_refus_sans_erreur_rollback.sql')
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 
 const SCHEMAS_PLATEFORME = ['pg_catalog', 'information_schema', 'pg_toast', 'auth', 'extensions', 'storage', 'realtime', 'vault', 'graphql', 'graphql_public', 'net', 'cron', 'supabase_functions', 'pgsodium', 'pgsodium_masks', 'supabase_migrations']
@@ -413,10 +420,15 @@ async function semerReleve(db: PGlite, g: G, d: Decisions) {
     : `update public.decision_votes set created_at = ${H(119)} where decision_id = '${d.dispo}'`)
 }
 
-async function nouvelleBase({ sauf }: { sauf?: string } = {}) {
+/**
+ * Base rejouée : toutes les migrations, sauf celles de « sauf ». L'exclusion se
+ * fait par nom : une migration posée plus tard par une autre tâche reste dans
+ * les deux bases comparées.
+ */
+async function nouvelleBase({ sauf = [] }: { sauf?: string[] } = {}) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
-  for (const f of MIGRATIONS) if (f !== sauf) await db.exec(read(`supabase/migrations/${f}`))
+  for (const f of MIGRATIONS) if (!sauf.includes(f)) await db.exec(read(`supabase/migrations/${f}`))
   await db.query(`select set_config('request.jwt.claims', '{}', false)`)
   return db
 }
@@ -508,7 +520,7 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
 
   // -------------------------------------------------------------------------
   describe('droits (règle commune, G9)', () => {
-    it('security definer, search_path vide, propriétaire postgres ; ni public, ni anon, ni authenticated ; service_role oui', async () => {
+    it('security definer, search_path vide, propriétaire postgres ; ni public, ni anon, ni authenticated ; service_role pour le relevé seulement', async () => {
       const { rows } = await db.query<{ f: string; sd: boolean; cfg: string[] | null; owner: string; anon: boolean; auth: boolean; svc: boolean; pub: boolean }>(`
         select p.oid::regprocedure::text as f, p.prosecdef as sd, p.proconfig as cfg, pg_get_userbyid(p.proowner) as owner,
                has_function_privilege('anon', p.oid, 'execute') as anon,
@@ -526,13 +538,19 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
         expect(f.anon, f.f).toBe(false)
         expect(f.auth, f.f).toBe(false)
         expect(f.pub, f.f).toBe(false)
-        expect(f.svc, f.f).toBe(true)
       }
+      // BAR-1251 : creer_groupe et supprimer_groupe ne passent que par l'éditeur
+      // SQL (postgres) ; la routine hebdomadaire garde le relevé.
+      expect(Object.fromEntries(rows.map((f) => [f.f, f.svc]))).toEqual({
+        'creer_groupe(text,text,text,text)': false,
+        'releve_beta(text)': true,
+        'supprimer_groupe(text)': false,
+      })
     })
 
     it('anon, un admin, un membre et un membre inactif authentifiés ne peuvent appeler aucune des trois fonctions', async () => {
       const appels = [
-        [`select public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`],
+        [`select * from public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`],
         [`select * from public.releve_beta('groupe-a')`],
         [`select * from public.supprimer_groupe('groupe-a')`],
         [`select * from public.supprimer_groupe('groupe-b')`],
@@ -548,29 +566,66 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
       expect(rows[0].n).toBe(3)
     })
 
-    it('service_role peut les appeler (fonctions edge et routine), postgres aussi (éditeur SQL)', async () => {
-      for (const p of [service, pg]) {
-        await annulee(db, async () => {
-          const c = await sous(db, p, `select public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin') as id`)
-          expect(c.ok, c.message ?? '').toBe(true)
-          const r = await sous(db, p, `select * from public.releve_beta('groupe-a')`)
-          expect(r.ok, r.message ?? '').toBe(true)
-          const s = await sous(db, p, `select * from public.supprimer_groupe('beta1')`)
-          expect(s.ok, s.message ?? '').toBe(true)
-        })
-      }
+    it('postgres (éditeur SQL) appelle les trois ; service_role (routine) le relevé seulement', async () => {
+      await annulee(db, async () => {
+        const c = await sous(db, pg, `select * from public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`)
+        expect(c.ok, c.message ?? '').toBe(true)
+        expect(c.rows[0].resultat).toBe('ok')
+        const r = await sous(db, pg, `select * from public.releve_beta('groupe-a')`)
+        expect(r.ok, r.message ?? '').toBe(true)
+        const s = await sous(db, pg, `select * from public.supprimer_groupe('beta1')`)
+        expect(s.ok, s.message ?? '').toBe(true)
+      })
+      await annulee(db, async () => {
+        const r = await sous(db, service, `select * from public.releve_beta('groupe-a')`)
+        expect(r.ok, r.message ?? '').toBe(true)
+        // Une requête /rpc avec la clé service-role ne crée ni ne supprime de groupe.
+        for (const sql of [
+          `select * from public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`,
+          `select * from public.supprimer_groupe('groupe-a')`,
+        ]) {
+          const x = await sous(db, service, sql)
+          expect({ sql, ok: x.ok, code: x.code }).toEqual({ sql, ok: false, code: '42501' })
+        }
+        const n = await db.query<{ b: number; u: number }>(`select (select count(*)::int from public.bands) as b, (select count(*)::int from public.app_users) as u`)
+        expect(n.rows[0]).toEqual({ b: 3, u: 7 })
+      })
     })
   })
 
   // -------------------------------------------------------------------------
   describe('creer_groupe', () => {
-    it('crée le groupe et sa fiche admin active (adresse sans espaces, en minuscules) et ne renvoie que l’id', async () => {
+    const CODES_REFUS = [
+      'band_slug_invalid',
+      'band_slug_reserved',
+      'band_slug_taken',
+      'band_name_invalid',
+      'band_admin_email_invalid',
+      'band_admin_email_taken',
+      'band_admin_name_invalid',
+    ]
+    const compter = async () =>
+      (await db.query<{ b: number; u: number }>(`select (select count(*)::int from public.bands) as b, (select count(*)::int from public.app_users) as u`)).rows[0]
+
+    /**
+     * Appel dans une transaction annulée ; les comptes sont lus DANS la transaction,
+     * juste après l'appel : un refus ne doit rien avoir créé, même provisoirement.
+     */
+    const appeler = (sql: string, params: unknown[] = [], preparation = '') =>
+      annulee(db, async () => {
+        if (preparation) await db.exec(preparation)
+        const r = await sous(db, pg, sql, params)
+        return { ...r, apres: await compter() }
+      })
+
+    it('crée le groupe et sa fiche admin active (adresse sans espaces, en minuscules) et ne renvoie que (ok, id)', async () => {
       await annulee(db, async () => {
-        const r = await sous(db, pg, `select public.creer_groupe('beta1', '  Les Testeurs  ', '  Premier.Admin@Exemple.TEST ', ' Camille ')`)
+        const r = await sous(db, pg, `select * from public.creer_groupe('beta1', '  Les Testeurs  ', '  Premier.Admin@Exemple.TEST ', ' Camille ')`)
         expect(r.ok, r.message ?? '').toBe(true)
         expect(r.rows).toHaveLength(1)
-        expect(Object.keys(r.rows[0])).toEqual(['creer_groupe'])
-        const nouveau = r.rows[0].creer_groupe as string
+        expect(Object.keys(r.rows[0])).toEqual(['resultat', 'band_id'])
+        expect(r.rows[0].resultat).toBe('ok')
+        const nouveau = r.rows[0].band_id as string
         expect(nouveau).toMatch(/^[0-9a-f-]{36}$/)
 
         const bands = await db.query(`select slug, name from public.bands where id = $1`, [nouveau])
@@ -587,53 +642,113 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
       })
     })
 
-    it('refuse un slug réservé, déjà pris ou mal formé, sans rien créer', async () => {
-      const cas: Array<[string | null, string, string]> = [
-        ['www', 'band_slug_reserved', '22023'],
-        ['admin', 'band_slug_reserved', '22023'],
-        ['api', 'band_slug_reserved', '22023'],
-        ['auth', 'band_slug_reserved', '22023'],
-        ['staging', 'band_slug_reserved', '22023'],
-        ['barely-blue', 'band_slug_reserved', '22023'],
-        ['groupe-b', 'band_slug_taken', '23505'],
-        ['groupe-a', 'band_slug_taken', '23505'],
-        ['Beta1', 'band_slug_invalid', '22023'],
-        ['b1', 'band_slug_invalid', '22023'],
-        ['-beta', 'band_slug_invalid', '22023'],
-        ['beta-', 'band_slug_invalid', '22023'],
-        ['be ta', 'band_slug_invalid', '22023'],
-        ['beta1.evil', 'band_slug_invalid', '22023'],
-        ['a'.repeat(31), 'band_slug_invalid', '22023'],
-        [null, 'band_slug_invalid', '22023'],
-      ]
-      for (const [slug, message, code] of cas) {
-        const r = await annulee(db, () => sous(db, pg, `select public.creer_groupe($1, 'Nom', 'nouvel.admin@exemple.test', 'Admin')`, [slug]))
-        expect({ slug, ok: r.ok, code: r.code, message: r.message }).toEqual({ slug, ok: false, code, message })
-      }
-      const n = await db.query<{ b: number; u: number }>(`select (select count(*)::int from public.bands) as b, (select count(*)::int from public.app_users) as u`)
-      expect(n.rows[0]).toEqual({ b: 3, u: 7 })
+    it('modèle de la procédure (valeurs entre $v$) : une apostrophe ne casse pas la requête', async () => {
+      // La requête telle que l'utilisateur la colle dans l'éditeur SQL, sans paramètre.
+      await annulee(db, async () => {
+        const r = await sous(db, pg, `select * from public.creer_groupe(
+          $v$beta1$v$,
+          $v$L'Écho des Caves$v$,
+          $v$ Sinead.O'Brien@Exemple.test $v$,
+          $v$Zoë d'Arc$v$
+        );`)
+        expect(r.ok, r.message ?? '').toBe(true)
+        expect(r.rows[0].resultat).toBe('ok')
+        const fiche = await db.query(`select b.slug, b.name as groupe, u.email, u.name from public.bands b join public.app_users u on u.band_id = b.id where b.id = $1`, [r.rows[0].band_id])
+        expect(fiche.rows).toEqual([{ slug: 'beta1', groupe: "L'Écho des Caves", email: "sinead.o'brien@exemple.test", name: "Zoë d'Arc" }])
+      })
     })
 
-    it('refuse un nom, une adresse ou un nom d’admin invalides, et une adresse déjà membre d’un groupe ; aucun message ne répète les valeurs', async () => {
-      const cas: Array<[unknown[], string, string]> = [
-        [['   ', 'x@y.test', 'Admin'], 'band_name_invalid', '22023'],
-        [[null, 'x@y.test', 'Admin'], 'band_name_invalid', '22023'],
-        [['N'.repeat(101), 'x@y.test', 'Admin'], 'band_name_invalid', '22023'],
-        [['Nom secret', 'pas-une-adresse', 'Admin'], 'band_admin_email_invalid', '22023'],
-        [['Nom secret', 'deux mots@exemple.test', 'Admin'], 'band_admin_email_invalid', '22023'],
-        [['Nom secret', 'a@b.test,c@d.test', 'Admin'], 'band_admin_email_invalid', '22023'],
-        [['Nom secret', null, 'Admin'], 'band_admin_email_invalid', '22023'],
-        [['Nom secret', '  ADMIN@groupe-b.test ', 'Admin'], 'band_admin_email_taken', '23505'],
-        [['Nom secret', 'inactif@groupe-a.test', 'Admin'], 'band_admin_email_taken', '23505'],
-        [['Nom secret', 'x@y.test', '  '], 'band_admin_name_invalid', '22023'],
-        [['Nom secret', 'x@y.test', 'A'.repeat(41)], 'band_admin_name_invalid', '22023'],
+    it('refuse un slug réservé, déjà pris ou mal formé : renvoie le code, sans erreur, et ne crée rien', async () => {
+      const cas: Array<[string | null, string]> = [
+        ['www', 'band_slug_reserved'],
+        ['admin', 'band_slug_reserved'],
+        ['api', 'band_slug_reserved'],
+        ['auth', 'band_slug_reserved'],
+        ['staging', 'band_slug_reserved'],
+        ['barely-blue', 'band_slug_reserved'],
+        ['groupe-b', 'band_slug_taken'],
+        ['groupe-a', 'band_slug_taken'],
+        ['Beta1', 'band_slug_invalid'],
+        ['b1', 'band_slug_invalid'],
+        ['-beta', 'band_slug_invalid'],
+        ['beta-', 'band_slug_invalid'],
+        ['be ta', 'band_slug_invalid'],
+        ['beta1.evil', 'band_slug_invalid'],
+        ['a'.repeat(31), 'band_slug_invalid'],
+        [null, 'band_slug_invalid'],
       ]
-      for (const [args, message, code] of cas) {
-        const r = await annulee(db, () => sous(db, pg, `select public.creer_groupe('beta1', $1, $2, $3)`, args))
-        expect({ args, ok: r.ok, code: r.code, message: r.message }).toEqual({ args, ok: false, code, message })
+      for (const [slug, code] of cas) {
+        const r = await appeler(`select * from public.creer_groupe($1, 'Nom', 'nouvel.admin@exemple.test', 'Admin')`, [slug])
+        expect({ slug, ok: r.ok, rows: r.rows, apres: r.apres }).toEqual({ slug, ok: true, rows: [{ resultat: code, band_id: null }], apres: { b: 3, u: 7 } })
       }
-      const n = await db.query<{ b: number; u: number }>(`select (select count(*)::int from public.bands) as b, (select count(*)::int from public.app_users) as u`)
-      expect(n.rows[0]).toEqual({ b: 3, u: 7 })
+    })
+
+    it('refuse un nom, une adresse ou un nom d’admin invalides, et une adresse déjà membre d’un groupe : code seul, sans erreur, rien de créé', async () => {
+      const cas: Array<[unknown[], string]> = [
+        [['   ', 'x@y.test', 'Admin'], 'band_name_invalid'],
+        [[null, 'x@y.test', 'Admin'], 'band_name_invalid'],
+        [['N'.repeat(101), 'x@y.test', 'Admin'], 'band_name_invalid'],
+        [['Nom secret', 'pas-une-adresse', 'Admin'], 'band_admin_email_invalid'],
+        [['Nom secret', 'deux mots@exemple.test', 'Admin'], 'band_admin_email_invalid'],
+        [['Nom secret', 'a@b.test,c@d.test', 'Admin'], 'band_admin_email_invalid'],
+        [['Nom secret', null, 'Admin'], 'band_admin_email_invalid'],
+        [['Nom secret', '  ADMIN@groupe-b.test ', 'Admin'], 'band_admin_email_taken'],
+        [['Nom secret', 'inactif@groupe-a.test', 'Admin'], 'band_admin_email_taken'],
+        [['Nom secret', 'x@y.test', '  '], 'band_admin_name_invalid'],
+        [['Nom secret', 'x@y.test', 'A'.repeat(41)], 'band_admin_name_invalid'],
+      ]
+      for (const [args, code] of cas) {
+        const r = await appeler(`select * from public.creer_groupe('beta1', $1, $2, $3)`, args)
+        expect({ args, ok: r.ok, rows: r.rows, apres: r.apres }).toEqual({ args, ok: true, rows: [{ resultat: code, band_id: null }], apres: { b: 3, u: 7 } })
+      }
+    })
+
+    it('course perdue (slug ou adresse pris entre la vérification et l’insertion) : même code, sans erreur, rien de créé', async () => {
+      // Un déclencheur de test insère la ligne concurrente juste avant celle de
+      // creer_groupe, après ses vérifications : l'insertion heurte l'unicité.
+      const slugPris = `
+        create function public.t_course_slug() returns trigger language plpgsql as $f$
+        begin insert into public.bands (slug, name) values (new.slug, 'concurrent'); return new; end $f$;
+        create trigger t_course before insert on public.bands for each row
+          when (new.name <> 'concurrent') execute function public.t_course_slug();`
+      const adressePrise = `
+        create function public.t_course_adresse() returns trigger language plpgsql as $f$
+        begin
+          insert into public.app_users (band_id, email, name, role, is_active)
+          values ('${BAND.B}', new.email, 'concurrent', 'admin', true);
+          return new;
+        end $f$;
+        create trigger t_course before insert on public.app_users for each row
+          when (new.name <> 'concurrent') execute function public.t_course_adresse();`
+      for (const [preparation, code] of [[slugPris, 'band_slug_taken'], [adressePrise, 'band_admin_email_taken']]) {
+        const r = await appeler(`select * from public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`, [], preparation)
+        expect({ code, ok: r.ok, message: r.message, rows: r.rows, apres: r.apres }).toEqual({
+          code,
+          ok: true,
+          message: null,
+          rows: [{ resultat: code, band_id: null }],
+          apres: { b: 3, u: 7 },
+        })
+      }
+    })
+
+    it('une erreur imprévue lève encore une exception, et rien n’est créé', async () => {
+      // Contrainte d'unicité inconnue de creer_groupe : elle ne la maquille pas en refus.
+      const r = await appeler(`select * from public.creer_groupe('beta1', 'Imprévu', 'x@y.test', 'Admin')`, [], `
+        create unique index t_imprevu on public.bands (name) where name = 'Imprévu';
+        insert into public.bands (slug, name) values ('imprevu-1', 'Imprévu');`)
+      expect([r.ok, r.code]).toEqual([false, '23505'])
+      // Seule reste la ligne posée par la préparation du test.
+      expect(r.apres).toEqual({ b: 4, u: 7 })
+    })
+
+    it('aucun refus ne passe par une erreur ou un message : le source ne lève rien, à part l’erreur imprévue relancée', async () => {
+      const { rows } = await db.query<{ src: string }>(`select prosrc as src from pg_proc where oid = to_regprocedure($1)`, [FONCTIONS.creer])
+      const src = rows[0].src
+      expect(src).not.toMatch(/raise\s+(exception|warning|notice|info|log|debug)\b/i)
+      expect(src.match(/\braise\s*;/gi)).toHaveLength(1)
+      // Chaque code de refus est bien renvoyé par la fonction.
+      for (const code of CODES_REFUS) expect(src, code).toContain(`'${code}'`)
     })
   })
 
@@ -776,7 +891,8 @@ describe('BAR-1193 : fonctions de support de la bêta (creer_groupe, releve_beta
 
     it('un groupe créé par creer_groupe se supprime par supprimer_groupe', async () => {
       await annulee(db, async () => {
-        const c = await sous(db, pg, `select public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin') as id`)
+        const c = await sous(db, pg, `select resultat, band_id as id from public.creer_groupe('beta1', 'Nom', 'x@y.test', 'Admin')`)
+        expect(c.rows[0].resultat).toBe('ok')
         const nouveau = c.rows[0].id as string
         const s = await sous(db, pg, `select nom_table, lignes from public.supprimer_groupe('beta1') where lignes > 0`)
         expect(s.rows.map((x) => [x.nom_table, Number(x.lignes)])).toEqual([
@@ -804,15 +920,36 @@ describe('BAR-1193 : retour arrière', () => {
     return Object.fromEntries(rows.map((r) => [r.part, r.h]))
   }
 
-  it('le script de retour arrière rend exactement le schéma d’avant la migration, puis la migration se rejoue', async () => {
+  it('le correctif passe après 20261230200000', () => {
+    expect(MIGRATIONS).toContain(FICHIER)
+    expect(MIGRATIONS).toContain(CORRECTIF)
+    expect(MIGRATIONS.indexOf(CORRECTIF)).toBeGreaterThan(MIGRATIONS.indexOf(FICHIER))
+  })
+
+  it('le retour arrière du correctif rend exactement le schéma de 20261230200000, puis le correctif se rejoue', async () => {
     const avec = await nouvelleBase()
-    const sans = await nouvelleBase({ sauf: FICHIER })
+    const sans = await nouvelleBase({ sauf: [CORRECTIF] })
     try {
-      expect(MIGRATIONS).toContain(FICHIER)
+      const apres = await empreinteSchema(avec)
+      await avec.exec(ROLLBACK_CORRECTIF)
+      expect(await empreinteSchema(avec)).toEqual(await empreinteSchema(sans))
+      await avec.exec(read(`supabase/migrations/${CORRECTIF}`))
+      expect(await empreinteSchema(avec)).toEqual(apres)
+    } finally {
+      await avec.close()
+      await sans.close()
+    }
+  }, 120_000)
+
+  it('le retour arrière de 20261230200000, appliqué après le correctif, rend le schéma d’avant les fonctions de support, puis les deux migrations se rejouent', async () => {
+    const avec = await nouvelleBase()
+    const sans = await nouvelleBase({ sauf: [FICHIER, CORRECTIF] })
+    try {
       const apres = await empreinteSchema(avec)
       await avec.exec(ROLLBACK)
       expect(await empreinteSchema(avec)).toEqual(await empreinteSchema(sans))
       await avec.exec(read(`supabase/migrations/${FICHIER}`))
+      await avec.exec(read(`supabase/migrations/${CORRECTIF}`))
       expect(await empreinteSchema(avec)).toEqual(apres)
     } finally {
       await avec.close()

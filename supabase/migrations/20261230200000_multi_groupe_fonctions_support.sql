@@ -29,6 +29,11 @@ begin;
 
 -- 1. Création d'un groupe et de son premier admin -------------------------------
 
+-- Rejeu de la chaîne multi-groupe (bar1168_multi_groupe.test.ts) : après
+-- 20261230230000, creer_groupe renvoie une table, et create or replace ne peut
+-- pas changer un type de retour. Sans effet sur une base où elle n'existe pas.
+drop function if exists public.creer_groupe(text, text, text, text);
+
 create or replace function public.creer_groupe(
   p_slug text,
   p_nom text,

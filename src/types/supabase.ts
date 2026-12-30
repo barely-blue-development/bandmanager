@@ -3000,7 +3000,10 @@ export type Database = {
           p_nom: string
           p_slug: string
         }
-        Returns: string
+        Returns: {
+          band_id: string
+          resultat: string
+        }[]
       }
       current_band_id: { Args: Record<PropertyKey, never>; Returns: string }
       decision_all_voted: { Args: { p_version_id: string }; Returns: boolean }
