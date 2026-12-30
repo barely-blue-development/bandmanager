@@ -47,16 +47,16 @@ describe('classifyResetRequestError : pas d’énumération des comptes', () => 
     ['limite d’envoi du projet', new AuthApiError('Email rate limit exceeded', 429, 'over_email_send_rate_limit')],
     ['échec de l’envoi de l’e-mail (compte existant)', new AuthApiError('Error sending recovery email', 500, 'unexpected_failure')],
     ['adresse refusée par le SMTP', new AuthApiError('Email address not authorized', 400, 'email_address_not_authorized')],
+    ['adresse refusée à l’envoi', new AuthApiError('Email address "x@y.test" is invalid', 400, 'email_address_invalid')],
     ['refus sans code', new AuthApiError('Bad request', 400, undefined)],
   ])('%s : même message neutre qu’un envoi réussi', (_label, error) => {
     expect(classifyResetRequestError(error)).toBe('sent')
   })
 
-  it('adresse mal formée : dite, quel que soit le compte', () => {
+  it('adresse mal formée (validation_failed) : dite, quel que soit le compte', () => {
     expect(classifyResetRequestError(new AuthApiError('Unable to validate email address: invalid format', 400, 'validation_failed'))).toBe(
       'invalid-email'
     )
-    expect(classifyResetRequestError(new AuthApiError('Email address is invalid', 400, 'email_address_invalid'))).toBe('invalid-email')
   })
 
   it('aucune réponse : hors ligne avéré, ou passerelle indisponible', () => {

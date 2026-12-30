@@ -36,19 +36,18 @@ export async function requestPasswordReset(email: string): Promise<void> {
  * Suite d'une demande de lien :
  * - `sent` : le message neutre, **le même que le compte existe ou non** (pas d'énumération).
  *   Supabase répond 200 pour une adresse inconnue ; pour une adresse connue, il peut aussi
- *   répondre 429 (nouvelle demande trop rapprochée) ou 500 (échec de l'envoi). Toute réponse du
- *   serveur donne donc ce message, sauf une adresse mal formée.
- * - `invalid-email` : adresse refusée pour sa forme, quel que soit le compte.
+ *   répondre 429 (nouvelle demande trop rapprochée), 400 ou 500 (envoi refusé ou en échec).
+ *   Toute réponse du serveur donne donc ce message, sauf `validation_failed`.
+ * - `invalid-email` : `validation_failed`, la forme de l'adresse, contrôlée avant toute recherche
+ *   du compte.
  * - `offline` / `unavailable` : la demande n'a pas reçu de réponse (hors ligne avéré, ou passerelle
  *   en 502, 503 ou 504) : rien n'est parti, on le dit.
  */
 export type ResetRequestOutcome = 'sent' | 'invalid-email' | 'offline' | 'unavailable'
 
-const INVALID_EMAIL_CODES = new Set(['validation_failed', 'email_address_invalid'])
-
 export function classifyResetRequestError(error: unknown): ResetRequestOutcome {
   if (isOfflineError(error)) return 'offline'
   if (isAuthRetryableFetchError(error)) return 'unavailable'
-  if (isAuthError(error) && error.code && INVALID_EMAIL_CODES.has(error.code)) return 'invalid-email'
+  if (isAuthError(error) && error.code === 'validation_failed') return 'invalid-email'
   return 'sent'
 }
