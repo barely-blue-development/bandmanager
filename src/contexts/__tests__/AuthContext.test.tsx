@@ -429,7 +429,7 @@ describe('AuthContext', () => {
         code: 'PGRST002',
       },
     }
-    let refresh: (() => Promise<void>) | undefined
+    let refresh: ReturnType<typeof useAuth>['refreshAppUser'] | undefined
     let consoleError: ReturnType<typeof vi.spyOn> | undefined
 
     function Probe({ trace }: { trace: boolean[] }) {
@@ -688,7 +688,7 @@ describe('AuthContext', () => {
       const callsBefore = mockState.singleMock.mock.calls.length
       let resolveLate: ((value: ProfileRead) => void) | undefined
       mockState.singleMock.mockReturnValueOnce(new Promise((resolve) => (resolveLate = resolve)))
-      let pending: Promise<void> | undefined
+      let pending: Promise<unknown> | undefined
       act(() => {
         pending = refresh?.()
       })
@@ -750,6 +750,103 @@ describe('AuthContext', () => {
       expect(screen.getByTestId('load-offline')).toHaveTextContent('false')
       expect(screen.getByTestId('profile')).toHaveTextContent('none')
       expect(screen.getByTestId('active')).toHaveTextContent('false')
+    })
+  })
+
+  // « Réessayer » sur « Accès refusé » (BAR-1191) : un compte connecté avant d'être ajouté n'a pas
+  // d'identité (la clé étrangère vers `app_users` l'a refusée), et sans elle la RLS lui cache sa
+  // fiche. La relecture rattache donc d'abord le compte, comme une connexion.
+  describe('« Réessayer » sur « Accès refusé » : rattacher le compte, puis relire (BAR-1191)', () => {
+    const userA = { id: 'user-1', email: 'artist@example.com' }
+    const profileA = { id: 'app-1', email: 'artist@example.com', is_active: true, role: 'member' }
+    const notFound = {
+      data: null,
+      error: { message: 'JSON object requested, multiple (or no) rows returned', details: '', hint: '', code: 'PGRST116' },
+    }
+    let refresh: ReturnType<typeof useAuth>['refreshAppUser'] | undefined
+    let consoleError: ReturnType<typeof vi.spyOn> | undefined
+
+    function Probe() {
+      const { isActive, refreshAppUser } = useAuth()
+      refresh = refreshAppUser
+      return <span data-testid="active">{isActive.toString()}</span>
+    }
+
+    // Compte connecté, sans fiche lisible : « Accès refusé ».
+    async function startRefused() {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: userA } } })
+      mockState.singleMock.mockResolvedValue(notFound)
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(mockState.singleMock).toHaveBeenCalled())
+      await waitFor(() => expect(screen.getByTestId('active')).toHaveTextContent('false'))
+      mockState.upsertMock.mockClear()
+      mockState.singleMock.mockClear()
+      mockState.fromMock.mockClear()
+    }
+
+    beforeEach(() => {
+      refresh = undefined
+      consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(() => {
+      consoleError?.mockRestore()
+    })
+
+    it('fiche ajoutée entre-temps : rattache le compte, puis relit la fiche, et l’accès s’ouvre', async () => {
+      await startRefused()
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      let result: Awaited<ReturnType<NonNullable<typeof refresh>>> | undefined
+      await act(async () => {
+        result = await refresh?.({ linkIdentity: true })
+      })
+
+      expect(mockState.fromMock).toHaveBeenCalledWith('app_user_identities')
+      expect(mockState.upsertMock).toHaveBeenCalledTimes(1)
+      expect(mockState.upsertMock).toHaveBeenCalledWith(
+        { auth_uid: userA.id, email: userA.email, last_login_at: expect.any(String), updated_at: expect.any(String) },
+        { onConflict: 'auth_uid' }
+      )
+      expect(mockState.upsertMock.mock.invocationCallOrder[0]).toBeLessThan(
+        mockState.singleMock.mock.invocationCallOrder[0]
+      )
+      expect(result).toEqual({ status: 'found', appUser: expect.objectContaining({ email: userA.email, is_active: true }) })
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
+    })
+
+    it('fiche toujours absente : le rattachement échoue, la fiche est relue quand même, l’accès reste fermé', async () => {
+      await startRefused()
+      mockState.upsertMock.mockResolvedValueOnce({
+        error: { code: '23503', message: 'insert or update on table "app_user_identities" violates foreign key constraint' },
+      })
+
+      let result: Awaited<ReturnType<NonNullable<typeof refresh>>> | undefined
+      await act(async () => {
+        result = await refresh?.({ linkIdentity: true })
+      })
+
+      expect(mockState.singleMock).toHaveBeenCalledTimes(1)
+      expect(result).toEqual({ status: 'not_found' })
+      expect(screen.getByTestId('active')).toHaveTextContent('false')
+      expect(consoleError).toHaveBeenCalledWith('[AuthContext] identity upsert failed (refresh)', expect.anything())
+    })
+
+    it('sans `linkIdentity` (écran 05), la relecture ne touche pas aux identités', async () => {
+      await startRefused()
+      mockState.singleMock.mockResolvedValue({ data: profileA, error: null })
+
+      await act(async () => {
+        await refresh?.()
+      })
+
+      expect(mockState.upsertMock).not.toHaveBeenCalled()
+      expect(mockState.fromMock).not.toHaveBeenCalledWith('app_user_identities')
+      expect(screen.getByTestId('active')).toHaveTextContent('true')
     })
   })
 

@@ -1,3 +1,4 @@
+import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
 export interface GmailThread {
@@ -44,13 +45,40 @@ export interface ThreadSummary {
     isProcessed?: boolean;
 }
 
+/** Page E-mails : aucune boîte Gmail n'est encore connectée pour le groupe (BAR-1191). */
+export const GMAIL_NOT_CONNECTED_MESSAGE = 'Aucune boîte Gmail n’est connectée pour ce groupe.';
+
+/** Page E-mails, tout autre échec du chargement : le détail reste dans la console (BAR-1191). */
+export const GMAIL_THREADS_LOAD_FAILED_MESSAGE = 'Impossible de charger les e-mails.';
+
+/**
+ * Réponse 409 des fonctions Gmail (`gmail-auth`, `gmail-sync`, `gmail-thread`) : le groupe n'a pas
+ * de boîte Gmail connectée. C'est leur seul usage du 409 (`toGmailTokenPublicError`, BAR-21).
+ */
+export class GmailNotConnectedError extends Error {
+    constructor() {
+        super(GMAIL_NOT_CONNECTED_MESSAGE);
+        this.name = 'GmailNotConnectedError';
+    }
+}
+
+/** Statut HTTP d'une fonction edge en échec (`FunctionsHttpError`, la réponse dans `context`). */
+function functionHttpStatus(error: unknown): number | undefined {
+    if (!(error instanceof FunctionsHttpError)) return undefined;
+    const status: unknown = (error.context as { status?: unknown } | null | undefined)?.status;
+    return typeof status === 'number' ? status : undefined;
+}
+
 // Replaced with Edge Function call
 async function invokeGmailFunction(payload: Record<string, unknown>) {
     const { data, error } = await supabase.functions.invoke('gmail-auth', {
         body: payload
     });
 
-    if (error) throw error;
+    if (error) {
+        if (functionHttpStatus(error) === 409) throw new GmailNotConnectedError();
+        throw error;
+    }
     if (data.error) throw new Error(data.error);
 
     return data;

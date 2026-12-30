@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useCallback, type ReactNode } from 'react'
 import { Session, User } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
-import { fetchAppUserByEmail, type AppUserLookup, type AppUserProfile } from '@/lib/app-users'
+import { fetchAppUserByEmail, upsertOwnIdentity, type AppUserLookup, type AppUserProfile } from '@/lib/app-users'
 import type { Band } from '@/lib/bands'
 import { getE2EAppUser, getE2EProfileLoadError, getE2EUser, isE2EMode } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
@@ -89,7 +89,19 @@ interface AuthContextType extends AuthState {
    * échec) : on reste alors connecté sur cet appareil.
    */
   signOutEverywhere: (options?: { skipLog?: boolean }) => Promise<void>
-  refreshAppUser: () => Promise<void>
+  /**
+   * Relit la fiche du compte connecté (« Réessayer » de l'écran 05 et d'« Accès refusé »). Renvoie
+   * le résultat de la lecture, ou `null` sans session, ou si une lecture plus récente l'a remplacée.
+   */
+  refreshAppUser: (options?: RefreshAppUserOptions) => Promise<AppUserLookup | null>
+}
+
+interface RefreshAppUserOptions {
+  /**
+   * Recrée d'abord l'identité du compte (`upsertOwnIdentity`), comme à la connexion : un compte
+   * connecté avant d'être ajouté n'en a pas, et la RLS ne lui montre alors pas sa fiche (BAR-1191).
+   */
+  linkIdentity?: boolean
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -129,26 +141,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setRecoveryFlag(false)
   }, [])
 
-  const refreshAppUser = useCallback(async () => {
-    if (!user?.email) return
-    const userId = user.id
-    const token = syncTokenRef.current
-    const result = await fetchAppUser(user.email)
-    // Réponse périmée (compte changé, déconnexion) : ignorée.
-    if (token !== syncTokenRef.current) return
-    if (result.status === 'error') {
-      // Erreur réseau / serveur : on garde l'état connu (le profil, ou l'écran 05). L'écran 05
-      // prend la cause de ce nouvel échec : hors ligne, puis réseau revenu mais serveur en panne,
-      // il passe au texte serveur (Zoé, BAR-999).
-      const failure = profileLoadFailureOf(result.error)
-      setProfileLoadFailure((current) => (current ? failure : current))
-      return
-    }
-    // Profil résolu pour ce compte : un SIGNED_IN ré-émis ne repasse plus en chargement (BAR-254).
-    resolvedUserIdRef.current = userId
-    setAppUser(result.status === 'found' ? result.appUser : null)
-    setProfileLoadFailure(null)
-  }, [user?.id, user?.email, fetchAppUser])
+  const refreshAppUser = useCallback(
+    async (options?: RefreshAppUserOptions): Promise<AppUserLookup | null> => {
+      if (!user?.email) return null
+      const userId = user.id
+      const email = user.email
+      const token = syncTokenRef.current
+      // « Réessayer » d'« Accès refusé » (BAR-1191) : l'identité d'abord, comme à la connexion. Sans
+      // elle (compte connecté avant l'ajout de sa fiche), la RLS ne montre pas la fiche au compte.
+      if (options?.linkIdentity) {
+        const { error: identityError } = await upsertOwnIdentity(userId, email)
+        if (identityError) console.error('[AuthContext] identity upsert failed (refresh)', identityError)
+        if (token !== syncTokenRef.current) return null
+      }
+      const result = await fetchAppUser(email)
+      // Réponse périmée (compte changé, déconnexion) : ignorée.
+      if (token !== syncTokenRef.current) return null
+      if (result.status === 'error') {
+        // Erreur réseau / serveur : on garde l'état connu (le profil, ou l'écran 05). L'écran 05
+        // prend la cause de ce nouvel échec : hors ligne, puis réseau revenu mais serveur en panne,
+        // il passe au texte serveur (Zoé, BAR-999).
+        const failure = profileLoadFailureOf(result.error)
+        setProfileLoadFailure((current) => (current ? failure : current))
+        return result
+      }
+      // Profil résolu pour ce compte : un SIGNED_IN ré-émis ne repasse plus en chargement (BAR-254).
+      resolvedUserIdRef.current = userId
+      setAppUser(result.status === 'found' ? result.appUser : null)
+      setProfileLoadFailure(null)
+      return result
+    },
+    [user?.id, user?.email, fetchAppUser]
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -231,16 +255,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         if (options?.upsertIdentity) {
-          const { error: identityError } = await supabase.from('app_user_identities').upsert(
-            {
-              auth_uid: currentUser.id,
-              email,
-              last_login_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'auth_uid' }
-          )
-
+          const { error: identityError } = await upsertOwnIdentity(currentUser.id, email)
           if (identityError) {
             console.error(`[AuthContext] identity upsert failed (${reason})`, identityError)
           }

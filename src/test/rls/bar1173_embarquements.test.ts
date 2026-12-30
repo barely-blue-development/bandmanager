@@ -14,6 +14,13 @@
 //   - un-à-plusieurs : clé étrangère de la table embarquée vers la table ;
 //   - plusieurs-à-plusieurs : table de jonction qui a une clé étrangère vers chacune des deux
 //     tables, toutes leurs colonnes faisant partie de sa clé primaire.
+// Seule la clé primaire fait une table de jonction, pas une contrainte UNIQUE : PostgREST ne
+// cherche les jonctions que parmi les colonnes de la clé primaire (`addM2MRels` et `tablePKCols`,
+// `src/library/PostgREST/SchemaCache.hs`, lu le 30/12/2026, BAR-1191). Une contrainte UNIQUE
+// ne fait que changer un plusieurs-à-un en un-à-un, sans relation de plus. La base Test le
+// confirme : `concert_preparation_member_statuses` et `push_subscriptions` ont une contrainte
+// UNIQUE qui couvre leurs clés vers `app_users` et `bands`, et son PGRST201 listait 4 relations,
+// pas 6.
 // Un indice `table!indice(…)` retient la relation dont la clé porte ce nom, dont l'unique
 // colonne porte ce nom, ou dont la table de jonction porte ce nom.
 import { PGlite } from '@electric-sql/pglite'

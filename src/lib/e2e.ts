@@ -1,5 +1,5 @@
 import type { User } from '@supabase/supabase-js'
-import type { AppUserProfile } from '@/lib/app-users'
+import type { AppUser, AppUserProfile } from '@/lib/app-users'
 import type { Band } from '@/lib/bands'
 import type { E2EProfileOverrides } from '@/lib/profile'
 
@@ -25,7 +25,10 @@ export function isE2EMode() {
  */
 export const E2E_BAND_ID = '00000000-0000-0000-0000-0000000000b1'
 
-/** Champs du profil modifiés dans le harnais (Paramètres > Profil, BAR-843). */
+/**
+ * Champs du profil modifiés dans le harnais (Paramètres > Profil, BAR-843). `{ "is_active": false }`
+ * simule un compte refusé : « Accès refusé », puis « Réessayer » relit la fiche (BAR-1191).
+ */
 export const E2E_PROFILE_KEY = 'bm_e2e_profile'
 /** Connexion précédente du harnais (ISO), absente par défaut (« Aucune »). */
 export const E2E_PREVIOUS_LOGIN_KEY = 'bm_e2e_previous_login'
@@ -104,6 +107,43 @@ export const E2E_OTHER_MEMBERS = [
   { email: 'nina@example.com', name: 'Nina' },
   { email: 'sam@example.com', name: 'Sam' },
 ] as const
+
+/**
+ * Fiches ajoutées dans le harnais depuis Paramètres › Utilisateurs (BAR-1191), en plus de celle
+ * du compte connecté. Aucune par défaut : les autres pages du harnais ne changent pas.
+ */
+export const E2E_MEMBERS_KEY = 'bm_e2e_members'
+
+/**
+ * Adresse qui a déjà une fiche dans un autre groupe (G2) : son ajout est refusé avec le même
+ * message neutre qu'une adresse du groupe (BAR-1191).
+ */
+export const E2E_OTHER_BAND_EMAIL = 'ailleurs@example.com'
+
+export function getE2EMembers(): AppUser[] {
+  return e2eStorageGet<AppUser[]>(E2E_MEMBERS_KEY, [])
+}
+
+export function setE2EMembers(members: AppUser[]) {
+  e2eStorageSet(E2E_MEMBERS_KEY, members)
+}
+
+/** Nouvelle fiche du harnais, active, dans le groupe du compte du harnais (le défaut de la base). */
+export function newE2EMember(input: Pick<AppUser, 'email' | 'name' | 'role'>): AppUser {
+  const now = new Date().toISOString()
+  return {
+    band_id: E2E_BAND_ID,
+    email: input.email,
+    name: input.name,
+    role: input.role,
+    is_active: true,
+    color: null,
+    instruments: [],
+    phone: null,
+    created_at: now,
+    updated_at: now,
+  }
+}
 
 export function e2eStorageGet<T>(key: string, fallback: T): T {
   try {

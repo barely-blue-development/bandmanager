@@ -55,14 +55,6 @@ describe('fetchAppUserByEmail — groupe du compte', () => {
     })
   })
 
-  it('désigne le groupe par la clé app_users_band_id_fkey : sans elle, PGRST201 et aucun compte n’entre', async () => {
-    db.single.mockResolvedValueOnce({ data: { ...ROW, band_id: 'b2', band: null }, error: null })
-
-    await fetchAppUserByEmail(ROW.email)
-
-    expect(db.select.mock.calls[0][0]).toContain('band:bands!app_users_band_id_fkey(')
-  })
-
   it('groupe illisible (RLS) ou mal formé : profil trouvé, groupe null', async () => {
     db.single.mockResolvedValueOnce({ data: { ...ROW, band_id: 'b2', band: null }, error: null })
     await expect(fetchAppUserByEmail(ROW.email)).resolves.toEqual({
