@@ -885,6 +885,9 @@ describe('BAR-1169 · étanchéité table par table', () => {
         } else if (r.code === '42501' && /^permission denied for table /.test(r.message ?? '')) {
           // Aucun droit UPDATE sur la table : refusé avant tout déclencheur, rien à prouver ici
           // (le cas superutilisateur ci-dessus prouve le déclencheur sur cette table).
+        } else if (r.code === '42501' && r.message === 'permission denied for schema private' && PRIVEES_SANS_USAGE.includes(t.nom)) {
+          // Schéma private sans USAGE pour les rôles de l'API (lot 5, C2) : refusé avant la table,
+          // admis seulement pour les tables nommées ci-dessous (BAR-1211, point 4).
         } else if (!parDeclencheur(r)) fautes.push(`${t.nom} : refus ${r.code} « ${r.message} », attendu ${IMMUABLE.code} ${IMMUABLE.message} (le déclencheur d'immuabilité doit passer avant les autres déclencheurs BEFORE UPDATE)`)
         if (avant[t.nom] !== apres[t.nom]) fautes.push(`${t.nom} : lignes de B changées`)
       })
@@ -1213,6 +1216,13 @@ describe('BAR-1169 · non-régression : A garde exactement ses droits', () => {
     expect(invisibles).toEqual(INVISIBLES_PAR_CONCEPTION)
   })
 })
+
+/**
+ * Tables du schéma private avec band_id où un admin reçoit « permission denied for schema private »
+ * (aucun USAGE sur private pour les rôles de l'API, lot 5, C2). Liste fermée : toute autre table,
+ * même dans private, doit répondre par le déclencheur d'immuabilité ou un refus sur la table.
+ */
+const PRIVEES_SANS_USAGE = ['private.decision_anonymous_tallies']
 
 /** Tables qu'aucun membre ni admin ne lit directement (par conception, avant le multi-groupe). */
 const INVISIBLES_PAR_CONCEPTION = [
