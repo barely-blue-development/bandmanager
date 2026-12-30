@@ -3,7 +3,7 @@
 // Supabase (`updateUser({ password, current_password })`). La saisie est gardée en cas d'erreur.
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Navigate } from 'react-router-dom'
-import { Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react'
+import { Loader2, ShieldCheck } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,8 +14,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PasswordInput } from '@/components/ui/password-input'
 import { useAuth } from '@/contexts/AuthContext'
 import {
   PASSWORD_CHANGED_MESSAGE,
@@ -70,7 +70,6 @@ function PasswordForm({ email }: { email: string }) {
   const latest = useRef<PasswordChangeInput>(EMPTY)
   const [errors, setErrors] = useState<PasswordFieldErrors>({})
   const [formAlert, setFormAlert] = useState<string | null>(null)
-  const [shown, setShown] = useState<Record<PasswordField, boolean>>({ current: false, next: false, confirm: false })
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const { showSaveFailedToast } = useRetryToast()
@@ -180,40 +179,20 @@ function PasswordForm({ email }: { email: string }) {
             return (
               <div key={field} className="space-y-2">
                 <Label htmlFor={inputId}>{FIELD_LABELS[field]}</Label>
-                <div className="relative">
-                  <Input
-                    ref={(element) => {
-                      inputs.current[field] = element
-                    }}
-                    id={inputId}
-                    type={shown[field] ? 'text' : 'password'}
-                    autoComplete={AUTOCOMPLETE[field]}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                    value={values[field]}
-                    onChange={(event) => onChange(field, event.target.value)}
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={describedBy}
-                    className={cn('pr-12', error && FIELD_ERROR_BORDER)}
-                    data-testid={`profile-password-${field}`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShown((previous) => ({ ...previous, [field]: !previous[field] }))}
-                    aria-label={shown[field] ? 'Masquer le mot de passe' : 'Afficher le mot de passe'}
-                    aria-pressed={shown[field]}
-                    aria-controls={inputId}
-                    className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    data-testid={`profile-password-${field}-toggle`}
-                  >
-                    {shown[field] ? (
-                      <EyeOff className="h-4 w-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="h-4 w-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
+                <PasswordInput
+                  ref={(element) => {
+                    inputs.current[field] = element
+                  }}
+                  id={inputId}
+                  autoComplete={AUTOCOMPLETE[field]}
+                  value={values[field]}
+                  onChange={(event) => onChange(field, event.target.value)}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={describedBy}
+                  className={cn(error && FIELD_ERROR_BORDER)}
+                  data-testid={`profile-password-${field}`}
+                  toggleTestId={`profile-password-${field}-toggle`}
+                />
                 {error && <FieldError id={errorId}>{error}</FieldError>}
               </div>
             )
