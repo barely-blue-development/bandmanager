@@ -147,16 +147,21 @@ const PROD_04_12 = {
 // decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
 // seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
 // PGlite).
+// Puis 20261230220000_fiche_inactive_sans_telephone (BAR-921, d'abord numérotée
+// 20261225030000) : déclencheur app_users_clear_phone_on_deactivation élargi
+// (INSERT, UPDATE OF is_active, phone) et contrainte app_users_phone_inactive_check ;
+// seules « contraintes » et « triggers » changent ; total
+// c37dbe2ea923ea90c87dcc79825c77b2 (rejeu PGlite, après le multi-groupe).
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
-  contraintes: '131debaea432b07a93414f2fd23e23bf',
+  contraintes: '9de857a480cf5a5ee611b1d0940fed99',
   fonctions: '9d89ed93e97943b8af2dfb858682a432',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
-  triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
+  triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '9ed71611e7ec93ab3e3e40567aaea8d5',
+  total: 'c37dbe2ea923ea90c87dcc79825c77b2',
 }
 
 async function baseVierge() {

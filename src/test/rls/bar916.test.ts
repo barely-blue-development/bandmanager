@@ -24,6 +24,9 @@ const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
 // BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
 // réaliste d'un retour arrière), avant celui d'une migration plus ancienne.
 const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const MULTI_GROUPE = '20261230120000'
 const FINGERPRINT = read('supabase/tests/harness/schema_fingerprint.sql')
 
@@ -392,6 +395,7 @@ describe('BAR-916 : push_subscriptions en lecture seule pour les membres', () =>
     it('rétablit les droits et les deux politiques de la baseline', async () => {
       const db = await nouvelleBase()
       try {
+        await db.exec(ROLLBACK_BAR921)
         await db.exec(ROLLBACK_MULTI_GROUPE)
         await db.exec(ROLLBACK)
         const { rows } = await db.query<{ policyname: string; cmd: string; qual: string }>(

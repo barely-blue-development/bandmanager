@@ -36,9 +36,16 @@ const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
 // Toutes les migrations du multi-groupe, rejouées ensemble : la première, les
 // conditions T1 à T6 de Charles (BAR-1190) et les fonctions du lot 6 bornées au groupe.
-const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= FICHIER)
+// Les migrations postérieures qui n'en font pas partie (BAR-921, 20261230220000)
+// ne sont pas rejouées par « se rejoue sans rien changer » : elles ne sont pas
+// prévues pour un second passage, et leur retour arrière passe avant celui du
+// multi-groupe.
+const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= FICHIER && f.includes('_multi_groupe_'))
 const LOT6 = '20261230160000_multi_groupe_lot6.sql'
 const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+// BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
+// (ordre inverse des migrations).
+const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
 const ROLLBACK_LOT6 = read('supabase/rollback/20261230160000_multi_groupe_lot6_rollback.sql')
 
 const BB_SLUG = 'barely-blue'
@@ -272,6 +279,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
 
   it('retour arrière : empreinte d’avant la migration, données conservées, puis la migration se rejoue', async () => {
     const n1 = await comptages(db, tables)
+    await db.exec(ROLLBACK_BAR921)
     await db.exec(ROLLBACK)
     expect(await empreinte(db)).toBe(empreinteAvant)
     const n2 = await comptages(db, tables)
