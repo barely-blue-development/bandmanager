@@ -4,6 +4,8 @@
 export const DEFAULT_ALLOWED_ORIGINS = [
   'https://band-manager.org',
   'https://www.band-manager.org',
+  // Sous-domaine d'un groupe (multi-groupe, BAR-1167 §5) : <slug>.band-manager.org.
+  'https://*.band-manager.org',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
 ] as const
@@ -19,6 +21,30 @@ export function parseAllowedOrigins(raw: string | null | undefined): string[] {
   return list.length > 0 ? list : [...DEFAULT_ALLOWED_ORIGINS]
 }
 
+/** Un seul niveau de sous-domaine, au format d'un slug de groupe ([a-z0-9-], 63 caractères au plus). */
+const SUBDOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+
+/**
+ * Origine autorisée : égalité stricte avec une entrée de la liste, ou entrée
+ * joker « https://*.domaine » qui couvre exactement UN sous-domaine de
+ * « domaine » (même schéma, sans port). « https://*.band-manager.org »
+ * accepte https://demo.band-manager.org, mais ni band-manager.org, ni
+ * a.b.band-manager.org, ni band-manager.org.evil.example, ni http://.
+ */
+export function isAllowedOrigin(origin: string | null | undefined, allowedOrigins: readonly string[]): boolean {
+  if (!origin || origin.includes('*')) return false
+  if (allowedOrigins.includes(origin)) return true
+  const m = /^(https?):\/\/([^/:@]+)$/.exec(origin)
+  if (!m) return false
+  const [, scheme, host] = m
+  return allowedOrigins.some((entry) => {
+    const w = /^(https?):\/\/\*\.([a-z0-9.-]+)$/.exec(entry)
+    if (!w || w[1] !== scheme) return false
+    const suffix = '.' + w[2]
+    return host.endsWith(suffix) && SUBDOMAIN_LABEL.test(host.slice(0, -suffix.length))
+  })
+}
+
 export function buildCorsHeaders(
   origin: string | null,
   allowedOrigins: readonly string[],
@@ -29,7 +55,7 @@ export function buildCorsHeaders(
     'Access-Control-Allow-Methods': methods,
     Vary: 'Origin',
   }
-  if (origin && allowedOrigins.includes(origin)) {
+  if (origin && isAllowedOrigin(origin, allowedOrigins)) {
     headers['Access-Control-Allow-Origin'] = origin
   }
   return headers
@@ -52,7 +78,7 @@ export function isAllowedGmailRedirectUri(
     return false
   }
   return (
-    allowedOrigins.includes(url.origin) &&
+    isAllowedOrigin(url.origin, allowedOrigins) &&
     url.pathname === GMAIL_CALLBACK_PATH &&
     url.search === '' &&
     url.hash === '' &&

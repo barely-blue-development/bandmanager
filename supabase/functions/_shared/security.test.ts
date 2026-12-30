@@ -4,6 +4,7 @@ import {
   buildCorsHeaders,
   decideAccess,
   isAllowedGmailRedirectUri,
+  isAllowedOrigin,
   isAuthorizedSchedulerCall,
   isSafeGmailId,
   parseAllowedOrigins,
@@ -29,6 +30,44 @@ describe('CORS', () => {
     expect(parseAllowedOrigins(' https://a.test/ , https://b.test ')).toEqual(['https://a.test', 'https://b.test'])
     expect(parseAllowedOrigins('')).toEqual(origins)
     expect(parseAllowedOrigins(undefined)).toEqual(origins)
+  })
+})
+
+describe('sous-domaine d’un groupe (BAR-1171)', () => {
+  it.each(['https://demo.band-manager.org', 'https://barely-blue.band-manager.org', 'https://a1.band-manager.org'])(
+    'accepte %s',
+    (origin) => {
+      expect(isAllowedOrigin(origin, origins)).toBe(true)
+      expect(buildCorsHeaders(origin, origins)['Access-Control-Allow-Origin']).toBe(origin)
+    }
+  )
+
+  it.each([
+    'https://a.b.band-manager.org',
+    'https://band-manager.org.evil.example',
+    'https://evilband-manager.org',
+    'https://-demo.band-manager.org',
+    'https://demo-.band-manager.org',
+    'https://DEMO.band-manager.org',
+    'https://demo.band-manager.org:8443',
+    'http://demo.band-manager.org',
+    'https://demo.band-manager.org/',
+    'https://user@demo.band-manager.org',
+    'https://.band-manager.org',
+    'https://*.band-manager.org',
+    'null',
+  ])('refuse %s', (origin) => {
+    expect(isAllowedOrigin(origin, origins)).toBe(false)
+    expect(buildCorsHeaders(origin, origins)['Access-Control-Allow-Origin']).toBeUndefined()
+  })
+
+  it('sans joker dans la liste, un sous-domaine reste refusé', () => {
+    expect(isAllowedOrigin('https://demo.band-manager.org', ['https://band-manager.org'])).toBe(false)
+  })
+
+  it('callback Gmail sur le sous-domaine du groupe', () => {
+    expect(isAllowedGmailRedirectUri('https://demo.band-manager.org/settings/gmail-callback', origins)).toBe(true)
+    expect(isAllowedGmailRedirectUri('https://a.b.band-manager.org/settings/gmail-callback', origins)).toBe(false)
   })
 })
 
