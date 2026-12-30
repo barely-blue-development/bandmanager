@@ -36,8 +36,10 @@
 import { chromium } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 const TEST_REF = 'fjicharmrcxzngaacgke'
@@ -78,10 +80,13 @@ function supabaseCli() {
 /** Clés de la base de test lues par la CLI Supabase, si l'environnement ne les donne pas. */
 function keysFromCli() {
   if (isLocal) return {}
+  // Lancée dans un dossier neuf, privé, supprimé ensuite. Depuis la racine du dépôt, la CLI réécrirait
+  // `supabase/.temp/cli-latest`, suivi par git ; un dossier partagé comme `/tmp` pourrait contenir
+  // un `supabase` déposé par un autre.
+  const cwd = mkdtempSync(join(tmpdir(), 'verif-liens-'))
   try {
     const out = execFileSync(supabaseCli(), ['projects', 'api-keys', '--project-ref', TEST_REF, '-o', 'json'], {
-      // Hors du dépôt : lancée depuis sa racine, la CLI réécrit `supabase/.temp/cli-latest`, suivi par git.
-      cwd: tmpdir(),
+      cwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
       timeout: TIMEOUT,
@@ -91,6 +96,8 @@ function keysFromCli() {
     return { anon: find('anon', 'publishable'), service: find('service_role', 'secret') }
   } catch {
     return {}
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
   }
 }
 
@@ -128,7 +135,10 @@ const errorText = (error) => redact((error instanceof Error ? error.message : St
 
 let stopping = null // signal reçu (voir « Fin du script »)
 
-/** Après un arrêt demandé, plus rien ne part vers la base, sauf la suppression des comptes jetables. */
+/**
+ * Après un arrêt demandé, le script n'appelle plus la base que pour supprimer les comptes jetables.
+ * L'appli s'arrête aussi : `finish()` ferme le navigateur avant la suppression.
+ */
 function ensureRunning(method) {
   if (stopping && method !== 'DELETE') throw new Error(`arrêt demandé (${stopping})`)
 }
@@ -311,8 +321,10 @@ async function part(id, label, run) {
 
 // ─── Fin du script ───────────────────────────────────────────────────────────
 // Une seule fois, quelle que soit la cause : fin des parties, erreur hors des parties, arrêt demandé
-// (SIGINT, SIGTERM, SIGHUP). Les comptes jetables sont supprimés avant tout le reste, puis le bilan
-// est affiché. `with-vite.sh` laisse 5 s à la commande après son SIGTERM, avant SIGKILL.
+// (SIGINT, SIGTERM, SIGHUP). Le navigateur est fermé, les comptes jetables sont supprimés, puis le
+// bilan est affiché. `with-vite.sh` laisse 5 s à la commande après son SIGTERM, avant SIGKILL : la
+// fermeture est donc bornée à 2 s. Une base qui ne répond plus peut faire dépasser ce délai ; la
+// ligne « Comptes jetables supprimés » manque alors, et les adresses affichées au début servent.
 
 let browser = null
 let finishing = null
@@ -344,8 +356,9 @@ function report() {
 function finish() {
   finishing ??= (async () => {
     try {
+      // Navigateur d'abord : l'appli cesse d'appeler la base pendant la suppression.
+      await Promise.race([browser?.close().catch(() => {}), delay(2_000)])
       await deleteAccounts()
-      await browser?.close().catch(() => {})
     } finally {
       report()
     }
