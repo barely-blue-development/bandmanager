@@ -147,16 +147,22 @@ const PROD_04_12 = {
 // decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
 // seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
 // PGlite).
+// Puis 20261230200000_multi_groupe_fonctions_support (BAR-1193) : creer_groupe,
+// releve_beta et supprimer_groupe (postgres et service_role seulement) ; seules
+// « fonctions » changent ; total 1d9b846141fd34669aa5273b867f1b18 (rejeu PGlite).
+// La base de test porte en plus 20261230180000_multi_groupe_drive_racines
+// (BAR-1172, pas encore dans dev) : son empreinte diffère de celle-ci tant que
+// BAR-1172 n'est pas fusionnée.
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
   contraintes: '131debaea432b07a93414f2fd23e23bf',
-  fonctions: '9d89ed93e97943b8af2dfb858682a432',
+  fonctions: 'd015e446e4e162684b744f37c25f04f7',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
   triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '9ed71611e7ec93ab3e3e40567aaea8d5',
+  total: '1d9b846141fd34669aa5273b867f1b18',
 }
 
 async function baseVierge() {
