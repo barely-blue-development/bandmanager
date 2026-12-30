@@ -149,6 +149,7 @@ Rules for a prod deploy (since 24/12/2026):
 - Schema and data changes go only through `supabase db push --linked`: no MCP `apply_migration`, no writing `execute_sql`, no destructive direct SQL (see the Supabase rules at the top of this file).
 - Secrets (creation, rotation, deletion) stay with the user, who enters them in the Supabase dashboard or Paperclip Secrets: never in a task, PR, commit or log. Confirmation cards imposed by the platform (e.g. Supabase before destructive SQL) are answered by the user only.
 - After the push: regenerate `src/types/supabase.ts`, run the Supabase security and performance advisors.
+- Before a risky migration (e.g. multi-band, BAR-1167): full backup kept **outside** Supabase, proven restorable, with the in-place rollback ready: `supabase/ops/sauvegarde/` (README, BAR-1171). The free plan has no usable backup. A prod export contains vote data: it waits for Hugo's and Charles's written ruling (rule C11 below).
 - If prod breaks: fix forward or roll back immediately (rollback fingerprints above), then report to Tom.
 
 ### Anonymous votes — operating rules (C11, BAR-411)
