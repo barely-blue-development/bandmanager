@@ -10,14 +10,16 @@
 // lui-même (parcours, nettoyage, bilan) : seule la base de test fait foi pour le comportement de
 // Supabase.
 //
-// Usage, depuis la racine du dépôt, après les étapes Chromium de GUIDE.md :
-//   node scripts/verif-liens-email-faux-auth.mjs [--port 54399] [--panne put-user] &
+// Usage, depuis la racine du dépôt, après les étapes Chromium de GUIDE.md. Dans un run d'agent, tout
+// dans une seule commande : chaque commande a son propre shell, et rien ne doit rester en arrière-plan.
+//   node scripts/verif-liens-email-faux-auth.mjs [--port 54399] [--panne put-user] > /tmp/faux-auth.log 2>&1 &
+//   FAUX_AUTH_PID=$!
 //   export SUPABASE_URL=http://127.0.0.1:54399
 //   export SUPABASE_ANON_KEY=faux-anon-local-00000000 SUPABASE_SERVICE_ROLE_KEY=faux-service-local-00000000
 //   VITE_SUPABASE_URL="$SUPABASE_URL" VITE_SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
 //     bash scripts/with-vite.sh --port 5199 -- sh -c 'node scripts/verif-liens-email-test.mjs "$CAPTURE_BASE_URL"'
 //   curl -s http://127.0.0.1:54399/faux/comptes   # comptes restants, [] si le nettoyage a eu lieu
-//   kill %1                                       # arrête le faux serveur
+//   kill "$FAUX_AUTH_PID"                         # arrête le faux serveur
 // `--panne put-user` : PUT /auth/v1/user ne répond jamais. La partie B échoue alors au milieu,
 // après le clic sur « Enregistrer », quand l'attente de la réponse dépasse son délai.
 // Chaque requête reçue est affichée (méthode, chemin, code), sans jeton.
