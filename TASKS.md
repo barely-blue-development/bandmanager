@@ -1571,8 +1571,8 @@ Claude **DOIT** utiliser les serveurs MCP connectés pour les tâches suivantes 
 - **Rechercher du code** : `search_code`, `search_repositories`
 
 #### MCP Supabase (`mcp__supabase-mcp__*`)
-- **Appliquer des migrations** : `apply_migration` (pour tout DDL)
-- **Exécuter des requêtes SQL** : `execute_sql` (pour les requêtes de données)
+- **Migrations** : jamais par le MCP (`apply_migration` proscrit) ; fichier dans `supabase/migrations/` puis `supabase db push --linked` (BAR-1153, voir `CLAUDE.md`)
+- **Exécuter des requêtes SQL** : `execute_sql`, en **lecture seule** (diagnostic, empreinte)
 - **Lister les tables** : `list_tables`
 - **Consulter la documentation** : `search_docs`
 - **Générer les types TypeScript** : `generate_typescript_types`
