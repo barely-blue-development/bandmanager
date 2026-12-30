@@ -28,6 +28,9 @@ describe('SettingsGroupPage — nom du groupe', () => {
     expect(name).toHaveAccessibleDescription(
       'C’est le groupe de votre compte. Son nom ne se modifie pas depuis l’application pendant la bêta.'
     )
+    // La carte ne promet plus que le nom se définit ici.
+    expect(screen.getByText("Les membres définis ici seront utilisés dans toute l'application.")).toBeInTheDocument()
+    expect(screen.queryByText(/Le nom et les membres définis ici/)).not.toBeInTheDocument()
   })
 
   it('enregistrer range les membres sous le groupe du compte, sans toucher au nom de l’appareil', () => {
@@ -69,6 +72,9 @@ describe('SettingsGroupPage — nom du groupe', () => {
     const name = screen.getByLabelText('Nom du groupe')
     expect(name).toHaveValue('Les Barely Blue')
     expect(name).not.toHaveAttribute('readonly')
+    expect(
+      screen.getByText("Le nom et les membres définis ici seront utilisés dans toute l'application.")
+    ).toBeInTheDocument()
     fireEvent.change(name, { target: { value: 'Barely Blue' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enregistrer' }))
     expect(localStorage.getItem('band_name')).toBe('Barely Blue')

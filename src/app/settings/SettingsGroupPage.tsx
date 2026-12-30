@@ -74,7 +74,10 @@ export function SettingsGroupPage() {
                             <CardTitle>Identité du groupe</CardTitle>
                         </div>
                         <CardDescription>
-                            Le nom et les membres définis ici seront utilisés dans toute l'application.
+                            {/* Avec le groupe du compte, seul ce qui est saisi ici (les membres) est modifiable. */}
+                            {accountBandName
+                                ? "Les membres définis ici seront utilisés dans toute l'application."
+                                : "Le nom et les membres définis ici seront utilisés dans toute l'application."}
                         </CardDescription>
                     </CardHeader>
                     <CardContent className="space-y-4">
