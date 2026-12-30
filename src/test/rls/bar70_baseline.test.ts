@@ -135,21 +135,28 @@ const PROD_04_12 = {
 // Puis 20261230120000_multi_groupe_base (BAR-1168) : table bands, band_id sur
 // 43 tables, unicités et clés par groupe, politiques restrictives, déclencheurs
 // band_id_immuable ; toutes les composantes changent sauf « types » ; total
-// 9ee6f327421c574ece50a5d0409cc14b (rejeu PGlite).
+// d969db9cec29c73b181005a244969186 (rejeu PGlite, après le lot 6).
 // Puis 20261230140000_multi_groupe_conditions_t (BAR-1168, conditions T de
 // BAR-1190) : déclencheur aa_band_id_immutable (insert + update), politique de
 // app_users, current_band_id() pour service_role ; « fonctions », « politiques »
-// et « triggers » changent ; total 85e8a5a06f5a72f6316a72076485a529 (rejeu PGlite).
+// et « triggers » changent ; total 20384a505f9c40e89227212c24e9c4f4 (rejeu
+// PGlite), valeur relevée aussi sur la base de test le 30/12/2026 après ces deux
+// migrations, passées après le lot 6.
+// Puis 20261230160000_multi_groupe_lot6 (BAR-1168) : les trois fonctions du vote
+// anonyme reprennent leur version du lot 6, bornée au groupe ; decision_voters et
+// decision_ballots_hidden lisent la décision dans le groupe de l'appelant ;
+// seules « fonctions » changent ; total 9ed71611e7ec93ab3e3e40567aaea8d5 (rejeu
+// PGlite).
 const BASE_TEST_08_12 = {
-  colonnes: 'd27224f46ce49844e7b9a9ff869019c1',
-  contraintes: 'c57a37914190fd00cb74e6fe3a7a9439',
-  fonctions: 'ebe85820ede8780b5b57e591d790ddc0',
-  index: '94a12defe3106a195b0fe061df04d835',
-  politiques: 'e43c2af68b92d5361775738a56a49156',
-  'rls+droits tables': 'b272171cd340c5395912946460e67f30',
-  triggers: '62179f42a7b3a9df3cfa89844104a68b',
+  colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
+  contraintes: '131debaea432b07a93414f2fd23e23bf',
+  fonctions: '9d89ed93e97943b8af2dfb858682a432',
+  index: 'cdbe3b086876bf9bce48e677fb1d2d37',
+  politiques: 'c597390c25fdeca22959058570dbfbab',
+  'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
+  triggers: '41a2cad7ea7dbb6ea57f2984788c1c4f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: 'f91d27022d3f870ec8c9c4235c8dd6b1',
+  total: '9ed71611e7ec93ab3e3e40567aaea8d5',
 }
 
 async function baseVierge() {

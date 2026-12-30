@@ -25,6 +25,12 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 const LOT6_ANONYME = '20261225020200_decisions_lot6_anonyme.sql'
 const AVANT_ANONYME = MIGRATIONS.filter((f) => f < LOT6_ANONYME)
 const RB_ANONYME = read('supabase/rollback/20261225020200_decisions_lot6_anonyme_rollback.sql')
+// BAR-1168 : jeux de données d'un seul groupe (Barely Blue) sur le schéma multi-groupe.
+const UN_GROUPE = read('supabase/tests/harness/un_groupe.sql')
+// BAR-1168 : sur la chaîne complète, le multi-groupe s'annule d'abord (ordre
+// réaliste d'un retour arrière), avant celui du lot 6.
+const ROLLBACK_MULTI_GROUPE = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
+const MULTI_GROUPE = MIGRATIONS.filter((f) => f >= '20261230120000')
 
 const uid = (n: number) => `00000000-0000-0000-0000-000000878${String(n).padStart(3, '0')}`
 const MEMBRES_ACTIFS = [1, 2, 3, 4, 5, 6].map(uid)
@@ -68,6 +74,7 @@ async function base(migrations = MIGRATIONS) {
   const db = new PGlite({ extensions: { uuid_ossp, pgcrypto } })
   await db.exec(SHELL)
   for (const f of migrations) await db.exec(read(`supabase/migrations/${f}`))
+  await db.exec(UN_GROUPE)
   await db.exec(MEMBRES)
   return db
 }
@@ -996,6 +1003,7 @@ describe('BAR-877 anonyme : retour arrière', () => {
       await db.exec('rollback')
       await db.query(`delete from public.decisions where id = $1`, [d.id])
 
+      await db.exec(ROLLBACK_MULTI_GROUPE)
       await db.exec(RB_ANONYME)
       expect(await empreinte(db)).toEqual(await empreinte(avant))
       // Le nominatif du lot 6 et l'anonyme du lot 5 fonctionnent toujours ; l'anonyme du lot 6 est refusé.
@@ -1007,8 +1015,10 @@ describe('BAR-877 anonyme : retour arrière', () => {
       for (const u of [uid(2), uid(3), uid(4)]) await voterAnon(db, u, c, { options: [c.ids.B] })
       await fermer(db, U_AUTEUR, c)
       expect((await resultat(db, c))!.verdict).toBe('selected')
-      // Rejouer la migration redonne exactement le même schéma.
+      // Rejouer la migration (puis le multi-groupe, BAR-1168) redonne exactement le même schéma.
       await db.exec(read(`supabase/migrations/${LOT6_ANONYME}`))
+      for (const f of MULTI_GROUPE) await db.exec(read(`supabase/migrations/${f}`))
+      await db.exec(UN_GROUPE)
       expect(await empreinte(db)).toEqual(apres)
     } finally {
       await avant.close()
