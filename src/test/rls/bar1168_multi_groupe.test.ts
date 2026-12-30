@@ -30,6 +30,8 @@ const MIGRATIONS = readdirSync(join(process.cwd(), 'supabase/migrations'))
 const AVANT = MIGRATIONS.slice(0, MIGRATIONS.indexOf(FICHIER))
 const APRES = MIGRATIONS.slice(MIGRATIONS.indexOf(FICHIER) + 1)
 const MIGRATION = read(`supabase/migrations/${FICHIER}`)
+// Conditions T1 à T6 de Charles (BAR-1190), migration suivante : rejouées avec la première.
+const MIGRATION_T = read('supabase/migrations/20261230140000_multi_groupe_conditions_t.sql')
 const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollback.sql')
 
 const BB_SLUG = 'barely-blue'
@@ -248,6 +250,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
     const e1 = await empreinte(db)
     const n1 = await comptages(db, tables)
     await db.exec(MIGRATION)
+    await db.exec(MIGRATION_T)
     expect(await empreinte(db)).toBe(e1)
     expect(await comptages(db, tables)).toEqual(n1)
   })
@@ -270,6 +273,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
     const v = await db.query<{ vote: string }>(`select vote::text from public.decision_votes where decision_id = $1`, [d.nominative])
     expect(v.rows).toEqual([{ vote: 'reject' }])
     await db.exec(MIGRATION)
+    await db.exec(MIGRATION_T)
     expect(await comptages(db, tables)).toEqual(n1)
   }, 120_000)
 })
@@ -379,17 +383,23 @@ describe('BAR-1168 : parcours d’un groupe qui n’est pas Barely Blue', () => 
     expect(r.rows[0].tally).toMatchObject({ approve: 3, reject: 0, abstain: 0 })
   })
 
-  it('G1 : current_band_id() exécutable par authenticated seulement', async () => {
+  it('G1 : current_band_id() refusée à anon, NULL pour service_role et pour un inactif', async () => {
     expect(await sous(db, auth(U.membre), 'select public.current_band_id() as b')).toEqual([{ b: DEMO }])
     expect(await sous(db, auth(U.inactif), 'select public.current_band_id() as b')).toEqual([{ b: null }])
     await expect(sous(db, { role: 'anon' }, 'select public.current_band_id()')).rejects.toThrow(/permission denied/)
-    await expect(sous(db, { role: 'service_role' }, 'select public.current_band_id()')).rejects.toThrow(/permission denied/)
+    // T4 (BAR-1190) : exécutable par service_role, sans groupe (pas de JWT de membre).
+    expect(await sous(db, { role: 'service_role' }, 'select public.current_band_id() as b')).toEqual([{ b: null }])
   })
 
-  it('service_role : une insertion sans band_id échoue, avec band_id elle passe', async () => {
+  it('T1 : un inactif lit sa seule fiche, sans pouvoir la modifier', async () => {
+    expect(await sous(db, auth(U.inactif), 'select email from public.app_users order by email')).toEqual([{ email: M.inactif }])
+    expect(await sous(db, auth(U.inactif), `update public.app_users set name = 'X' where email = $1 returning email`, [M.inactif])).toEqual([])
+  })
+
+  it('service_role : une insertion sans band_id échoue sur not null (23502), avec band_id elle passe', async () => {
     await expect(
       sous(db, { role: 'service_role' }, `insert into public.gmail_threads (thread_id, subject) values ('fil-1', 'Sujet')`),
-    ).rejects.toThrow(/permission denied for function current_band_id|null value in column "band_id"/)
+    ).rejects.toMatchObject({ code: '23502', message: expect.stringMatching(/null value in column "band_id"/) })
     await sous(db, { role: 'service_role' }, `insert into public.gmail_threads (band_id, thread_id, subject) values ($1, 'fil-1', 'Sujet')`, [DEMO])
     // Le même fil dans Barely Blue ne se heurte pas à celui de Démo (unicité par groupe).
     await sous(db, { role: 'service_role' }, `
@@ -398,9 +408,12 @@ describe('BAR-1168 : parcours d’un groupe qui n’est pas Barely Blue', () => 
     expect((await db.query<{ n: number }>(`select count(*)::int as n from public.gmail_threads where thread_id = 'fil-1'`)).rows[0].n).toBe(2)
   })
 
-  it('G3 : band_id ne se modifie pas, même en superutilisateur et sur app_users', async () => {
-    await expect(sous(db, { role: 'postgres' }, `update public.concerts set band_id = (select id from public.bands where slug = 'barely-blue')`)).rejects.toThrow(/band_id_immuable/)
-    await expect(sous(db, { role: 'postgres' }, `update public.app_users set band_id = (select id from public.bands where slug = 'barely-blue') where email = $1`, [M.admin])).rejects.toThrow(/band_id_immuable/)
+  it('G3 : band_id ne se modifie pas, même en superutilisateur et sur app_users (déclencheur passé en premier)', async () => {
+    const immutable = { code: '42501', message: 'band_id_immutable' }
+    await expect(sous(db, { role: 'postgres' }, `update public.concerts set band_id = (select id from public.bands where slug = 'barely-blue')`)).rejects.toMatchObject(immutable)
+    await expect(sous(db, { role: 'postgres' }, `update public.app_users set band_id = (select id from public.bands where slug = 'barely-blue') where email = $1`, [M.admin])).rejects.toMatchObject(immutable)
+    // decision_versions : decision_version_locked répondait avant ; l'immuabilité passe maintenant en premier.
+    await expect(sous(db, { role: 'postgres' }, `update public.decision_versions set band_id = (select id from public.bands where slug = 'barely-blue') where decision_id = $1`, [d.nominative])).rejects.toMatchObject(immutable)
     await expect(sous(db, { role: 'service_role' }, `update private.decision_anonymous_tallies set band_id = band_id`)).rejects.toThrow(/permission denied/)
   })
 

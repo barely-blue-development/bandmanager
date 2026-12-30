@@ -251,9 +251,9 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
 
   // BAR-1168 : les compteurs portent band_id (G5) ; seuls ajouts au catalogue, la
   // politique restrictive band_isolation (G4, aucune politique permissive : rien
-  // n'est ouvert), la clé vers bands (G8) et le déclencheur band_id_immuable (G3),
-  // dont la fonction private.band_id_immuable s'ajoute à la liste des fonctions de private.
-  it('catalogue : aucun droit, RLS sans policy permissive, ni horodatage, ni identité, ni trigger autre que band_id_immuable, ni publication', async () => {
+  // n'est ouvert), la clé vers bands (G8) et le déclencheur aa_band_id_immutable (G3),
+  // dont la fonction private.band_id_immutable s'ajoute à la liste des fonctions de private.
+  it('catalogue : aucun droit, RLS sans policy permissive, ni horodatage, ni identité, ni trigger autre que aa_band_id_immutable, ni publication', async () => {
     for (const role of ['anon', 'authenticated', 'service_role', 'public']) {
       if (role !== 'public') {
         expect(await val(db, `select has_schema_privilege($1, 'private', 'usage') as v`, [role])).toBe(false)
@@ -276,7 +276,7 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
       `select proname from pg_proc where pronamespace = 'private'::regnamespace order by 1`,
     )
     expect(fonctionsPrivees.rows.map((r) => r.proname)).toEqual([
-      'band_id_immuable',
+      'band_id_immutable',
       'decision_anonymous_lot6_cells',
       'decision_anonymous_open',
       'decision_elimination_result',
@@ -295,7 +295,7 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
     expect(
       await val(
         db,
-        `select to_regprocedure('private.band_id_immuable()') is not null as v`,
+        `select to_regprocedure('private.band_id_immutable()') is not null as v`,
       ),
     ).toBe(true)
     expect(
@@ -334,7 +334,7 @@ describe('BAR-410 C2 : compteurs dans un schéma sans aucun droit', () => {
     const triggers = await db.query<{ tgname: string }>(`
       select tgname from pg_trigger
        where tgrelid = 'private.decision_anonymous_tallies'::regclass and not tgisinternal order by 1`)
-    expect(triggers.rows.map((r) => r.tgname)).toEqual(['band_id_immuable'])
+    expect(triggers.rows.map((r) => r.tgname)).toEqual(['aa_band_id_immutable'])
     expect(
       await val(db, `select count(*)::int as v from pg_publication_tables where schemaname = 'private'`),
     ).toBe(0)
@@ -1078,10 +1078,10 @@ describe('BAR-410 C7 : cycle des compteurs et clôtures', () => {
     const { rows } = await db.query<{ tgname: string }>(`
       select tgname from pg_trigger
        where tgrelid = 'public.decision_participations'::regclass and not tgisinternal order by 1`)
-    // BAR-1168 : band_id_immuable (G3) refuse seulement un changement de groupe.
+    // BAR-1168 : aa_band_id_immutable (G3) refuse seulement un changement de groupe.
     expect(rows.map((r) => r.tgname)).toEqual([
+      'aa_band_id_immutable',
       'activity_log_capture_ins',
-      'band_id_immuable',
       'decision_participations_garde',
     ])
   })

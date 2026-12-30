@@ -136,14 +136,14 @@ describe('BAR-185 : vue decision_current_votes', () => {
       ).rows,
     )
     expect(rows).toEqual([{ user_id: U_A, voter_email: 'a@bar185.test' }])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 
   it('anon ne lit pas la vue', async () => {
     const d = await base()
     await d.exec('set role anon')
     await expect(d.query(`select voter_email from public.decision_current_votes`)).rejects.toThrow(/permission denied/)
     await d.exec('reset role')
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 })
 
 describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', () => {
@@ -159,7 +159,7 @@ describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', 
       false,
     )
     expect(await lignes(d, x)).toEqual([{ user_id: U_A, voter_email: 'a@bar185.test', vote: 'approve' }])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 
   it('ce compte ne peut pas non plus voter au nom de D sur la même version : 23505, traduit', async () => {
     const d = await base()
@@ -174,7 +174,7 @@ describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', 
     expect(err?.message).toMatch(/decision_votes_version_id_user_id_key/)
     expect(messageErreurDecision(err)).toMatch(/au nom d’un autre membre/)
     expect(await lignes(d, x)).toEqual([{ user_id: U_A, voter_email: 'a@bar185.test', vote: 'approve' }])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 
   it('la personne garde la main depuis son nouveau compte (modifier, retirer)', async () => {
     const d = await base()
@@ -187,7 +187,7 @@ describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', 
       await as(d, U_A2, () => val<boolean>(d, `select public.retract_decision_vote($1, $2) as v`, [x.id, x.v])),
     ).toBe(true)
     expect(await lignes(d, x)).toEqual([])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 
   it('un autre membre ne modifie ni ne retire le bulletin (inchangé)', async () => {
     const d = await base()
@@ -198,7 +198,7 @@ describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', 
     expect(await n(`update public.decision_votes set user_id = auth.uid() where version_id = $1`)).toBe(0)
     expect(await n(`delete from public.decision_votes where version_id = $1`)).toBe(0)
     expect(await lignes(d, x)).toEqual([{ user_id: U_A, voter_email: 'a@bar185.test', vote: 'approve' }])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 
   it('un bulletin sans personne (ancien membre) n’est plus modifiable par l’API', async () => {
     const d = await base()
@@ -210,7 +210,7 @@ describe('BAR-185 : modifier ou retirer un bulletin = la personne du bulletin', 
     const n = (sql: string) => as(d, U_A, async () => (await d.query(sql, [x.v])).affectedRows ?? 0)
     expect(await n(`update public.decision_votes set vote = 'reject' where version_id = $1`)).toBe(0)
     expect(await n(`delete from public.decision_votes where version_id = $1`)).toBe(0)
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 })
 
 describe('BAR-185 : retour arrière', () => {
@@ -231,5 +231,5 @@ describe('BAR-185 : retour arrière', () => {
     await d.exec(read(`supabase/migrations/${MIGRATION}`))
     expect(await colonne()).toBe(1)
     expect(await lignes(d, x)).toEqual([{ user_id: U_A, voter_email: 'a@bar185.test', vote: 'approve' }])
-  })
+  }, 60_000) // BAR-1168 : chaque cas rejoue toute la chaîne (multi-groupe compris)
 })

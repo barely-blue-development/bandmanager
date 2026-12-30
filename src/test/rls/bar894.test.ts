@@ -234,16 +234,11 @@ describe('BAR-894 : fiche d’un membre désactivé (migration 20261224203000)',
       expect(await fiche(db, 'carl@t.test')).toEqual(avant)
     })
 
-    // BAR-1168 : current_band_id() ne renvoie un groupe qu'à un membre actif (G1) et
-    // app_users porte la politique restrictive exacte band_isolation (G4). Un membre
-    // désactivé ne lit donc plus aucune fiche, la sienne comprise ; l'appli traite
-    // « fiche introuvable » comme « compte désactivé » (src/lib/app-users.ts,
-    // ProtectedRoute → /access-denied).
-    it('un membre désactivé ne lit plus aucune fiche, la sienne comprise (BAR-1168)', async () => {
+    it('un membre désactivé lit toujours sa propre fiche (et elle seule)', async () => {
       const { rows } = await as(db, 'authenticated', U_PAUL, () =>
         db.query<{ email: string }>('select email from public.app_users order by email')
       )
-      expect(rows.map((r) => r.email)).toEqual([])
+      expect(rows.map((r) => r.email)).toEqual(['paul@t.test'])
     })
 
     it('un admin modifie toujours toutes les fiches, celle d’un membre désactivé comprise', async () => {
