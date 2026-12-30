@@ -859,6 +859,14 @@ Règle :
 - **Exception** : si une recette Google doit précéder la fusion, demander à Tom (action humaine) d'ajouter l'origine exacte de la préversion. Pour Drive, il l'ajoute aux origines JavaScript. Pour Gmail, il renseigne dans `ALLOWED_ORIGINS` la **liste complète** (valeur actuelle, ou origines par défaut si le secret est vide, + l'origine de la préversion) — n'y mettre que la préversion casserait Gmail en production — et ajoute l'URI de redirection `/settings/gmail-callback`. Une fois la recette faite, retirer ces ajouts et remettre `ALLOWED_ORIGINS` à sa valeur précédente.
 - Aucun agent ne modifie la console Google, les secrets Supabase ni les variables Vercel. Aucun identifiant de client ni secret dans le dépôt, les PR ou les tâches.
 
+### Liens d'e-mail de connexion : vérification sur la base de test, sans e-mail (BAR-1182)
+
+`scripts/verif-liens-email-test.mjs` rejoue dans Chromium, avec de **vrais liens**, les sessions ouvertes par « mot de passe oublié » et par la confirmation d'inscription : aiguillage vers le nouveau mot de passe, fermeture de la session du lien, jeton de rafraîchissement refusé ensuite. Les liens viennent de l'API d'administration de Supabase Auth (`generate_link`), sans envoi d'e-mail : la vérification ne dépend donc pas du fournisseur d'envoi.
+
+- **Base de test seulement** (ou Supabase local) : le script refuse toute autre base. Il lui faut la clé service de Test, donc un agent qui écrit dans Supabase (Karim, Jerome). La clé reste en mémoire ; le script n'affiche ni jeton, ni clé, ni mot de passe.
+- L'appli est servie en local par `scripts/with-vite.sh`, branchée sur Test (les préversions Vercel demandent une connexion Vercel). Commande complète en tête du script ; étapes Chromium dans « Tests E2E (Playwright) dans un run d'agent ».
+- Deux comptes jetables `@example.com` sont créés puis supprimés, même en cas d'échec. Le script indique aussi l'adresse de retour retenue par le serveur : la Site URL veut dire que `redirect_to` n'est pas dans les URL de redirection autorisées.
+
 ### Tests échouent
 
 - Ralph Loop essaie de les corriger automatiquement
