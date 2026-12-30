@@ -51,6 +51,12 @@ const ROLLBACK = read('supabase/rollback/20261230120000_multi_groupe_base_rollba
 // BAR-921 (20261230220000) : postérieure au multi-groupe, elle s'annule avant lui
 // (ordre inverse des migrations).
 const ROLLBACK_BAR921 = read('supabase/rollback/20261230220000_fiche_inactive_sans_telephone_rollback.sql')
+// BAR-1259 (20261230234500) redéfinit quatre fonctions de vote du multi-groupe
+// (create or replace, rejouable) : « se rejoue sans rien changer » la rejoue après
+// lui, sinon le contrôle du membre actif disparaît ; son retour arrière passe
+// avant celui de BAR-921 et du multi-groupe (ordre inverse des migrations).
+const BAR1259 = '20261230234500_decisions_vote_inactif_refus.sql'
+const ROLLBACK_BAR1259 = read('supabase/rollback/20261230234500_decisions_vote_inactif_refus_rollback.sql')
 const ROLLBACK_LOT6 = read('supabase/rollback/20261230160000_multi_groupe_lot6_rollback.sql')
 
 const BB_SLUG = 'barely-blue'
@@ -268,7 +274,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
   it('se rejoue sans rien changer (base Test)', async () => {
     const e1 = await empreinte(db)
     const n1 = await comptages(db, tables)
-    for (const f of MULTI_GROUPE) await db.exec(read(`supabase/migrations/${f}`))
+    for (const f of [...MULTI_GROUPE, BAR1259]) await db.exec(read(`supabase/migrations/${f}`))
     expect(await empreinte(db)).toBe(e1)
     expect(await comptages(db, tables)).toEqual(n1)
   })
@@ -284,6 +290,7 @@ describe('BAR-1168 : reprise des données existantes (Barely Blue)', () => {
 
   it('retour arrière : empreinte d’avant la migration, données conservées, puis la migration se rejoue', async () => {
     const n1 = await comptages(db, tables)
+    await db.exec(ROLLBACK_BAR1259)
     await db.exec(ROLLBACK_BAR921)
     await db.exec(ROLLBACK)
     expect(await empreinte(db)).toBe(empreinteAvant)

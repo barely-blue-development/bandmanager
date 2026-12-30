@@ -160,19 +160,27 @@ const PROD_04_12 = {
 // BAR-1251) : creer_groupe renvoie (resultat, band_id) sans erreur pour un
 // refus ; service_role ne garde que releve_beta ; seules « fonctions »
 // changent ; total 546ff823d1f8f2e560631cbd30b9217c (rejeu PGlite).
+// Puis 20261230234500_decisions_vote_inactif_refus (BAR-1259) : contrôle du
+// membre actif en tête de cast_decision_vote, cast_decision_ballot,
+// cast_element_vote et approve_remaining_elements ; seules « fonctions »
+// changent ; total f3860cf34c1b99937058450a2843d3e8 (rejeu PGlite, après
+// BAR-1193 ; cff2e41c6cf9694e57c0fc95fe6dee21 sans lui). Appliquée sur la base
+// de test le 30/12/2026 à la même version (CLI) : md5 de pg_get_functiondef
+// identique au rejeu pour les quatre fonctions.
 // La base de test porte en plus 20261230180000_multi_groupe_drive_racines
-// (BAR-1172), pas encore dans dev : son empreinte diffère de celle-ci tant
-// qu'elle n'est pas fusionnée (total c36f678e2d540147ad17d5234851bcb1 avec elle).
+// (BAR-1172), pas encore dans dev : son empreinte relevée le 30/12/2026
+// (total e989341ba2345254078f638242613432) est exactement celle du rejeu de ce
+// dossier + 20261230180000.
 const BASE_TEST_08_12 = {
   colonnes: 'd93728d25a908a3bd22aad54f56a27c2',
   contraintes: '9de857a480cf5a5ee611b1d0940fed99',
-  fonctions: '74f553bfe27701cf37b57c2920dd4166',
+  fonctions: '2dc10c08dc2cebd33d68996843f636a5',
   index: 'cdbe3b086876bf9bce48e677fb1d2d37',
   politiques: 'c597390c25fdeca22959058570dbfbab',
   'rls+droits tables': 'a88452905d4727f5f97d8231332f1445',
   triggers: '30f47c0b1cfd0333d00a24f54595ca5f',
   types: 'ce96baa7c60d1873794128a36267ea1a',
-  total: '546ff823d1f8f2e560631cbd30b9217c',
+  total: 'f3860cf34c1b99937058450a2843d3e8',
 }
 
 async function baseVierge() {
