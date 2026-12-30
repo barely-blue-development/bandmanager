@@ -20,12 +20,21 @@ pg_tools() {
 supabase_connect() {
   local ref=$1 work=$2 api="https://api.supabase.com/v1/projects/$1"
   : "${SUPABASE_ACCESS_TOKEN:?SUPABASE_ACCESS_TOKEN absent}"
+  # Le jeton passe par un fichier d'en-tête en 600 (curl -H @fichier), jamais par
+  # la ligne de commande de curl, qui serait visible dans « ps » pendant l'appel.
+  # printf est une commande interne de bash : pas de processus, pas de trace.
+  local hdr="$work/.api-auth"
+  (umask 077; printf 'Authorization: Bearer %s\n' "$SUPABASE_ACCESS_TOKEN" > "$hdr")
   local host
-  host=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" "$api/config/database/pooler" \
+  host=$(curl -fsS -H @"$hdr" "$api/config/database/pooler" \
     | python3 -c 'import json,sys; print([p for p in json.load(sys.stdin) if p.get("database_type")=="PRIMARY"][0]["db_host"])') \
     || die "pooler introuvable pour $ref"
+  # « read_only: false » est voulu, même pour sauvegarde.sh qui n'écrit rien :
+  # un rôle temporaire en lecture seule n'est pas membre de postgres, et
+  # « pg_dump --role=postgres » (seul moyen de lire private et auth en entier)
+  # échouerait. La lecture seule de sauvegarde.sh tient à ce qu'il exécute.
   local role
-  role=$( (umask 077; curl -fsS -X POST -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H 'Content-Type: application/json' \
+  role=$( (umask 077; curl -fsS -X POST -H @"$hdr" -H 'Content-Type: application/json' \
       -d '{"read_only": false}' "$api/cli/login-role" \
     | python3 -c '
 import json, sys

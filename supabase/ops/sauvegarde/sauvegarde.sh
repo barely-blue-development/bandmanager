@@ -31,8 +31,12 @@
 #   comptages_apres.txt  idem juste après : doit être identique (sinon une écriture
 #                        a eu lieu pendant l'export, le script échoue)
 #   empreinte.txt        empreinte du schéma (supabase/tests/harness/schema_fingerprint.sql)
-#   toc.txt              table des matières de l'export (pg_restore -l)
-#   SHA256SUMS           sommes de contrôle de tous les fichiers ci-dessus
+#   toc.txt              table des matières de l'export (pg_restore -l), export en
+#                        clair seulement : la produire en mode chiffré exigerait le clair
+#   SHA256SUMS           sommes de contrôle de tous les fichiers ci-dessus ; en mode
+#                        chiffré, elle contient AUSSI la somme de sauvegarde.dump (le
+#                        clair), calculée sur le flux : restaurer-*.sh vérifient ainsi
+#                        le fichier déchiffré, même une fois le .cms retiré
 #
 # Lecture seule sur la base : aucune écriture, hormis le rôle de connexion
 # temporaire que crée l'API de gestion (comme « supabase db push »).
@@ -98,8 +102,16 @@ psql_ro -f "$repo/supabase/tests/harness/schema_fingerprint.sql" > "$out/emprein
 echo "→ export pg_dump (format custom)"
 supabase_connect "$ref" "$work"
 if [ -n "${CHIFFRER_POUR:-}" ]; then
+  # tee calcule au passage la somme du clair, qui n'est jamais écrit sur disque
+  # (un tube nommé, pas un fichier : rien ne s'y stocke).
+  mkfifo "$work/clair.fifo"
+  sha256sum < "$work/clair.fifo" | sed 's|-$|./sauvegarde.dump|' > "$work/clair.sha256" &
+  somme=$!
   pg_dump --role=postgres -Fc \
+    | tee "$work/clair.fifo" \
     | openssl cms -encrypt -binary -stream -aes-256-cbc -outform DER -out "$out/sauvegarde.dump.cms" "$cert"
+  wait "$somme" || die "somme du clair non calculée"
+  grep -qE '^[0-9a-f]{64}  \./sauvegarde\.dump$' "$work/clair.sha256" || die "somme du clair non calculée"
   dumpfile=sauvegarde.dump.cms
 else
   pg_dump --role=postgres -Fc "$@" -f "$out/sauvegarde.dump"
@@ -119,6 +131,7 @@ if ! diff -q "$out/comptages_avant.txt" "$out/comptages_apres.txt" >/dev/null; t
 fi
 
 (cd "$out" && sha256sum ./* > SHA256SUMS)
+[ -z "${CHIFFRER_POUR:-}" ] || cat "$work/clair.sha256" >> "$out/SHA256SUMS"
 echo "✓ sauvegarde terminée : $out/$dumpfile ($(du -h "$out/$dumpfile" | cut -f1))"
 echo "  tables : $(wc -l < "$out/comptages_avant.txt"), lignes (hors private) : $(awk -F'|' '{s+=$2} END {print s}' "$out/comptages_avant.txt")"
 echo "  empreinte : $(grep '^total' "$out/empreinte.txt" || tail -1 "$out/empreinte.txt")"

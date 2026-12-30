@@ -17,6 +17,8 @@
 # dans le fichier et sont repris par la restauration en place.
 # Une sauvegarde chiffrée (.cms) se déchiffre d'abord, par son détenteur :
 #   openssl cms -decrypt -binary -inform DER -inkey cle_privee.pem -in sauvegarde.dump.cms -out sauvegarde.dump
+# Le fichier déchiffré est en clair (tout le contenu de la base) : le supprimer
+# dès la vérification faite.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
@@ -28,6 +30,7 @@ url=${2:?usage: restaurer-local.sh <dossier_de_sauvegarde> <url_base_vide>}
 pg_tools
 dump="$dir/sauvegarde.dump"
 [ -f "$dump" ] || die "$dump introuvable (déchiffre d'abord une sauvegarde .cms)"
+grep -qE '^[0-9a-f]{64}  \./sauvegarde\.dump$' "$dir/SHA256SUMS" || die "sauvegarde.dump absent de SHA256SUMS : fichier non vérifiable"
 (cd "$dir" && sha256sum --quiet --ignore-missing -c SHA256SUMS) || die "sommes de contrôle incorrectes"
 
 n=$(psql -X -At -d "$url" -c "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','auth','storage','private') and c.relkind='r'")

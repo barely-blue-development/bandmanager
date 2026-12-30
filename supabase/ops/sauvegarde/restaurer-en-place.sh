@@ -13,25 +13,55 @@
 #   restaurer-en-place.sh <dossier_de_sauvegarde> <project_ref> --executer
 #   restaurer-en-place.sh <dossier_de_sauvegarde> --local <url> [--executer]   # répétition sur une copie locale
 #
+# Options (après la cible) :
+#   --garder-plan <fichier>  sans --executer : copie aussi le plan dans <fichier>, hors
+#                            du dépôt (ex. pour retirer des lignes, voir README,
+#                            « Compte supprimé depuis la sauvegarde »). Le plan contient
+#                            TOUTES les données de public et private en clair (jetons
+#                            integration_tokens, compteurs du vote anonyme) : à supprimer
+#                            juste après usage, et à noter dans la tâche.
+#   --depuis-plan <fichier>  utilise ce plan (corrigé) au lieu de le générer ; il est
+#                            validé à blanc, puis appliqué avec --executer.
+#
+# Le plan généré est écrit dans un dossier temporaire supprimé à la sortie :
+# aucun fichier en clair ne reste à côté de la sauvegarde.
+#
 # OPÉRATION DESTRUCTIVE : en prod, uniquement en incident, sur décision écrite
 # de Hugo sur la tâche, Tom prévenu AVANT (opération destructive sur des
 # données réelles, BAR-1153 §4). Sans --executer, le script ne fait que
-# préparer le plan (restauration_en_place.sql) et le valider à blanc.
+# préparer le plan et le valider à blanc.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../../.." && pwd)
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 
-usage="usage: restaurer-en-place.sh <dossier> (<project_ref> | --local <url>) [--executer]"
+usage="usage: restaurer-en-place.sh <dossier> (<project_ref> | --local <url>) [--executer] [--garder-plan <fichier> | --depuis-plan <fichier>]"
 dir=${1:?$usage}; shift
 target=${1:?$usage}; shift
 url=
 if [ "$target" = "--local" ]; then url=${1:?$usage}; shift; export SAUVEGARDE_LOCAL=1; fi
-executer=0; [ "${1:-}" = "--executer" ] && executer=1
+executer=0 garder= depuis=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --executer) executer=1; shift;;
+    --garder-plan) garder=${2:?$usage}; shift 2;;
+    --depuis-plan) depuis=${2:?$usage}; shift 2;;
+    *) die "option inconnue : $1 ($usage)";;
+  esac
+done
+[ -z "$garder" ] || [ -z "$depuis" ] || die "--garder-plan et --depuis-plan s'excluent"
+[ -z "$garder" ] || [ "$executer" = 0 ] || die "--garder-plan s'utilise sans --executer"
+dans_depot() { case "$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1")/" in "$(cd "$repo" && pwd -P)"/*) return 0;; esac; return 1; }
+if [ -n "$garder" ]; then
+  ! dans_depot "$garder" || die "le plan contient les données en clair : pas dans le dépôt ($garder)"
+  [ ! -e "$garder" ] || die "$garder existe déjà"
+fi
+if [ -n "$depuis" ]; then [ -f "$depuis" ] || die "plan $depuis introuvable"; fi
 pg_tools
 dump="$dir/sauvegarde.dump"
 [ -f "$dump" ] || die "$dump introuvable (déchiffre d'abord une sauvegarde .cms)"
+grep -qE '^[0-9a-f]{64}  \./sauvegarde\.dump$' "$dir/SHA256SUMS" || die "sauvegarde.dump absent de SHA256SUMS : fichier non vérifiable"
 (cd "$dir" && sha256sum --quiet --ignore-missing -c SHA256SUMS) || die "sommes de contrôle incorrectes"
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 umask 077
@@ -61,8 +91,12 @@ done < "$work/deps.txt"
 # Droits sur les schémas eux-mêmes (USAGE pour anon / authenticated / service_role…).
 grep -E '^[0-9]+; [0-9]+ [0-9]+ ACL - SCHEMA (public|private) ' "$work/toc.txt" >> "$work/extra.toc" || true
 
-echo "→ préparation du plan : $dir/restauration_en_place.sql"
-plan="$dir/restauration_en_place.sql"
+plan="$work/restauration_en_place.sql"
+if [ -n "$depuis" ]; then
+  echo "→ plan fourni : $depuis (non régénéré)"
+  cp -- "$depuis" "$plan"
+else
+echo "→ préparation du plan (dossier temporaire, supprimé à la sortie)"
 {
   echo "-- Retour arrière en place depuis $(basename "$dir") (généré le $(date -Is))"
   role_sql
@@ -77,13 +111,20 @@ plan="$dir/restauration_en_place.sql"
   pg_restore --no-owner --data-only -n supabase_migrations -f - "$dump"
   if [ -s "$work/extra.toc" ]; then pg_restore --no-owner -L "$work/extra.toc" -f - "$dump"; fi
 } > "$plan"
+fi
 echo "  $(wc -l < "$plan") lignes"
+if [ -n "$garder" ]; then
+  cp -- "$plan" "$garder"
+  echo "  ⚠ plan copié dans $garder : données en clair, à supprimer juste après usage (et à noter dans la tâche)"
+fi
 
 if [ "$executer" != 1 ]; then
   echo "→ validation à blanc du plan (transaction annulée)"
   connect
   { cat "$plan"; echo "rollback;"; } | psql -X -q -v ON_ERROR_STOP=1 -c "begin" -f - >/dev/null 2> "$work/err" \
-    || die "le plan échoue (rien n'a changé) : $(grep -m3 ERROR "$work/err")"
+    || { grep -q 'is not present in table "users"' "$work/err" \
+           && echo "  → compte supprimé depuis la sauvegarde : voir README, « Compte supprimé depuis la sauvegarde »" >&2
+         die "le plan échoue (rien n'a changé) : $(grep -m3 ERROR "$work/err")"; }
   echo "✓ plan valide (transaction annulée, rien n'a changé). Relance avec --executer pour l'appliquer."
   exit 0
 fi
