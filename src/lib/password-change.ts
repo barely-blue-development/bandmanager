@@ -42,15 +42,25 @@ export type PasswordFieldErrors = Partial<Record<PasswordField, string>>
 export const PASSWORD_FIELDS: readonly PasswordField[] = ['current', 'next', 'confirm']
 
 /**
+ * Règles du nouveau mot de passe, communes au changement depuis le profil et à la
+ * réinitialisation par e-mail (BAR-1182) : longueur minimale et confirmation identique.
+ * Les mots de passe ne sont jamais rognés.
+ */
+export function validateNewPassword(next: string, confirm: string): Pick<PasswordFieldErrors, 'next' | 'confirm'> {
+  const errors: Pick<PasswordFieldErrors, 'next' | 'confirm'> = {}
+  if (next.length < PASSWORD_MIN_LENGTH) errors.next = PASSWORD_MESSAGES.tooShort
+  if (confirm !== next) errors.confirm = PASSWORD_MESSAGES.mismatch
+  return errors
+}
+
+/**
  * Contrôles faits dans le navigateur, avant la confirmation : on ne confirme pas une
  * action qui va échouer. Les mots de passe ne sont jamais rognés.
  */
 export function validatePasswordChange({ current, next, confirm }: PasswordChangeInput): PasswordFieldErrors {
-  const errors: PasswordFieldErrors = {}
+  const errors: PasswordFieldErrors = validateNewPassword(next, confirm)
   if (!current) errors.current = PASSWORD_MESSAGES.currentRequired
-  if (next.length < PASSWORD_MIN_LENGTH) errors.next = PASSWORD_MESSAGES.tooShort
-  else if (next === current) errors.next = PASSWORD_MESSAGES.same
-  if (confirm !== next) errors.confirm = PASSWORD_MESSAGES.mismatch
+  if (!errors.next && next === current) errors.next = PASSWORD_MESSAGES.same
   return errors
 }
 

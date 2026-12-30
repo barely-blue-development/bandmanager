@@ -1,5 +1,6 @@
 import { createClient, type SupabaseClient, type SupabaseClientOptions } from '@supabase/supabase-js'
 import { asyncMutexLock } from './supabase-lock'
+import { isRecoveryLink, markPasswordRecovery } from './auth-links'
 import type { Database } from '../types/supabase'
 
 // ─── Async mutex (per lock name) ─────────────────────────────────────────────
@@ -170,6 +171,13 @@ const deduplicatedFetch = async (input: RequestInfo | URL, init?: RequestInit): 
 }
 
 // ─── Supabase client ──────────────────────────────────────────────────────────
+
+// Lien « mot de passe oublié » (BAR-1182) : noté avant la création du client, qui lit puis retire
+// les jetons de l'URL. L'événement PASSWORD_RECOVERY ne suffit pas : il n'est émis qu'une fois,
+// aux abonnés déjà inscrits, et AuthProvider peut s'abonner après lui sur un téléphone lent.
+if (typeof window !== 'undefined' && isRecoveryLink(window.location.href)) {
+  markPasswordRecovery()
+}
 
 const authOptions: SupabaseAuthOptionsWithLockTimeout = {
   autoRefreshToken: true,

@@ -18,6 +18,7 @@ import {
   PASSWORD_MESSAGES,
   changePassword,
   classifyPasswordChangeError,
+  validateNewPassword,
   validatePasswordChange,
 } from '../password-change'
 
@@ -64,6 +65,25 @@ describe('validatePasswordChange : contrôles avant la confirmation', () => {
     expect(validatePasswordChange({ current: 'x', next: ' 1234567', confirm: '1234567 ' })).toEqual({
       confirm: PASSWORD_MESSAGES.mismatch,
     })
+  })
+
+  it('trop court et identique à l’actuel : « Au moins 8 caractères » d’abord', () => {
+    expect(validatePasswordChange({ current: 'court', next: 'court', confirm: 'court' })).toEqual({
+      next: PASSWORD_MESSAGES.tooShort,
+    })
+  })
+})
+
+// Règles communes au profil et à la réinitialisation par e-mail (BAR-1182).
+describe('validateNewPassword', () => {
+  it('saisie correcte : aucune erreur', () => {
+    expect(validateNewPassword('Scene-2027!', 'Scene-2027!')).toEqual({})
+  })
+
+  it('moins de 8 caractères et confirmation différente', () => {
+    expect(validateNewPassword('1234567', '1234567')).toEqual({ next: PASSWORD_MESSAGES.tooShort })
+    expect(validateNewPassword('Scene-2027!', 'Scene-2028!')).toEqual({ confirm: PASSWORD_MESSAGES.mismatch })
+    expect(validateNewPassword('', '')).toEqual({ next: PASSWORD_MESSAGES.tooShort })
   })
 })
 

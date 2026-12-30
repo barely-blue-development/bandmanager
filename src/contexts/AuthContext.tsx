@@ -5,6 +5,13 @@ import { fetchAppUserByEmail, type AppUser, type AppUserLookup } from '@/lib/app
 import { getE2EAppUser, getE2EProfileLoadError, getE2EUser, isE2EMode } from '@/lib/e2e'
 import { logSignOut } from '@/lib/activity-log-sign-out'
 import { isOfflineError } from '@/lib/network-errors'
+import {
+  authRedirectUrl,
+  clearPasswordRecovery,
+  EMAIL_CONFIRMATION_PATH,
+  hasPendingPasswordRecovery,
+  markPasswordRecovery,
+} from '@/lib/auth-links'
 
 function isAbortError(error: unknown): boolean {
   return (
@@ -51,6 +58,14 @@ interface AuthState {
    * Suit le dernier échec (relecture automatique ou `refreshAppUser`). Faux hors écran 05.
    */
   profileLoadOffline: boolean
+  /**
+   * Un lien « mot de passe oublié » a ouvert la session (BAR-1182) : ProtectedRoute et la page de
+   * connexion mènent à l'écran du nouveau mot de passe tant qu'il n'est pas enregistré, même si
+   * Supabase a renvoyé le lien vers la Site URL (adresse de retour non autorisée). Noté dans
+   * l'onglet (`sessionStorage`) à l'ouverture du lien ou sur l'événement PASSWORD_RECOVERY,
+   * retiré à l'enregistrement ou à la fermeture de la session.
+   */
+  isPasswordRecovery: boolean
 }
 
 interface AuthContextType extends AuthState {
@@ -65,6 +80,8 @@ interface AuthContextType extends AuthState {
    */
   signOutEverywhere: (options?: { skipLog?: boolean }) => Promise<void>
   refreshAppUser: () => Promise<void>
+  /** Nouveau mot de passe enregistré : fin du parcours « mot de passe oublié » (BAR-1182). */
+  endPasswordRecovery: () => void
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -77,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profileLoadFailure, setProfileLoadFailure] = useState<ProfileLoadFailure | null>(null)
   const [isAuthLoading, setIsAuthLoading] = useState(true)
   const [isAppUserResolved, setIsAppUserResolved] = useState(false)
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(hasPendingPasswordRecovery)
   // Compte (auth uid) dont le profil applicatif est déjà résolu. auth-js ré-émet
   // SIGNED_IN à chaque retour au premier plan (onglet OAuth du sélecteur Drive,
   // changement d'appli) : pour ce même compte, on rafraîchit en arrière-plan sans
@@ -95,6 +113,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const result = await fetchAppUserByEmail(email)
     if (result.status === 'error') console.error('Error fetching app user:', result.error)
     return result
+  }, [])
+
+  const endPasswordRecovery = useCallback(() => {
+    clearPasswordRecovery()
+    setIsPasswordRecovery(false)
   }, [])
 
   const refreshAppUser = useCallback(async () => {
@@ -276,6 +299,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setIsAppUserResolved(false)
           await syncSessionDependencies('initial-session', session, { upsertIdentity: true })
         } else {
+          // Aucune session (lien « mot de passe oublié » refusé, session expirée) : plus de parcours en cours.
+          endPasswordRecovery()
           setIsAppUserResolved(true)
         }
       } catch (error) {
@@ -321,7 +346,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setAppUser(null)
           setProfileLoadFailure(null)
           setIsAppUserResolved(true)
+          endPasswordRecovery()
           return
+        }
+
+        // Lien « mot de passe oublié » (BAR-1182) : l'écran du nouveau mot de passe d'abord.
+        if (event === 'PASSWORD_RECOVERY') {
+          markPasswordRecovery()
+          setIsPasswordRecovery(true)
         }
 
         const shouldRefreshAppUser = event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'USER_UPDATED'
@@ -354,7 +386,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       invalidateProfileSync()
       subscription.unsubscribe()
     }
-  }, [fetchAppUser, safeSetIsLoading])
+  }, [fetchAppUser, safeSetIsLoading, endPasswordRecovery])
 
   const signInWithGoogle = async () => {
     if (typeof window !== 'undefined' && isE2EMode()) {
@@ -385,6 +417,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.auth.signUp({
       email,
       password,
+      // Le lien de confirmation revient sur le domaine où l'on s'est inscrit (`www`, sous-domaine du
+      // groupe), pas sur la Site URL (BAR-1182). L'adresse doit être autorisée dans Supabase Auth.
+      options: { emailRedirectTo: authRedirectUrl(EMAIL_CONFIRMATION_PATH) },
     })
     if (error) throw error
   }
@@ -397,6 +432,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setAppUser(null)
       setProfileLoadFailure(null)
+      setIsPasswordRecovery(false)
       return
     }
     // Journal d'activité (BAR-51) : best-effort, ne bloque jamais la déconnexion.
@@ -410,6 +446,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resolvedUserIdRef.current = null
     setAppUser(null)
     setProfileLoadFailure(null)
+    endPasswordRecovery()
   }
 
   const signOutEverywhere = async (options?: { skipLog?: boolean }) => {
@@ -419,6 +456,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null)
       setAppUser(null)
       setProfileLoadFailure(null)
+      setIsPasswordRecovery(false)
       return
     }
     // Import dynamique : le module (et celui des notifications push) reste hors du chunk
@@ -430,6 +468,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resolvedUserIdRef.current = null
     setAppUser(null)
     setProfileLoadFailure(null)
+    endPasswordRecovery()
   }
 
   const isAuthenticated = (typeof window !== 'undefined' && isE2EMode()) || (!!session && !!user)
@@ -451,12 +490,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         isAdmin,
         profileLoadFailed,
         profileLoadOffline,
+        isPasswordRecovery,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,
         signOut,
         signOutEverywhere,
         refreshAppUser,
+        endPasswordRecovery,
       }}
     >
       {children}

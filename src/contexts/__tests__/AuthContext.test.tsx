@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from '../AuthContext'
 const mockState = vi.hoisted(() => {
   const getSessionMock = vi.fn().mockResolvedValue({ data: { session: null } })
   const signInWithOAuthMock = vi.fn()
+  const signUpMock = vi.fn().mockResolvedValue({ data: {}, error: null })
   const signOutMock = vi.fn().mockResolvedValue({ error: null })
   const rpcMock = vi.fn().mockResolvedValue({ data: null, error: null })
   const singleMock = vi.fn().mockResolvedValue({ data: null, error: null })
@@ -19,6 +20,7 @@ const mockState = vi.hoisted(() => {
   return {
     getSessionMock,
     signInWithOAuthMock,
+    signUpMock,
     signOutMock,
     rpcMock,
     singleMock,
@@ -43,6 +45,7 @@ vi.mock('@/lib/supabase', () => ({
       getSession: mockState.getSessionMock,
       onAuthStateChange: mockState.onAuthStateChangeMock,
       signInWithOAuth: mockState.signInWithOAuthMock,
+      signUp: mockState.signUpMock,
       signOut: mockState.signOutMock,
     },
     from: mockState.fromMock,
@@ -806,6 +809,108 @@ describe('AuthContext', () => {
 
       await expect(signOutEverywhere?.()).rejects.toThrow('push')
       expect(mockState.signOutMock).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('mot de passe oublié et liens d’e-mail (BAR-1182)', () => {
+    const recoveryUser = { id: 'user-1', email: 'artist@example.com' }
+    let auth: ReturnType<typeof useAuth> | undefined
+    function Probe() {
+      auth = useAuth()
+      return <span data-testid="recovery">{String(auth.isPasswordRecovery)}</span>
+    }
+
+    async function renderProvider() {
+      render(
+        <AuthProvider>
+          <Probe />
+        </AuthProvider>
+      )
+      await waitFor(() => expect(auth?.isLoading).toBe(false))
+    }
+
+    beforeEach(() => {
+      window.sessionStorage.clear()
+      mockState.singleMock.mockResolvedValue({
+        data: { email: 'artist@example.com', is_active: true, role: 'member' },
+        error: null,
+      })
+    })
+
+    afterEach(() => {
+      window.sessionStorage.clear()
+    })
+
+    it('inscription : le lien de confirmation revient sur /login du domaine en cours', async () => {
+      await renderProvider()
+      await act(async () => {
+        await auth?.signUpWithEmail('nouveau@bandmanager.test', 'Scene-2027!')
+      })
+      expect(mockState.signUpMock).toHaveBeenCalledWith({
+        email: 'nouveau@bandmanager.test',
+        password: 'Scene-2027!',
+        options: { emailRedirectTo: `${window.location.origin}/login` },
+      })
+    })
+
+    it('événement PASSWORD_RECOVERY : parcours en cours, noté dans l’onglet', async () => {
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: recoveryUser } } })
+      await renderProvider()
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('PASSWORD_RECOVERY', { user: recoveryUser })
+      })
+
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+      expect(window.sessionStorage.getItem('bm:password-recovery')).toBe('1')
+    })
+
+    it('lien noté avant le client Supabase (abonnement tardif) : parcours en cours dès le départ', async () => {
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: recoveryUser } } })
+      await renderProvider()
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+    })
+
+    it('lien refusé (aucune session au départ) : plus de parcours en cours', async () => {
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      await renderProvider()
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
+      expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
+    })
+
+    it('nouveau mot de passe enregistré : fin du parcours', async () => {
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: recoveryUser } } })
+      await renderProvider()
+
+      act(() => auth?.endPasswordRecovery())
+
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
+      expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
+    })
+
+    it('session fermée (SIGNED_OUT) ou déconnexion : fin du parcours', async () => {
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      mockState.getSessionMock.mockResolvedValue({ data: { session: { user: recoveryUser } } })
+      await renderProvider()
+
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('SIGNED_OUT', null)
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
+
+      window.sessionStorage.setItem('bm:password-recovery', '1')
+      await act(async () => {
+        await mockState.authStateChangeCallback?.('PASSWORD_RECOVERY', { user: recoveryUser })
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('true')
+      await act(async () => {
+        await auth?.signOut()
+      })
+      expect(screen.getByTestId('recovery')).toHaveTextContent('false')
+      expect(window.sessionStorage.getItem('bm:password-recovery')).toBeNull()
     })
   })
 })

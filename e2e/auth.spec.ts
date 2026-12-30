@@ -23,6 +23,42 @@ test.describe('Authentication (E2E mode)', () => {
     }
   })
 
+  // BAR-1182 : session ouverte par un lien « mot de passe oublié ». Dans le harnais, le lien est
+  // simulé par la clé que pose l'appli à son ouverture (src/lib/auth-links.ts).
+  test('password recovery: new-password screen first, then the app (BAR-1182)', async ({ page }) => {
+    await page.evaluate(() => window.sessionStorage.setItem('bm:password-recovery', '1'))
+    // Lien renvoyé vers une page de l'appli (adresse de retour non autorisée) : écran du nouveau mot de passe.
+    await page.goto('/concerts?__e2e')
+    await expect(page).toHaveURL(/\/reset-password$/)
+    await expect(page.getByRole('heading', { name: 'Nouveau mot de passe' })).toBeVisible()
+
+    // Règles du profil : refus local avant tout envoi.
+    await page.getByTestId('reset-password-next').fill('court')
+    await page.getByTestId('reset-password-confirm').fill('court')
+    await page.getByTestId('reset-password-save').click()
+    await expect(page.getByText('Au moins 8 caractères.', { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/reset-password$/)
+
+    await page.getByTestId('reset-password-next').fill('Scene-2027!')
+    await page.getByTestId('reset-password-confirm').fill('Scene-2027!')
+    await page.getByTestId('reset-password-save').click()
+    await expect(page).toHaveURL(/\/concerts$/)
+    await expect(page.getByRole('heading', { name: 'Concerts' })).toBeVisible()
+    await expect(page.getByTestId('toast').getByText('Mot de passe changé. Vos autres appareils sont déconnectés.')).toBeVisible()
+
+    // Parcours terminé : l'appli ne ramène plus à l'écran.
+    await page.goto('/equipment?__e2e')
+    await expect(page).toHaveURL(/\/equipment/)
+  })
+
+  test('reset-password without a recovery link: no form, continue to the app (BAR-1182)', async ({ page }) => {
+    await page.goto('/reset-password?__e2e')
+    await expect(page.getByRole('heading', { name: 'Ce lien n’est plus valide' })).toBeVisible()
+    await expect(page.getByTestId('reset-password-form')).toHaveCount(0)
+    await page.getByTestId('reset-password-continue').click()
+    await expect(page).toHaveURL(/\/concerts$/)
+  })
+
   test('access denied page renders', async ({ page }) => {
     await page.goto('/access-denied?__e2e')
     await expect(page.getByRole('heading', { name: 'Accès refusé' })).toBeVisible()
