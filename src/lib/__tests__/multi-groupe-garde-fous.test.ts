@@ -50,6 +50,9 @@ describe('multi-groupe — garde-fous du front (BAR-1173)', () => {
     const isHarnessFile = (path: string) => /(^|\/)src\/lib\/e2e[^/]*\.ts$/.test(path)
     const allowed = (line: string) =>
       /onConflict:\s*['"`][a-z_,]+['"`]/.test(line) || /\bband_id:\s*E2E_BAND(?:_ID|\.id)\b/.test(line)
+    // Le nom d'une clé dans un embarquement (`bands!app_users_band_id_fkey(…)`) désigne la
+    // relation à lire, sans PGRST201 : il n'envoie aucun `band_id`. Le reste de la ligne est contrôlé.
+    const withoutRelationHints = (line: string) => line.replace(/![a-z_]+_band_id_fkey\(/g, '!(')
 
     const offenders = sources
       .filter(({ path }) => !isHarnessFile(path))
@@ -57,7 +60,7 @@ describe('multi-groupe — garde-fous du front (BAR-1173)', () => {
         code
           .split('\n')
           .map((line, index) => ({ line: line.trim(), number: index + 1 }))
-          .filter(({ line }) => line.includes('band_id') && !allowed(line))
+          .filter(({ line }) => withoutRelationHints(line).includes('band_id') && !allowed(line))
           .map(({ line, number }) => `${path}:${number} ${line}`)
       )
     expect(offenders).toEqual([])

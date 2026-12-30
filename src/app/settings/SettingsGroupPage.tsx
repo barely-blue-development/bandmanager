@@ -110,7 +110,7 @@ export function SettingsGroupPage() {
                             <Label htmlFor="band-members">Membres du groupe</Label>
                             <Textarea
                                 id="band-members"
-                                placeholder={"Un membre par ligne\nDD\nVeys\nLaces"}
+                                placeholder={"Un membre par ligne\nCamille\nSacha\nAlex"}
                                 value={bandMembers}
                                 onChange={(e) => setBandMembers(e.target.value)}
                                 className="min-h-[120px]"

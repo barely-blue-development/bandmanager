@@ -70,9 +70,19 @@ function errorCode(error: unknown): string | undefined {
  * Fiche du compte et son groupe en une seule requête (BAR-1173). Si la base n'a pas encore la
  * relation `app_users.band_id → bands` (mise en production dans le désordre), on relit la fiche
  * seule : le groupe reste inconnu, mais l'accès ne change pas.
+ *
+ * La relation est désignée par sa clé (`!app_users_band_id_fkey`) : PostgREST relie aussi
+ * `app_users` et `bands` par trois tables de jonction (`custom_dictionary`,
+ * `decision_participations`, `publication_votes`, dont les clés composites `(…, band_id)`
+ * datent de BAR-1168). Sans la clé, il refuse l'embarquement (PGRST201) et aucun compte
+ * n'entre dans l'app. Garde-fou sur le schéma réel : `src/test/rls/bar1173_embarquements.test.ts`.
  */
 async function selectProfile(email: string) {
-  const withBand = await supabase.from('app_users').select('*, band:bands(id, slug, name)').eq('email', email).single()
+  const withBand = await supabase
+    .from('app_users')
+    .select('*, band:bands!app_users_band_id_fkey(id, slug, name)')
+    .eq('email', email)
+    .single()
   if (errorCode(withBand.error) !== UNKNOWN_RELATIONSHIP_CODE) return withBand
   return supabase.from('app_users').select('*').eq('email', email).single()
 }

@@ -1,5 +1,7 @@
 // BAR-1173 : le profil du compte connecté porte son groupe (`app_users.band_id` → `bands`), lu
 // dans la même requête. L'accès (trouvé / introuvable / erreur) ne dépend jamais du groupe.
+// Supabase est simulé ici : que la relation existe et soit la seule désignée sur le vrai schéma
+// est vérifié par src/test/rls/bar1173_embarquements.test.ts.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const db = vi.hoisted(() => {
@@ -12,6 +14,10 @@ const db = vi.hoisted(() => {
 vi.mock('@/lib/supabase', () => ({ supabase: { from: db.from } }))
 
 import { fetchAppUserByEmail } from '../app-users'
+
+// La clé de la relation est obligatoire : sans elle, PostgREST répond PGRST201 sur une base
+// multi-groupe (trois tables de jonction relient aussi `app_users` et `bands`).
+const PROFILE_SELECT = '*, band:bands!app_users_band_id_fkey(id, slug, name)'
 
 const ROW = {
   email: 'nina@bandmanager.test',
@@ -40,13 +46,21 @@ describe('fetchAppUserByEmail — groupe du compte', () => {
     const result = await fetchAppUserByEmail(ROW.email)
 
     expect(db.from).toHaveBeenCalledWith('app_users')
-    expect(db.select).toHaveBeenCalledWith('*, band:bands(id, slug, name)')
+    expect(db.select).toHaveBeenCalledWith(PROFILE_SELECT)
     expect(db.eq).toHaveBeenCalledWith('email', ROW.email)
     expect(db.single).toHaveBeenCalledTimes(1)
     expect(result).toEqual({
       status: 'found',
       appUser: { ...ROW, band_id: 'b2', band: { id: 'b2', slug: 'demo', name: 'Démo' } },
     })
+  })
+
+  it('désigne le groupe par la clé app_users_band_id_fkey : sans elle, PGRST201 et aucun compte n’entre', async () => {
+    db.single.mockResolvedValueOnce({ data: { ...ROW, band_id: 'b2', band: null }, error: null })
+
+    await fetchAppUserByEmail(ROW.email)
+
+    expect(db.select.mock.calls[0][0]).toContain('band:bands!app_users_band_id_fkey(')
   })
 
   it('groupe illisible (RLS) ou mal formé : profil trouvé, groupe null', async () => {
@@ -71,7 +85,7 @@ describe('fetchAppUserByEmail — groupe du compte', () => {
 
     const result = await fetchAppUserByEmail(ROW.email)
 
-    expect(db.select).toHaveBeenNthCalledWith(1, '*, band:bands(id, slug, name)')
+    expect(db.select).toHaveBeenNthCalledWith(1, PROFILE_SELECT)
     expect(db.select).toHaveBeenNthCalledWith(2, '*')
     expect(result).toEqual({ status: 'found', appUser: { ...ROW, band: null } })
   })
